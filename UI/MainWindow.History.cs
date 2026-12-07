@@ -561,6 +561,24 @@ public partial class MainWindow
         SyncEditorHeaderDetailPlacement();
     }
 
+    /// <summary>
+    /// 保存後に表示中のヘッダ情報をディスクから取り直す。
+    /// 未保存の編集は反映しない。オフならキャッシュだけ捨て、次回オンで新しい内容になる。
+    /// </summary>
+    private void RefreshHeaderStructureAfterSave()
+    {
+        if (IsLibraryMaximized)
+        {
+            LibraryBrowser.InvalidateHeaderStructureCache();
+            LibraryBrowser.RefreshHeaderStructureIfVisible();
+            return;
+        }
+
+        HeaderChunkStrip.InvalidateLoadedCache();
+        RefreshEditorHeaderChunks(AppStorage.Settings.EditorShowHeaderStructure && !_tileMode);
+        SyncEditorHeaderDetailPlacement();
+    }
+
     private bool _editorHeaderRepairWired;
     private int _editorHeaderRepairTicket;
     /// <summary>和集合チャンク選択でタブを絞るとき、ツリーを作り直さない。</summary>

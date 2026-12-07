@@ -712,6 +712,7 @@ public partial class MainWindow
 
             RefreshTitle();
             RefreshStatus();
+            RefreshHeaderStructureAfterSave();
             if (encoder is { } used)
             {
                 ShowMp3EncoderResult(used);
@@ -809,6 +810,11 @@ public partial class MainWindow
         RebuildTabBar();
         RefreshTitle();
         RefreshStatus();
+        if (failed < jobs.Count)
+        {
+            RefreshHeaderStructureAfterSave();
+        }
+
         if (failed > 0)
         {
             OwnerCenteredMessageBox.Show(
@@ -910,6 +916,11 @@ public partial class MainWindow
         RebuildTabBar();
         RefreshTitle();
         RefreshStatus();
+        if (failed < jobs.Count)
+        {
+            RefreshHeaderStructureAfterSave();
+        }
+
         if (IsLibraryMaximized)
         {
             // 上書き後の日付／サイズを行へ載せ、ItemsSource を一度だけ張り直す。
@@ -1219,6 +1230,7 @@ public partial class MainWindow
 
             RefreshTitle();
             RefreshStatus();
+            RefreshHeaderStructureAfterSave();
             return true;
         }
         catch (NotSupportedException)
