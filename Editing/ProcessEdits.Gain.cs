@@ -5,24 +5,71 @@ namespace MgaSonicAnvil.Editing;
 
 internal static partial class ProcessEdits
 {
-    public static IEditCommand Normalize(
+    public static IEditCommand? Normalize(
         AudioDocument document,
         WaveSelection range,
+        int channel = ChannelSolo.Off,
+        int channelMask = 0) =>
+        Normalize(
+            document,
+            range,
+            NormalizeMode.Peak,
+            NormalizeAnalyzer.DefaultPeakTargetDb,
+            channel,
+            channelMask);
+
+    public static IEditCommand? Normalize(
+        AudioDocument document,
+        WaveSelection range,
+        NormalizeMode mode,
+        double targetDb,
         int channel = ChannelSolo.Off,
         int channelMask = 0)
     {
         var mask = EditMask(document, channel, channelMask);
-        var before = document.CopyRange(range.StartFrame, range.Length);
-        var after = (float[])before.Clone();
-        var peak = ChannelSamples.Peak(after, document.Channels, mask);
-
-        if (peak > 1e-8f)
+        range = range.Clamp(document.FrameCount);
+        if (range.IsEmpty)
         {
-            // Sound Forge 既定に合わせ -0.1 dB ヘッドルーム。
-            var target = (float)Math.Pow(10d, -0.1d / 20d);
-            ChannelSamples.ApplyGain(after, document.Channels, mask, target / peak);
+            return null;
         }
 
+        targetDb = mode == NormalizeMode.Loudness
+            ? NormalizeAnalyzer.SnapLufs(targetDb)
+            : NormalizeAnalyzer.SnapLevelDb(targetDb);
+
+        var before = document.CopyRange(range.StartFrame, range.Length);
+        var after = (float[])before.Clone();
+        double gainDb;
+        float linear;
+        if (mode == NormalizeMode.Peak)
+        {
+            var peak = ChannelSamples.Peak(after, document.Channels, mask);
+            if (!NormalizeAnalyzer.TryPeakLinearGain(peak, targetDb, out gainDb))
+            {
+                return null;
+            }
+
+            linear = (float)(Math.Pow(10d, NormalizeAnalyzer.SnapLevelDb(targetDb) / 20d) / peak);
+        }
+        else
+        {
+            var reading = NormalizeAnalyzer.Measure(
+                after,
+                document.Channels,
+                document.SampleRate,
+                new WaveSelection(0, range.Length),
+                mask);
+            if (!NormalizeAnalyzer.TryGainDb(reading, mode, targetDb, out gainDb))
+            {
+                return null;
+            }
+
+            linear = (float)WaveformGainAnalyzer.LinearFromDb(gainDb);
+        }
+
+        ChannelSamples.ApplyGain(after, document.Channels, mask, linear);
+
+        var extra = FormatNormalizeExtra(mode, targetDb);
         var command = new ReplaceRangeCommand(
             "Normalize",
             range.StartFrame,
@@ -36,10 +83,22 @@ internal static partial class ProcessEdits
                 UiStrings.EditHistoryName("Normalize"),
                 document.SampleRate,
                 range.StartFrame,
-                range.EndFrame));
-        // 再適用時はゲインを適用先のピークから再計算する。
-        AttachRangeReplay(command, document.SampleRate, range, (target, mapped) => Normalize(target, mapped, channelMask: mask));
-        command.Persist = HistoryRecipes.Range(HistoryRecipes.Normalize, document.SampleRate, range, channelMask: mask);
+                range.EndFrame,
+                extra));
+        var snappedMode = mode;
+        var snappedTarget = targetDb;
+        // 再適用時はゲインを適用先の計測から再計算する。
+        AttachRangeReplay(
+            command,
+            document.SampleRate,
+            range,
+            (target, mapped) => Normalize(target, mapped, snappedMode, snappedTarget, channelMask: mask));
+        command.Persist = HistoryRecipes.FromNormalize(
+            document.SampleRate,
+            range,
+            snappedMode,
+            snappedTarget,
+            channelMask: mask);
         return command;
     }
 
@@ -159,4 +218,11 @@ internal static partial class ProcessEdits
         return command;
     }
 
+    private static string FormatNormalizeExtra(NormalizeMode mode, double targetDb) =>
+        mode switch
+        {
+            NormalizeMode.Rms => UiStrings.FormatNormalizeTargetRms(targetDb),
+            NormalizeMode.Loudness => UiStrings.FormatNormalizeTargetLufs(targetDb),
+            _ => UiStrings.FormatNormalizeTargetPeak(targetDb),
+        };
 }

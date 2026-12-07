@@ -120,6 +120,40 @@ public sealed class LibraryMediaCacheTests : IDisposable
     }
 
     [Fact]
+    public void DeleteLoudness_DropsCacheWithoutTouchingWaveform()
+    {
+        var path = Path.Combine(_dir, "gain.wav");
+        File.WriteAllBytes(path, new byte[48]);
+        var stored = new FileLoudness(-12f, -16f, -9f, 4f, -1f);
+        LibraryMediaCache.PutFileLoudness(path, stored);
+        var bars = new float[48];
+        Array.Fill(bars, 0.5f);
+        LibraryMediaCache.PutWaveform(path, 48, bars);
+        Assert.True(LibraryMediaCache.TryGetFileLoudness(path, out _));
+        Assert.True(LibraryMediaCache.TryGetWaveform(path, 48, out _));
+
+        LibraryMediaCache.DeleteLoudness(path);
+        Assert.False(LibraryMediaCache.TryGetFileLoudness(path, out _));
+        Assert.True(LibraryMediaCache.TryGetWaveform(path, 48, out _));
+    }
+
+    [Fact]
+    public void InvalidateFileLoudness_ClearsTagsAndCache()
+    {
+        var path = Path.Combine(_dir, "normalize.wav");
+        File.WriteAllBytes(path, new byte[48]);
+        var stored = new FileLoudness(-12f, -16f, -9f, 4f, -1f);
+        LibraryMediaCache.PutFileLoudness(path, stored);
+        var document = AudioDocument.CreateDeferred(path);
+        document.ApplyTags(document.Tags.WithFileLoudness(stored));
+
+        LibraryBrowserView.InvalidateFileLoudness(document);
+        Assert.False(document.Tags.HasFileLoudness);
+        Assert.Null(document.Tags.IntegratedLufs);
+        Assert.False(LibraryMediaCache.TryGetFileLoudness(path, out _));
+    }
+
+    [Fact]
     public void Hydrate_DropsLoudnessWhenFileDateChanges()
     {
         var path = Path.Combine(_dir, "edited.wav");

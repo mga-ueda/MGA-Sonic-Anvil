@@ -16,20 +16,27 @@ internal static class AppDialogKeys
         Action onCancel,
         Func<bool>? interceptEscape = null,
         bool closeOnEscape = false,
-        bool bindAltLetterShortcuts = true)
+        bool bindAltLetterShortcuts = true,
+        Func<bool>? allowShortcuts = null)
     {
         KeyboardNavigation.SetTabNavigation(window, KeyboardNavigationMode.Cycle);
         window.PreviewKeyDown += (_, e) =>
         {
+            // 入れ子ダイアログ中など、親がショートカットを食わないようにする。
+            if (allowShortcuts is not null && !allowShortcuts())
+            {
+                return;
+            }
+
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
             var modifiers = Keyboard.Modifiers;
 
             if (bindAltLetterShortcuts)
             {
-                // Alt+O: IsDefault の OK など（ラベル _OK）。Enter とは別に明示ショートカット。
+                // Alt+O: ラベル _OK を優先。IsDefault だけだと Cancel が既定の確認箱で誤爆する。
                 if (IsAltLetter(key, modifiers, Key.O))
                 {
-                    if (TryClickDefaultButton(window))
+                    if (TryClickOkButton(window) || TryClickDefaultButton(window))
                     {
                         e.Handled = true;
                     }
@@ -122,6 +129,45 @@ internal static class AppDialogKeys
         }
 
         return false;
+    }
+
+    /// <summary>Content が _OK／OK のボタンを押す（IsDefault が Cancel でも Alt+O で OK できるように）。</summary>
+    internal static bool TryClickOkButton(Window window)
+    {
+        foreach (var child in Walk(window))
+        {
+            if (child is not Button button
+                || !button.IsEnabled
+                || button.Visibility != Visibility.Visible
+                || !IsOkButtonContent(button.Content))
+            {
+                continue;
+            }
+
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsOkButtonContent(object? content)
+    {
+        var text = content?.ToString();
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        // "_OK" / "OK" / "OK(_O)" など。
+        if (string.Equals(text, "_OK", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(text, "OK", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return text.Contains("_O", StringComparison.OrdinalIgnoreCase)
+            && text.Contains("OK", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static bool IsInputTabStop(DependencyObject element)

@@ -449,6 +449,20 @@ internal static class LibraryMediaCache
         }
     }
 
+    /// <summary>
+    /// ラウドネス（.lufs）だけ消す。PCM 破壊編集後に古い LKFS を残さない。
+    /// 波形・ジャケットは触らない。
+    /// </summary>
+    public static void DeleteLoudness(string path)
+    {
+        if (!TryFull(path, out var full))
+        {
+            return;
+        }
+
+        TryDelete(LoudnessPath(full));
+    }
+
     private static void TransferEntry(string from, string to, bool move)
     {
         if (!TryFull(from, out var source) || !TryFull(to, out var dest))

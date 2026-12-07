@@ -872,6 +872,11 @@ public partial class MainWindow
 
     private void RestoreDefaultContentFocusAfterMenu()
     {
+        if (OwnsBlockingDialog())
+        {
+            return;
+        }
+
         if (IsLibraryMaximized)
         {
             LibraryBrowser.RequestListFocus();

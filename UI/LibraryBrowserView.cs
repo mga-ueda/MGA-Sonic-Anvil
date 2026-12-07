@@ -7728,6 +7728,25 @@ internal sealed partial class LibraryBrowserView : UserControl
         return document.Tags;
     }
 
+    /// <summary>
+    /// PCM 世代が変わったあと、Tags／.lufs の古い LKFS を捨てて測り直し待ちにする。
+    /// 保存時に PutFileLoudness が旧値を新 size/mtime へ載せ替えるのを防ぐ。
+    /// </summary>
+    internal static void InvalidateFileLoudness(AudioDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var tags = document.Tags;
+        if (tags.HasFileLoudness || tags.IntegratedLufs is not null)
+        {
+            document.ApplyTags(tags.WithoutFileLoudness());
+        }
+
+        if (document.SourcePath is { Length: > 0 } path)
+        {
+            LibraryMediaCache.DeleteLoudness(path);
+        }
+    }
+
     internal static string FormatKind(AudioFileKind kind) => LibraryPlaylistSearchTexts.FormatKind(kind);
 
 

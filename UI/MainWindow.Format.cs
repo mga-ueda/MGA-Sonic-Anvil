@@ -48,7 +48,7 @@ public partial class MainWindow
     /// </summary>
     private void RestoreEditorKeyboardFocusAfterBusy()
     {
-        if (_closing || IsLibraryMaximized)
+        if (_closing || IsLibraryMaximized || OwnsBlockingDialog())
         {
             return;
         }
@@ -62,11 +62,44 @@ public partial class MainWindow
     }
 
     /// <summary>
+    /// ShowDialog 中は Owner が無効化される。起動時 VST 読み込みなどの完了処理が
+    /// 入れ子ポンプで走ると、ここで Activate／Focus するとモーダルの入力を奪う。
+    /// </summary>
+    private bool OwnsBlockingDialog() => !IsEnabled || _contentFocusSuspendedForDialog;
+
+    /// <summary>
+    /// モーダル表示前に波形の Focusable を切り、FocusedElement が Owner 側に残らないようにする。
+    /// クローク解除直後でもキーが波形ショートカットへ吸われるのを防ぐ。
+    /// </summary>
+    internal void SuspendContentFocusForOwnedDialog()
+    {
+        if (_contentFocusSuspendedForDialog)
+        {
+            return;
+        }
+
+        _contentFocusSuspendedForDialog = true;
+        Waveform.Focusable = false;
+        Keyboard.ClearFocus();
+    }
+
+    internal void ResumeContentFocusAfterOwnedDialog()
+    {
+        if (!_contentFocusSuspendedForDialog)
+        {
+            return;
+        }
+
+        _contentFocusSuspendedForDialog = false;
+        Waveform.Focusable = true;
+    }
+
+    /// <summary>
     /// モーダル／ピッカー／インプレース編集などを閉じたあと、Space 等が効くよう既定の本文へフォーカスを戻す。
     /// </summary>
     internal void RestoreDefaultContentFocusAfterOverlay()
     {
-        if (_closing)
+        if (_closing || OwnsBlockingDialog())
         {
             return;
         }

@@ -118,14 +118,23 @@ internal static class AcrylicDialogChrome
         // 本再生の Mouse.OverrideCursor=None が子ダイアログにも効くので、表示中は解除する。
         var main = window.Owner as MainWindow;
         main?.SuspendPlaylistVisualCursorHideForDialog();
+        // 起動直後など Owner 側（波形）に FocusedElement が残ったままだと、
+        // クローク解除後もキーがモーダルへ移らないことがある。
+        main?.SuspendContentFocusForOwnedDialog();
+        // 入れ子（Owner が MainWindow 以外）でも、親の FocusedElement を切ってから出す。
+        Keyboard.ClearFocus();
+
         try
         {
             // 通常は毎回 new だが、Loaded 済みの再利用でもクローク解除が再走するようにする。
             BeginAcrylicShow(window);
+            // クローク解除時に Win32 前面化まで行い、Activate だけでは落ちるフォーカスを拾う。
+            WindowPaintReveal.RequestActivateOnReveal(window);
             return window.ShowDialog();
         }
         finally
         {
+            main?.ResumeContentFocusAfterOwnedDialog();
             main?.ResumePlaylistVisualCursorHideAfterDialog();
             // Cancel／No／Close／Esc を含め、閉じたあとは Space 等が効くよう本文へフォーカスを戻す。
             // Owner が MainWindow のときだけ（入れ子ダイアログの Owner が別窓なら触らない）。

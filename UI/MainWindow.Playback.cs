@@ -153,7 +153,7 @@ public partial class MainWindow
                 TryEnterCrossfadeEditMode();
                 break;
             case TransportCommand.Normalize:
-                ApplyNormalize();
+                PromptNormalize();
                 break;
             case TransportCommand.NormalizePerRegion:
                 ApplyNormalizePerRegion();

@@ -1902,11 +1902,23 @@ public partial class MainWindow
 
         var readings = new List<FileLoudness>(selected.Length);
         var missing = measureMissing ? new List<DocumentSession>() : null;
+        var hydrated = measureMissing && IsLibraryMaximized
+            ? new List<DocumentSession>(selected.Length)
+            : null;
         foreach (var session in selected)
         {
+            var hadLoudness = session.Document.Tags.HasFileLoudness;
             if (StoredFileLoudness(session) is FileLoudness loudness)
             {
                 readings.Add(loudness);
+                // キャッシュから Tags だけ埋めたときは行スナップショットも差し替える。
+                if (hydrated is not null
+                    && !hadLoudness
+                    && session.Document.Tags.HasFileLoudness)
+                {
+                    hydrated.Add(session);
+                }
+
                 continue;
             }
 
@@ -1925,6 +1937,11 @@ public partial class MainWindow
                     float.NegativeInfinity,
                     float.NegativeInfinity,
                     float.NegativeInfinity));
+        if (hydrated is { Count: > 0 })
+        {
+            LibraryBrowser.RefreshLoudnessRows(hydrated);
+        }
+
         if (missing is { Count: > 0 })
         {
             ScheduleSelectionLoudness(missing);
@@ -1999,62 +2016,90 @@ public partial class MainWindow
         int generation,
         CancellationToken cancellationToken)
     {
-        foreach (var session in missing)
+        var updated = new List<DocumentSession>(missing.Count);
+        try
         {
-            if (generation != _selectionLoudnessGeneration || cancellationToken.IsCancellationRequested)
+            foreach (var session in missing)
             {
-                return;
-            }
+                if (generation != _selectionLoudnessGeneration || cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
 
-            var document = session.Document;
-            if (document.Tags.HasFileLoudness)
-            {
-                continue;
-            }
+                var document = session.Document;
+                // プレイリスト全件計測が先に Tags だけ埋めた場合でも行を差し替える。
+                if (document.Tags.HasFileLoudness)
+                {
+                    updated.Add(session);
+                    continue;
+                }
 
-            FileLoudness? measured;
-            try
-            {
-                measured = await Task.Run(
-                    () =>
-                    {
-                        if (!LoudnessMeterEngine.TryMeasureFileLoudness(
-                                document,
-                                out var value,
-                                cancellationToken))
+                var revision = document.SampleRevision;
+                FileLoudness? measured;
+                try
+                {
+                    measured = await Task.Run(
+                        () =>
                         {
-                            return (FileLoudness?)null;
-                        }
+                            if (!LoudnessMeterEngine.TryMeasureFileLoudness(
+                                    document,
+                                    out var value,
+                                    cancellationToken))
+                            {
+                                return (FileLoudness?)null;
+                            }
 
-                        if (document.SourcePath is { Length: > 0 } path)
-                        {
-                            LibraryMediaCache.PutFileLoudness(path, value);
-                        }
+                            return value;
+                        },
+                        cancellationToken).ConfigureAwait(true);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch
+                {
+                    continue;
+                }
 
-                        return value;
-                    },
-                    cancellationToken).ConfigureAwait(true);
+                if (generation != _selectionLoudnessGeneration
+                    || document.SampleRevision != revision)
+                {
+                    continue;
+                }
+
+                if (document.Tags.HasFileLoudness)
+                {
+                    updated.Add(session);
+                    continue;
+                }
+
+                if (measured is null)
+                {
+                    continue;
+                }
+
+                document.ApplyTags(document.Tags.WithFileLoudness(measured.Value));
+                if (document.SourcePath is { Length: > 0 } path)
+                {
+                    LibraryMediaCache.PutFileLoudness(path, measured.Value);
+                }
+
+                updated.Add(session);
             }
-            catch (OperationCanceledException)
+
+            if (generation == _selectionLoudnessGeneration && !cancellationToken.IsCancellationRequested)
             {
-                return;
+                SyncSelectionLoudness(measureMissing: false);
             }
-            catch
-            {
-                continue;
-            }
-
-            if (generation != _selectionLoudnessGeneration || measured is null)
-            {
-                continue;
-            }
-
-            document.ApplyTags(document.Tags.WithFileLoudness(measured.Value));
         }
-
-        if (generation == _selectionLoudnessGeneration && !cancellationToken.IsCancellationRequested)
+        finally
         {
-            SyncSelectionLoudness(measureMissing: false);
+            // キャンセル途中でも、Tags を埋めた分は行へ載せる（触るまで古い表示のまま、を防ぐ）。
+            if (updated.Count > 0 && IsLibraryMaximized)
+            {
+                LibraryBrowser.RefreshLoudnessRows(updated);
+            }
         }
     }
 

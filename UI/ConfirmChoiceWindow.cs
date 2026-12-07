@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using MgaSonicAnvil.Domain;
 
 namespace MgaSonicAnvil.UI;
@@ -129,7 +130,17 @@ internal sealed class ConfirmChoiceWindow : Window
         Result = DismissResult(buttons);
         Title = caption;
         Foreground = (Brush)FindResource("PrimaryForeBrush");
-        AcrylicDialogChrome.Prepare(this);
+        // クローク中の Loaded フォーカスは落ちるので、解除後に取り直す。
+        // 親の遅延 EnsureDialogFocus より後にもう一度取り、Alt+O をこちらへ残す。
+        AcrylicDialogChrome.Prepare(
+            this,
+            onPainted: () =>
+            {
+                EnsureChoiceFocus();
+                Dispatcher.BeginInvoke(EnsureChoiceFocus, DispatcherPriority.Input);
+                Dispatcher.BeginInvoke(EnsureChoiceFocus, DispatcherPriority.ContextIdle);
+            },
+            activateOnReveal: true);
         var message = new TextBlock
         {
             Text = text,
@@ -212,13 +223,63 @@ internal sealed class ConfirmChoiceWindow : Window
         root.Children.Add(message);
         root.Children.Add(row);
         AcrylicDialogChrome.SetBody(this, root, DesignMetrics.AudioPad);
-        // Esc では閉じない。Alt+O／Y／N／C／A／B は下で結果ボタンへ。
+        // Esc では閉じない。Alt+O／C／Y／N／A／B は結果ボタンへ。
         AppDialogKeys.Attach(
             this,
-            onCancel: () => { },
+            onCancel: () => TryClickChoice(DismissResult(_buttons)),
             closeOnEscape: false,
-            bindAltLetterShortcuts: false);
+            bindAltLetterShortcuts: true);
         PreviewKeyDown += OnChoicePreviewKeyDown;
+        Activated += (_, _) =>
+        {
+            if (!IsKeyboardFocusWithin)
+            {
+                EnsureChoiceFocus();
+            }
+        };
+    }
+
+    private void EnsureChoiceFocus()
+    {
+        if (!IsVisible || WindowPaintReveal.IsPending(this))
+        {
+            return;
+        }
+
+        // 親（ノーマライズ）が BringToFront していた場合でもキーをこちらへ戻す。
+        ForegroundActivation.BringToFront(this);
+        AppDialogKeys.TryFocusInitial(this);
+        if (IsKeyboardFocusWithin)
+        {
+            return;
+        }
+
+        // クローク解除前の Focus 失敗時。IsDefault（上書き確認では Cancel）を優先。
+        Button? fallback = null;
+        Button? defaultButton = null;
+        foreach (var button in _choiceButtons.Values)
+        {
+            if (!button.IsEnabled || !button.IsVisible)
+            {
+                continue;
+            }
+
+            fallback ??= button;
+            if (button.IsDefault)
+            {
+                defaultButton = button;
+            }
+        }
+
+        var target = defaultButton ?? fallback;
+        if (target is null)
+        {
+            return;
+        }
+
+        FocusManager.SetFocusedElement(this, target);
+        target.Focus();
+        Keyboard.Focus(target);
     }
 
     private void OnChoicePreviewKeyDown(object sender, KeyEventArgs e)
@@ -227,6 +288,12 @@ internal sealed class ConfirmChoiceWindow : Window
         var modifiers = Keyboard.Modifiers;
         if (key is not (Key.O or Key.Y or Key.N or Key.C or Key.A or Key.B)
             || !AppDialogKeys.IsAltLetter(key, modifiers, key))
+        {
+            return;
+        }
+
+        // AppDialogKeys が先に処理済みなら二重に押さない。
+        if (e.Handled)
         {
             return;
         }
@@ -280,12 +347,31 @@ internal sealed class ConfirmChoiceWindow : Window
             ActionButtonLooks.ApplyClear(button);
         }
 
-        button.Click += (_, _) =>
+        // マウスは Down で閉じる（Up が親の同位置ボタンへ貫通して Click になるのを防ぐ）。
+        // Enter／Alt+O などキーボードは Click 経由。
+        button.PreviewMouseLeftButtonDown += (_, e) =>
         {
-            Result = choice;
-            Close();
+            if (e.ChangedButton != MouseButton.Left || e.ClickCount != 1)
+            {
+                return;
+            }
+
+            ChooseAndClose(choice);
+            e.Handled = true;
         };
+        button.Click += (_, _) => ChooseAndClose(choice);
         _choiceButtons[choice] = button;
         return button;
+    }
+
+    private void ChooseAndClose(MessageBoxResult choice)
+    {
+        if (!IsVisible)
+        {
+            return;
+        }
+
+        Result = choice;
+        Close();
     }
 }

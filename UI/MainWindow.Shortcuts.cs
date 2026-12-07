@@ -1451,7 +1451,7 @@ public partial class MainWindow
 
         if (key == Key.N && modifiers == ModifierKeys.None)
         {
-            ApplyNormalize();
+            PromptNormalize();
             return true;
         }
 

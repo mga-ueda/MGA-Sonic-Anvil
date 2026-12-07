@@ -93,6 +93,24 @@ internal sealed class AppSettings
     /// <summary>ラウドネスメーターのターゲット（LKFS）。既定 -24。</summary>
     public double LoudnessTargetLufs { get; set; } = LoudnessMeterEngine.DefaultTargetLufs;
 
+    /// <summary>ノーマライズの揃える指標。<see cref="NormalizeMode"/> の数値。</summary>
+    public int NormalizeMode { get; set; }
+
+    /// <summary>ノーマライズの Peak ターゲット（dBFS）。既定 −0.1。</summary>
+    public double NormalizeTargetPeakDb { get; set; } = Audio.NormalizeAnalyzer.DefaultPeakTargetDb;
+
+    /// <summary>ノーマライズの RMS ターゲット（dBFS）。既定 −20。</summary>
+    public double NormalizeTargetRmsDb { get; set; } = Audio.NormalizeAnalyzer.DefaultRmsTargetDb;
+
+    /// <summary>ノーマライズの Integrated ターゲット（LKFS）。既定はメーターと同じ −24。</summary>
+    public double NormalizeTargetLufs { get; set; } = LoudnessMeterEngine.DefaultTargetLufs;
+
+    /// <summary>最後に選んだノーマライズ・プリセット Id。空は未選択。</summary>
+    public string ActiveNormalizePresetId { get; set; } = string.Empty;
+
+    /// <summary>ノーマライズの名前付きプリセット。</summary>
+    public NormalizePreset[] NormalizePresets { get; set; } = [];
+
     /// <summary>モニター DIM の減衰（dB）。既定 -15。</summary>
     public double MonitorDimDb { get; set; } = PlaybackSampleProvider.DefaultMonitorDimDb;
 
@@ -691,6 +709,55 @@ internal sealed class AppSettings
     public double ResolvedLoudnessTargetLufs() =>
         LoudnessMeterEngine.ClampTargetLufs(LoudnessTargetLufs);
 
+    public Domain.NormalizeMode ResolvedNormalizeMode() =>
+        NormalizeMode switch
+        {
+            (int)Domain.NormalizeMode.Rms => Domain.NormalizeMode.Rms,
+            (int)Domain.NormalizeMode.Loudness => Domain.NormalizeMode.Loudness,
+            _ => Domain.NormalizeMode.Peak,
+        };
+
+    public double ResolvedNormalizeTargetPeakDb() =>
+        Audio.NormalizeAnalyzer.SnapLevelDb(NormalizeTargetPeakDb);
+
+    public double ResolvedNormalizeTargetRmsDb() =>
+        Audio.NormalizeAnalyzer.SnapLevelDb(NormalizeTargetRmsDb);
+
+    public double ResolvedNormalizeTargetLufs() =>
+        Audio.NormalizeAnalyzer.SnapLufs(
+            double.IsFinite(NormalizeTargetLufs)
+                ? NormalizeTargetLufs
+                : LoudnessMeterEngine.DefaultTargetLufs);
+
+    public void ApplyNormalizeTargets(
+        Domain.NormalizeMode mode,
+        double targetPeakDb,
+        double targetRmsDb,
+        double targetLufs,
+        string? activePresetId = null)
+    {
+        NormalizeMode = (int)mode;
+        NormalizeTargetPeakDb = Audio.NormalizeAnalyzer.SnapLevelDb(targetPeakDb);
+        NormalizeTargetRmsDb = Audio.NormalizeAnalyzer.SnapLevelDb(targetRmsDb);
+        NormalizeTargetLufs = Audio.NormalizeAnalyzer.SnapLufs(targetLufs);
+        if (activePresetId is not null)
+        {
+            ActiveNormalizePresetId = activePresetId;
+        }
+    }
+
+    /// <summary>ノーマライズダイアログの直前状態を設定へ書いてディスクへ残す。</summary>
+    public void SaveNormalizeDialogState(
+        Domain.NormalizeMode mode,
+        double targetPeakDb,
+        double targetRmsDb,
+        double targetLufs,
+        string? activePresetId = null)
+    {
+        ApplyNormalizeTargets(mode, targetPeakDb, targetRmsDb, targetLufs, activePresetId);
+        AppStorage.Save();
+    }
+
     public double ResolvedMonitorDimDb() =>
         PlaybackSampleProvider.ClampMonitorDimDb(MonitorDimDb);
 
@@ -1261,5 +1328,7 @@ internal sealed class AppSettings
 [JsonSerializable(typeof(VstInsertSlotSnapshot[]))]
 [JsonSerializable(typeof(VstInsertChainPreset))]
 [JsonSerializable(typeof(VstInsertChainPreset[]))]
+[JsonSerializable(typeof(NormalizePreset))]
+[JsonSerializable(typeof(NormalizePreset[]))]
 [JsonSourceGenerationOptions(WriteIndented = true)]
 internal partial class AppSettingsJsonContext : JsonSerializerContext;

@@ -155,7 +155,7 @@ public partial class MainWindow
                 TryEnterCrossfadeEditMode();
                 break;
             case WaveMenuCommand.Normalize:
-                ApplyNormalize();
+                PromptNormalize();
                 break;
             case WaveMenuCommand.NormalizePerRegion:
                 ApplyNormalizePerRegion();

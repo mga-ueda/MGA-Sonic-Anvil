@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using MgaSonicAnvil.Domain;
 
 namespace MgaSonicAnvil.UI;
@@ -71,12 +72,45 @@ internal static class LibraryNameWindow
             AppDialogKeys.PrepareActionButton(cancel, isDefault: false);
             ActionButtonLooks.ApplyAccent(ok);
             ActionButtonLooks.ApplyClear(cancel);
+            // マウスは Down で閉じ、Up が親 OK へ貫通して Click になるのを防ぐ。
+            ok.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                if (e.ChangedButton != MouseButton.Left || e.ClickCount != 1)
+                {
+                    return;
+                }
+
+                Accepted = true;
+                Close();
+                e.Handled = true;
+            };
             ok.Click += (_, _) =>
             {
+                if (!IsVisible)
+                {
+                    return;
+                }
+
                 Accepted = true;
                 Close();
             };
-            cancel.Click += (_, _) => Close();
+            cancel.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                if (e.ChangedButton != MouseButton.Left || e.ClickCount != 1)
+                {
+                    return;
+                }
+
+                Close();
+                e.Handled = true;
+            };
+            cancel.Click += (_, _) =>
+            {
+                if (IsVisible)
+                {
+                    Close();
+                }
+            };
             row.Children.Add(ok);
             row.Children.Add(cancel);
             var root = new StackPanel();

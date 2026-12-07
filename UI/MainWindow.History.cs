@@ -1976,6 +1976,12 @@ public partial class MainWindow
         try
         {
             StopPlaybackForEdit();
+            if (IsLibraryMaximized)
+            {
+                LibraryBrowser.CancelPlaylistBackgroundWork();
+                CancelSelectionLoudness();
+            }
+
             foreach (var session in sessions)
             {
                 PrepareSessionForHistoryPaste(session);
@@ -2018,7 +2024,13 @@ public partial class MainWindow
 
                     if (command is not null)
                     {
+                        var revision = document.SampleRevision;
                         session.History.Do(document, command);
+                        if (document.SampleRevision != revision)
+                        {
+                            LibraryBrowserView.InvalidateFileLoudness(document);
+                        }
+
                         applied[i]++;
                     }
 

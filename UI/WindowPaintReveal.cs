@@ -26,6 +26,18 @@ internal static class WindowPaintReveal
     public static bool IsPending(Window window) =>
         States.TryGetValue(window, out var state) && state.Pending;
 
+    /// <summary>
+    /// ShowDialog 直前。クローク解除時に前面化／アクティブ化してキーボードを子窓へ移す。
+    /// </summary>
+    public static void RequestActivateOnReveal(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (States.TryGetValue(window, out var state))
+        {
+            state.ActivateOnReveal = true;
+        }
+    }
+
     /// <param name="autoReveal">
     /// false のとき描画準備後もクロークしたまま <paramref name="onPainted"/> だけ呼ぶ。
     /// 呼び出し側が <see cref="Reveal"/> するまで画面に出さない。
@@ -180,7 +192,8 @@ internal static class WindowPaintReveal
         DarkWindowChrome.TrySetCloaked(window, false);
         if (state.ActivateOnReveal)
         {
-            window.Activate();
+            // Activate だけでは起動直後の Owner 前面化のあとキーボードが移らないことがある。
+            ForegroundActivation.BringToFront(window);
         }
 
         InvokePainted(state);

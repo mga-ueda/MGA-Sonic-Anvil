@@ -275,6 +275,12 @@ public partial class MainWindow
         try
         {
             StopPlaybackForEdit();
+            if (IsLibraryMaximized)
+            {
+                LibraryBrowser.CancelPlaylistBackgroundWork();
+                CancelSelectionLoudness();
+            }
+
             foreach (var session in sessions)
             {
                 PrepareSessionForHistoryPaste(session);
@@ -401,19 +407,38 @@ public partial class MainWindow
                     if (commands[i] is { } command)
                     {
                         var session = sessions[i];
-                        session.History.Do(session.Document, command);
+                        var document = session.Document;
+                        var revision = document.SampleRevision;
+                        var priorLoudness = document.Tags.HasFileLoudness
+                            ? document.Tags.ToFileLoudness()
+                            : (FileLoudness?)null;
+                        session.History.Do(document, command);
+                        if (document.SampleRevision != revision)
+                        {
+                            // 旧 .lufs を消してから予測値を載せる（Hydrate で古い値が戻るのを防ぐ）。
+                            LibraryBrowserView.InvalidateFileLoudness(document);
+                        }
+
                         if (float.IsFinite(integratedBefore[i]))
                         {
                             var linear = (float)WaveformGainAnalyzer.LinearFromDb(gainDb[i]);
                             var after = LoudnessMeterEngine.ApplyLinearGainToLufs(integratedBefore[i], linear);
-                            var tags = session.Document.Tags;
-                            session.Document.ApplyTags(
-                                tags.HasFileLoudness
-                                    ? tags.WithFileLoudness(tags.ToFileLoudness().WithLinearGain(linear) with
-                                    {
-                                        IntegratedLufs = after,
-                                    })
-                                    : tags.WithIntegratedLufs(after));
+                            if (priorLoudness is { } loudness)
+                            {
+                                var updated = loudness.WithLinearGain(linear) with
+                                {
+                                    IntegratedLufs = after,
+                                };
+                                document.ApplyTags(document.Tags.WithFileLoudness(updated));
+                                if (document.SourcePath is { Length: > 0 } path)
+                                {
+                                    LibraryMediaCache.PutFileLoudness(path, updated);
+                                }
+                            }
+                            else
+                            {
+                                document.ApplyTags(document.Tags.WithIntegratedLufs(after));
+                            }
                         }
 
                         applied[i]++;
@@ -1631,12 +1656,124 @@ public partial class MainWindow
         ShowEditAppliedToast("Fade Around");
     }
 
-    private void ApplyNormalize()
+    private void PromptNormalize()
     {
-        if (RejectOutsideFadeToolAction())
+        if (RejectOutsideFadeToolAction() || IsUiBusy)
         {
             return;
         }
+
+        var batch = HasBatchEditTargets;
+        var document = _document ?? ResolveBatchEditTargets().FirstOrDefault()?.Document;
+        if (document is null && !batch)
+        {
+            OwnerCenteredMessageBox.Show(this, UiStrings.ErrorNoDocument, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (document is null)
+        {
+            return;
+        }
+
+        var range = batch ? TabBatchRange(document) : ActiveRange();
+        if (range.IsEmpty)
+        {
+            OwnerCenteredMessageBox.Show(this, UiStrings.ErrorNoSelection, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        CloseFadeCurvePicker();
+        CloseFormatConvertPicker();
+        CloseVolumeGainPicker();
+        CloseTimeStretchPicker();
+        CloseInsertSilencePicker();
+        CloseSilenceSelectionPicker();
+        if (_player.IsPlaying)
+        {
+            PausePlaybackSoft();
+        }
+
+        var settings = AppStorage.Settings;
+        var initial = new NormalizeTargets(
+            settings.ResolvedNormalizeMode(),
+            settings.ResolvedNormalizeTargetPeakDb(),
+            settings.ResolvedNormalizeTargetRmsDb(),
+            settings.ResolvedNormalizeTargetLufs());
+        var interleaved = document.Interleaved;
+        var channels = document.Channels;
+        var sampleRate = document.SampleRate;
+        var mask = batch
+            ? (ResolveBatchEditTargets().FirstOrDefault() is { } session
+                ? TabBatchEditMask(session)
+                : 0)
+            : EditMask();
+        var wholeFile = range.StartFrame == 0 && range.Length >= document.FrameCount;
+        var seed = NormalizeAnalyzer.TrySeedFromFileLoudness(
+            document.Tags.HasFileLoudness ? document.Tags.ToFileLoudness() : null,
+            wholeFile);
+
+        var result = NormalizeTargetWindow.Show(
+            this,
+            initial,
+            settings.ResolvedLoudnessTargetLufs(),
+            dialog =>
+            {
+                if (seed is { } seeded)
+                {
+                    dialog.SetReading(seeded);
+                }
+
+                _ = Task.Run(() => NormalizeAnalyzer.Measure(interleaved, channels, sampleRate, range, mask))
+                    .ContinueWith(
+                        task =>
+                        {
+                            if (!task.IsCompletedSuccessfully)
+                            {
+                                return;
+                            }
+
+                            dialog.Dispatcher.BeginInvoke(() =>
+                            {
+                                if (!dialog.IsVisible)
+                                {
+                                    return;
+                                }
+
+                                dialog.SetReading(task.Result);
+                            });
+                        },
+                        TaskScheduler.Default);
+            });
+
+        if (!result.Accepted)
+        {
+            return;
+        }
+
+        ApplyNormalize(result.Targets);
+    }
+
+    private void ApplyNormalize(NormalizeTargets targets)
+    {
+        if (RejectOutsideFadeToolAction() || IsUiBusy)
+        {
+            return;
+        }
+
+        // プリセット Id はダイアログ側 PersistSettings 済み。ここでは上書きしない。
+        AppStorage.Settings.SaveNormalizeDialogState(
+            targets.Mode,
+            targets.PeakDb,
+            targets.RmsDb,
+            targets.Lufs);
+
+        var targetDb = NormalizeAnalyzer.ActiveTarget(
+            targets.Mode,
+            targets.PeakDb,
+            targets.RmsDb,
+            targets.Lufs);
+        var toast = UiStrings.FormatNormalizeToast(targets.Mode, targetDb);
 
         // タブ／プレイリスト選択中はファイル全体を一括ノーマライズする（選択範囲は見ない）。
         if (TryRunBatchEdit(
@@ -1646,8 +1783,10 @@ public partial class MainWindow
                     : ProcessEdits.Normalize(
                         session.Document,
                         TabBatchRange(session.Document),
+                        targets.Mode,
+                        targetDb,
                         channelMask: TabBatchEditMask(session)),
-                appliedToast: "Normalize"))
+                appliedToast: toast))
         {
             return;
         }
@@ -1664,10 +1803,27 @@ public partial class MainWindow
             return;
         }
 
+        var command = ProcessEdits.Normalize(
+            _document,
+            range,
+            targets.Mode,
+            targetDb,
+            channelMask: EditMask());
+        if (command is null)
+        {
+            return;
+        }
+
         StopPlaybackForEdit();
-        _history.Do(_document, ProcessEdits.Normalize(_document, range, channelMask: EditMask()));
+        var revision = _document.SampleRevision;
+        _history.Do(_document, command);
+        if (_document.SampleRevision != revision)
+        {
+            LibraryBrowserView.InvalidateFileLoudness(_document);
+        }
+
         AfterTransform();
-        ShowEditAppliedToast("Normalize");
+        ShowEditAppliedToast(toast);
     }
 
     private void ApplyReverse()
@@ -3355,7 +3511,13 @@ public partial class MainWindow
         }
 
         StopPlaybackForEdit();
+        var undoRevision = _document.SampleRevision;
         _history.Undo(_document);
+        if (_document.SampleRevision != undoRevision)
+        {
+            LibraryBrowserView.InvalidateFileLoudness(_document);
+        }
+
         AfterEdit();
         ShowEditAppliedToast("Undo");
     }
@@ -3397,7 +3559,13 @@ public partial class MainWindow
         }
 
         StopPlaybackForEdit();
+        var redoRevision = _document.SampleRevision;
         _history.Redo(_document);
+        if (_document.SampleRevision != redoRevision)
+        {
+            LibraryBrowserView.InvalidateFileLoudness(_document);
+        }
+
         AfterEdit();
         ShowEditAppliedToast("Redo");
     }
@@ -3483,7 +3651,12 @@ public partial class MainWindow
                     continue;
                 }
 
+                var revision = session.Document.SampleRevision;
                 history.Redo(session.Document);
+                if (session.Document.SampleRevision != revision)
+                {
+                    LibraryBrowserView.InvalidateFileLoudness(session.Document);
+                }
             }
             else
             {
@@ -3492,7 +3665,12 @@ public partial class MainWindow
                     continue;
                 }
 
+                var revision = session.Document.SampleRevision;
                 history.Undo(session.Document);
+                if (session.Document.SampleRevision != revision)
+                {
+                    LibraryBrowserView.InvalidateFileLoudness(session.Document);
+                }
             }
 
             applied[i] = 1;

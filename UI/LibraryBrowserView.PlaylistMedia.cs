@@ -330,6 +330,7 @@ internal sealed partial class LibraryBrowserView
 
     private async Task RunPlaylistLoudnessAsync(int generation, CancellationToken cancellationToken)
     {
+        var pending = new List<DocumentSession>(16);
         try
         {
             try
@@ -346,8 +347,9 @@ internal sealed partial class LibraryBrowserView
                 return;
             }
 
-            // CreateRow でキャッシュ済みは既に Tags へ載っている。ここは未計測の本計測だけ。
+            // CreateRow 時点で Tags が空でも、収集までのあいだに他経路が埋めることがある。
             var sessions = new List<DocumentSession>(_items.Count);
+            var alreadyFilled = new List<DocumentSession>();
             foreach (var row in _items)
             {
                 if (row.Tag is not DocumentSession session)
@@ -366,6 +368,8 @@ internal sealed partial class LibraryBrowserView
                 {
                     if (LibraryMediaCache.TryGetFileLoudness(sourcePath, out _))
                     {
+                        // 行スナップショットが古い可能性があるので計測対象外でも差し替える。
+                        alreadyFilled.Add(session);
                         continue;
                     }
 
@@ -375,7 +379,11 @@ internal sealed partial class LibraryBrowserView
                 sessions.Add(session);
             }
 
-            var pending = new List<DocumentSession>(16);
+            if (alreadyFilled.Count > 0)
+            {
+                RefreshLoudnessRows(alreadyFilled);
+            }
+
             foreach (var session in sessions)
             {
                 if (generation != _playlistLoudnessGeneration || cancellationToken.IsCancellationRequested)
@@ -389,19 +397,34 @@ internal sealed partial class LibraryBrowserView
                 }
 
                 var document = session.Document;
-                if (document.Tags.HasFileLoudness
-                    || document.SourcePath is not { Length: > 0 } path)
+                if (document.SourcePath is not { Length: > 0 } path)
                 {
                     continue;
                 }
 
+                // 選択平均計測などが先に Tags だけ埋めた場合でも、行スナップショットは古いので差し替える。
+                if (document.Tags.HasFileLoudness)
+                {
+                    pending.Add(session);
+                    if (pending.Count >= 16)
+                    {
+                        RefreshLoudnessRows(pending);
+                        pending.Clear();
+                    }
+
+                    continue;
+                }
+
+                // 計測開始時の世代。裏で Normalize されると SampleRevision が進み、旧 PCM の結果を捨てる。
+                var revision = document.SampleRevision;
                 FileLoudness? measured;
                 try
                 {
                     measured = await Task.Run(
                         () =>
                         {
-                            // 行作成後に5項目キャッシュが載った／他経路で埋まった場合。
+                            // キャッシュ書き込みは世代確認後に UI 側で行う。
+                            // ここで Put すると無効化後の旧計測が .lufs を書き戻す。
                             if (LibraryMediaCache.TryGetFileLoudness(path, out var cached))
                             {
                                 return (FileLoudness?)cached;
@@ -415,7 +438,6 @@ internal sealed partial class LibraryBrowserView
                                 return null;
                             }
 
-                            LibraryMediaCache.PutFileLoudness(path, value);
                             return value;
                         },
                         cancellationToken).ConfigureAwait(true);
@@ -434,13 +456,25 @@ internal sealed partial class LibraryBrowserView
                     return;
                 }
 
-                if (measured is null)
+                if (document.SampleRevision != revision)
                 {
                     continue;
                 }
 
-                document.ApplyTags(document.Tags.WithFileLoudness(measured.Value));
-                pending.Add(session);
+                if (document.Tags.HasFileLoudness)
+                {
+                    pending.Add(session);
+                }
+                else if (measured is not null)
+                {
+                    document.ApplyTags(document.Tags.WithFileLoudness(measured.Value));
+                    LibraryMediaCache.PutFileLoudness(path, measured.Value);
+                    pending.Add(session);
+                }
+                else
+                {
+                    continue;
+                }
 
                 // まとめて行を差し替え、選択の再適用・フォーカス奪取を毎回やらない。
                 if (pending.Count < 16)
@@ -460,15 +494,23 @@ internal sealed partial class LibraryBrowserView
                 }
             }
 
-            if (pending.Count > 0
-                && generation == _playlistLoudnessGeneration
-                && !cancellationToken.IsCancellationRequested)
+            // 競合で途中スキップした分も含め、計測済み Tags を行へ揃える。
+            if (generation == _playlistLoudnessGeneration
+                && !cancellationToken.IsCancellationRequested
+                && sessions.Count > 0)
             {
-                RefreshLoudnessRows(pending);
+                RefreshLoudnessRows(sessions);
             }
         }
         finally
         {
+            // キャンセルでも、ここまで埋めた分は行へ載せる。
+            if (pending.Count > 0)
+            {
+                RefreshLoudnessRows(pending);
+                pending.Clear();
+            }
+
             FinishPlaylistLoudness(generation);
         }
     }

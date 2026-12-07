@@ -146,6 +146,8 @@ public partial class MainWindow : Window
     /// <summary>DXGI スクラブの静止判定。最後の要求から <see cref="LibraryPlayerMode.VideoScrubExactIdleMs"/> で正確な絵を 1 回出す。</summary>
     private DispatcherTimer? _playlistVideoScrubExactTimer;
     private bool _closing;
+    /// <summary>Acrylic モーダル表示中。波形へキーボードが残らないよう Focusable を切る。</summary>
+    private bool _contentFocusSuspendedForDialog;
     private bool _exitAfterFlush;
     private bool _bindingWorkspace;
     /// <summary>動画ファイルの引数／関連付け起動。専用サイズ（原寸）と位置記憶。</summary>

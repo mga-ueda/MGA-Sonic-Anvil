@@ -1013,6 +1013,60 @@ internal static partial class UiStrings
     public static string LabelHertz => Get("Hz", "Hz");
     public static string LabelPeak => Get("Peak", "Peak");
     public static string LabelRms => Get("RMS", "RMS");
+    public static string LabelNormalize => Get("ノーマライズ", "Normalize");
+    public static string LabelNormalizePreset => Get("プリセット(_P)", "_Preset");
+    public static string LabelNormalizePresetBlank => Get("（プリセット）", "(Preset)");
+    public static string LabelNormalizePresetSave => Get("保存(_S)", "_Save");
+    public static string LabelNormalizePresetRename => Get("名前変更(_M)", "Rena_me");
+    public static string LabelNormalizePresetDelete => Get("削除(_D)", "_Delete");
+    public static string LabelNormalizePeak => Get("Peak(_K)", "Pea_k");
+    public static string LabelNormalizeRms => Get("RMS(_R)", "_RMS");
+    public static string LabelNormalizeLufs => Get("LKFS(_L)", "_LKFS");
+    public static string LabelNormalizeGain => Get("ゲイン", "Gain");
+    public static string TitleNormalizePresetSave => Get("プリセットを保存", "Save Preset");
+    public static string TitleNormalizePresetRename => Get("プリセット名を変更", "Rename Preset");
+    public static string TitleNormalizePresetDelete => Get("プリセットの削除", "Delete Preset");
+    public static string TitleNormalizePresetReplace => Get("プリセットの上書き", "Overwrite Preset");
+    public static string ErrorNormalizePresetNameEmpty => Get(
+        "プリセット名を入力してください。",
+        "Enter a preset name.");
+    public static string WarnNormalizePresetDelete(string name) => Get(
+        $"プリセット「{name}」を削除しますか？",
+        $"Delete preset \"{name}\"?");
+    public static string WarnNormalizePresetReplaceName(string name) => Get(
+        $"同名のプリセット「{name}」を上書きしますか？",
+        $"Overwrite preset \"{name}\"?");
+    public static string FormatNormalizeTargetPeak(double targetDb) =>
+        LabelPeak + " " + FormatLevelDb(targetDb);
+    public static string FormatNormalizeTargetRms(double targetDb) =>
+        LabelRms + " " + FormatLevelDb(targetDb);
+    public static string FormatNormalizeTargetLufs(double targetLufs)
+    {
+        var value = Math.Round(targetLufs, 1, MidpointRounding.AwayFromZero);
+        return value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+            + " "
+            + LabelLufs;
+    }
+
+    /// <summary>適用トースト用。1行目 Normalize、2行目にターゲット（例: −18.0 LKFS）。</summary>
+    public static string FormatNormalizeToast(NormalizeMode mode, double targetDb)
+    {
+        var detail = mode switch
+        {
+            NormalizeMode.Rms => FormatNormalizeTargetRms(targetDb),
+            NormalizeMode.Loudness => FormatNormalizeTargetLufs(targetDb),
+            _ => FormatLevelDb(targetDb),
+        };
+        return "Normalize\n" + detail;
+    }
+
+    public static string FormatLevelDb(double levelDb)
+    {
+        var value = Math.Round(levelDb, 1, MidpointRounding.AwayFromZero);
+        return value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+            + " "
+            + LabelDb;
+    }
     public static string LabelVolume => Get("音量", "Volume");
     public static string LabelPitch => Get("ピッチ", "Pitch");
     public static string LabelSemitone => Get("半音", "st");
@@ -1506,7 +1560,7 @@ internal static partial class UiStrings
     public static string TooltipAmpZoomOut => Get("振幅縮小 (Shift+↓)", "Zoom out amplitude (Shift+↓)");
     public static string TooltipFadeIn => Get("フェードイン (I)", "Fade in (I)");
     public static string TooltipFadeOut => Get("フェードアウト (O)", "Fade out (O)");
-    public static string TooltipNormalize => Get("ノーマライズ (N)", "Normalize (N)");
+    public static string TooltipNormalize => Get("ノーマライズ (N) — Peak / RMS / LKFS", "Normalize (N) — Peak / RMS / LKFS");
     public static string TooltipDelete => Get("部分削除 (Delete)", "Ripple delete (Delete)");
     public static string TooltipTrim => Get("トリム — 選択範囲外を削除 (Ctrl+T)", "Trim — delete outside selection (Ctrl+T)");
     public static string TooltipSave => Get("保存 (Ctrl+S)  複数選択時は選択ファイル全部", "Save (Ctrl+S)  all selected files when several tabs are selected");

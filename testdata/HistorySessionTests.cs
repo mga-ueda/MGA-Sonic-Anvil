@@ -17,7 +17,9 @@ public sealed class HistorySessionTests
         history.Do(document, ProcessEdits.FadeIn(document, new WaveSelection(0, 32), FadeShape.Linear));
         history.Do(document, ProcessEdits.AddMarker(document, 8));
         history.MarkClean();
-        history.Do(document, ProcessEdits.Normalize(document, new WaveSelection(0, 32)));
+        var normalize = ProcessEdits.Normalize(document, new WaveSelection(0, 32));
+        Assert.NotNull(normalize);
+        history.Do(document, normalize!);
         var current = document.Interleaved[16];
         Assert.True(history.CanUndo);
         Assert.Equal(3, history.CurrentIndex);

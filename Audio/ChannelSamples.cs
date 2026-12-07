@@ -52,6 +52,34 @@ internal static class ChannelSamples
         return peak;
     }
 
+    public static float Rms(
+        ReadOnlySpan<float> interleaved,
+        int channels,
+        int mask,
+        long bufferStartFrame,
+        WaveSelection? range)
+    {
+        channels = Math.Max(1, channels);
+        var (start, end) = FrameSpan(interleaved.Length, channels, bufferStartFrame, range);
+        var sumSq = 0d;
+        var count = 0L;
+        for (var frame = start; frame < end; frame++)
+        {
+            var index = frame * channels;
+            for (var ch = 0; ch < channels; ch++)
+            {
+                if (ChannelSolo.Contains(mask, ch))
+                {
+                    var sample = interleaved[index + ch];
+                    sumSq += (double)sample * sample;
+                    count++;
+                }
+            }
+        }
+
+        return count <= 0 ? 0f : (float)Math.Sqrt(sumSq / count);
+    }
+
     public static void ApplyGain(
         float[] interleaved,
         int channels,

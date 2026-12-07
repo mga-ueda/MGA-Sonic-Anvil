@@ -17,7 +17,7 @@ public sealed class EditHistoryTests
     {
         var document = MakeConstant(8, 1f);
         var history = new EditHistory();
-        history.Do(document, ProcessEdits.Normalize(document, new WaveSelection(0, 8)));
+        history.Do(document, RequireNormalize(document, new WaveSelection(0, 8)));
         history.Do(document, ProcessEdits.FadeIn(document, new WaveSelection(0, 8)));
 
         var items = history.Snapshot();
@@ -41,7 +41,7 @@ public sealed class EditHistoryTests
         var history = new EditHistory();
         history.Do(document, ProcessEdits.FadeOut(document, new WaveSelection(0, 8)));
         var faded = document.Interleaved[^1];
-        history.Do(document, ProcessEdits.Normalize(document, new WaveSelection(0, 8)));
+        history.Do(document, RequireNormalize(document, new WaveSelection(0, 8)));
 
         Assert.True(history.JumpTo(document, 0));
         Assert.Equal(original, document.Interleaved[0], 5);
@@ -114,7 +114,7 @@ public sealed class EditHistoryTests
     {
         var document = MakeConstant(48000, 1f);
         var history = new EditHistory();
-        history.Do(document, ProcessEdits.Normalize(document, new WaveSelection(0, 48000)));
+        history.Do(document, RequireNormalize(document, new WaveSelection(0, 48000)));
         history.Do(document, ProcessEdits.FadeIn(document, new WaveSelection(0, 4800), FadeShape.Linear));
         history.Do(document, ProcessEdits.Delete(document, new WaveSelection(24000, 36000)));
 
@@ -132,7 +132,7 @@ public sealed class EditHistoryTests
     {
         var document = MakeConstant(8, 1f);
         var history = new EditHistory();
-        history.Do(document, ProcessEdits.Normalize(document, new WaveSelection(0, 8)));
+        history.Do(document, RequireNormalize(document, new WaveSelection(0, 8)));
         Assert.True(document.IsDirty);
 
         Assert.True(history.Undo(document));
@@ -146,7 +146,7 @@ public sealed class EditHistoryTests
         var document = MakeConstant(8, 1f);
         var history = new EditHistory();
         history.Do(document, ProcessEdits.FadeOut(document, new WaveSelection(0, 8)));
-        history.Do(document, ProcessEdits.Normalize(document, new WaveSelection(0, 8)));
+        history.Do(document, RequireNormalize(document, new WaveSelection(0, 8)));
         Assert.True(document.IsDirty);
 
         Assert.True(history.JumpTo(document, 0));
@@ -158,7 +158,7 @@ public sealed class EditHistoryTests
     {
         var document = MakeConstant(8, 1f);
         var history = new EditHistory();
-        history.Do(document, ProcessEdits.Normalize(document, new WaveSelection(0, 8)));
+        history.Do(document, RequireNormalize(document, new WaveSelection(0, 8)));
         document.MarkSaved("saved.wav", AudioFileKind.Wave);
         history.MarkClean();
         Assert.False(document.IsDirty);
@@ -168,6 +168,13 @@ public sealed class EditHistoryTests
 
         Assert.True(history.Redo(document));
         Assert.False(document.IsDirty);
+    }
+
+    private static IEditCommand RequireNormalize(AudioDocument document, WaveSelection range)
+    {
+        var command = ProcessEdits.Normalize(document, range);
+        Assert.NotNull(command);
+        return command!;
     }
 
     private static AudioDocument MakeConstant(int frames, float value)

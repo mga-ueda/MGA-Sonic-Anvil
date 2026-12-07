@@ -251,6 +251,27 @@ internal static class HistoryRecipes
             channel,
             channelMask);
 
+    public static HistoryRecipe FromNormalize(
+        int sourceRate,
+        WaveSelection range,
+        NormalizeMode mode,
+        double targetDb,
+        int channel = ChannelSolo.Off,
+        int channelMask = 0) =>
+        WithChannel(
+            new HistoryRecipe
+            {
+                Kind = Normalize,
+                SourceRate = sourceRate,
+                Start = range.StartFrame,
+                End = range.EndFrame,
+                Value = (int)mode,
+                Amount = targetDb,
+                Flag = true,
+            },
+            channel,
+            channelMask);
+
     public static HistoryRecipe FromPitchShift(
         int sourceRate,
         WaveSelection range,
@@ -431,7 +452,12 @@ internal static class HistoryRecipes
                 RangeOf(recipe),
                 recipe.Playhead,
                 channelMask: MaskOf(recipe)),
-            Normalize => ProcessEdits.Normalize(document, RangeOf(recipe), channelMask: MaskOf(recipe)),
+            Normalize => ProcessEdits.Normalize(
+                document,
+                RangeOf(recipe),
+                NormalizeModeOf(recipe),
+                NormalizeTargetOf(recipe),
+                channelMask: MaskOf(recipe)),
             Gain => ProcessEdits.Gain(document, RangeOf(recipe), recipe.Amount, channelMask: MaskOf(recipe)),
             PenGain => ProcessEdits.PenGain(document, recipe.Start, recipe.ClipSamples, channelMask: MaskOf(recipe)),
             PitchShift => ProcessEdits.PitchShift(
@@ -533,6 +559,27 @@ internal static class HistoryRecipes
 
         return ranges;
     }
+
+    /// <summary>旧レシピ（Flag なし）は Peak −0.1 dB。</summary>
+    private static NormalizeMode NormalizeModeOf(HistoryRecipe recipe)
+    {
+        if (!recipe.Flag)
+        {
+            return NormalizeMode.Peak;
+        }
+
+        return recipe.Value switch
+        {
+            (int)NormalizeMode.Rms => NormalizeMode.Rms,
+            (int)NormalizeMode.Loudness => NormalizeMode.Loudness,
+            _ => NormalizeMode.Peak,
+        };
+    }
+
+    private static double NormalizeTargetOf(HistoryRecipe recipe) =>
+        recipe.Flag
+            ? recipe.Amount
+            : Audio.NormalizeAnalyzer.DefaultPeakTargetDb;
 
     private static IEditCommand? TryPaste(AudioDocument document, HistoryRecipe recipe)
     {

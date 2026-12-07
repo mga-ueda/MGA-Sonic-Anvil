@@ -173,6 +173,13 @@ public partial class MainWindow
         try
         {
             StopPlaybackForEdit();
+            // 進行中のプレイリスト／選択平均計測が、無効化後に旧 LKFS を書き戻すのを止める。
+            if (IsLibraryMaximized)
+            {
+                LibraryBrowser.CancelPlaylistBackgroundWork();
+                CancelSelectionLoudness();
+            }
+
             // 選択クリアの Prepare はコマンド生成のあと（適用直前）に回す。
 
             ShowBusyGlass(overlayMessage);
@@ -313,7 +320,15 @@ public partial class MainWindow
                     if (commands[i] is { } command)
                     {
                         PrepareSessionForHistoryPaste(sessions[i]);
-                        sessions[i].History.Do(sessions[i].Document, command);
+                        var document = sessions[i].Document;
+                        var revision = document.SampleRevision;
+                        sessions[i].History.Do(document, command);
+                        // プレイヤー上書き保存が古い FileLoudness を新 stamp で再登録しないよう捨てる。
+                        if (document.SampleRevision != revision)
+                        {
+                            LibraryBrowserView.InvalidateFileLoudness(document);
+                        }
+
                         applied[i]++;
                     }
 

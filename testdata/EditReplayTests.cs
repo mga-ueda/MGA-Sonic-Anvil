@@ -31,9 +31,10 @@ public sealed class EditReplayTests
     {
         var source = MakeConstant(frames: 50, value: 0.5f, rate: 48000);
         var command = ProcessEdits.Normalize(source, new WaveSelection(0, 50));
+        Assert.NotNull(command);
 
         var target = MakeConstant(frames: 50, value: 0.25f, rate: 48000);
-        var replayed = command.Replay!(target);
+        var replayed = command!.Replay!(target);
         Assert.NotNull(replayed);
         new EditHistory().Do(target, replayed!);
 

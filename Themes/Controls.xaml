@@ -326,7 +326,8 @@
                             <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource ControlHoverBorderBrush}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                            <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource ControlHoverBorderBrush}" />
+                            <!-- ホバーと同色だとキーボードフォーカスが分からない。入力キャレットと同じシアン。 -->
+                            <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource ChromeDimBrush}" />
@@ -742,7 +743,8 @@
                         </Trigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="Fill" Property="Background" Value="{DynamicResource PlayerComboHoverFillBrush}" />
-                            <Setter TargetName="Fill" Property="BorderBrush" Value="{DynamicResource ControlHoverBorderBrush}" />
+                            <!-- ホバーと同色だとキーボードフォーカスが分からない。入力キャレットと同じシアン。 -->
+                            <Setter TargetName="Fill" Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource ChromeDimBrush}" />
@@ -894,7 +896,7 @@
                             <Setter TargetName="Fill" Property="BorderBrush" Value="{DynamicResource ControlHoverBorderBrush}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                            <Setter TargetName="Fill" Property="BorderBrush" Value="{DynamicResource ControlHoverBorderBrush}" />
+                            <Setter TargetName="Fill" Property="BorderBrush" Value="{DynamicResource AccentCyanBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource ChromeDimBrush}" />

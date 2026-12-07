@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using MgaSonicAnvil.Audio;
+using MgaSonicAnvil.Domain;
 using MgaSonicAnvil.Editing;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
@@ -220,7 +221,9 @@ public sealed class ProcessEditsTests
 
         var document = new AudioDocument(samples, 48000, 2, 24, AudioFileKind.Wave, null);
         var history = new EditHistory();
-        history.Do(document, ProcessEdits.Normalize(document, new WaveSelection(0, 100)));
+        var normalize = ProcessEdits.Normalize(document, new WaveSelection(0, 100));
+        Assert.NotNull(normalize);
+        history.Do(document, normalize!);
 
         var peak = document.Interleaved.Max(Math.Abs);
         Assert.InRange(peak, 0.97f, 1.0f);
@@ -267,7 +270,7 @@ public sealed class ProcessEditsTests
         Assert.Equal(range.StartFrame, document.CursorFrame);
         Assert.True(history.Undo(document));
 
-        history.Do(document, ProcessEdits.Normalize(document, range));
+        history.Do(document, ProcessEdits.Normalize(document, range)!);
         Assert.Equal(range.StartFrame, document.CursorFrame);
         Assert.True(history.Undo(document));
 
@@ -435,7 +438,7 @@ public sealed class ProcessEditsTests
         Assert.True(document.Selection.IsEmpty);
 
         document.Selection = new WaveSelection(8, 24);
-        new EditHistory().Do(document, ProcessEdits.Normalize(document, document.Selection));
+        new EditHistory().Do(document, ProcessEdits.Normalize(document, document.Selection)!);
         Assert.True(document.Selection.IsEmpty);
 
         document.Selection = new WaveSelection(0, 16);
@@ -1332,11 +1335,72 @@ public sealed class ProcessEditsTests
         var samples = new float[] { 0.5f, 1f, 0.5f, 1f };
         var document = new AudioDocument(samples, 48000, 2, 24, AudioFileKind.Wave, null);
         var history = new EditHistory();
-        history.Do(document, ProcessEdits.Normalize(document, new WaveSelection(0, 2), channel: 0));
+        var command = ProcessEdits.Normalize(document, new WaveSelection(0, 2), channel: 0);
+        Assert.NotNull(command);
+        history.Do(document, command!);
 
         var target = (float)Math.Pow(10d, -0.1d / 20d);
         Assert.Equal(target, document.Interleaved[0], 4);
         Assert.Equal(1f, document.Interleaved[1], 5);
+    }
+
+    [Fact]
+    public void Normalize_RmsMode_ScalesToTargetRms()
+    {
+        var document = MakeConstant(frames: 4800, value: 0.1f);
+        var before = NormalizeAnalyzer.Measure(
+            document.Interleaved,
+            document.Channels,
+            document.SampleRate,
+            new WaveSelection(0, document.FrameCount));
+        var command = ProcessEdits.Normalize(
+            document,
+            new WaveSelection(0, document.FrameCount),
+            NormalizeMode.Rms,
+            -12);
+        Assert.NotNull(command);
+        new EditHistory().Do(document, command!);
+
+        var after = NormalizeAnalyzer.Measure(
+            document.Interleaved,
+            document.Channels,
+            document.SampleRate,
+            new WaveSelection(0, document.FrameCount));
+        Assert.True(float.IsFinite(before.RmsDb));
+        Assert.True(before.RmsDb < -15f);
+        Assert.InRange(after.RmsDb, -12.15f, -11.85f);
+    }
+
+    [Fact]
+    public void NormalizeAnalyzer_Measure_UsesSelectionOnly()
+    {
+        var samples = new float[40];
+        for (var i = 0; i < 10; i++)
+        {
+            samples[i * 2] = 0.5f;
+            samples[i * 2 + 1] = 0.5f;
+        }
+
+        for (var i = 10; i < 20; i++)
+        {
+            samples[i * 2] = 0.1f;
+            samples[i * 2 + 1] = 0.1f;
+        }
+
+        var document = new AudioDocument(samples, 48000, 2, 24, AudioFileKind.Wave, null);
+        var loud = NormalizeAnalyzer.Measure(
+            document.Interleaved,
+            document.Channels,
+            document.SampleRate,
+            new WaveSelection(0, 10));
+        var quiet = NormalizeAnalyzer.Measure(
+            document.Interleaved,
+            document.Channels,
+            document.SampleRate,
+            new WaveSelection(10, 20));
+        Assert.InRange(loud.PeakDb, -6.1f, -5.9f);
+        Assert.InRange(quiet.PeakDb, -20.1f, -19.9f);
+        Assert.True(loud.PeakDb > quiet.PeakDb);
     }
 
     [Fact]
