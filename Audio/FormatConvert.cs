@@ -288,31 +288,51 @@ internal static class FormatConvert
         float[] interleaved,
         int sourceChannels,
         int destChannels,
+        IProgress<double>? progress = null) =>
+        Remix(
+            interleaved,
+            ChannelMixMatrix.BuildDefaultDownmix(sourceChannels, destChannels),
+            progress);
+
+    public static float[] Remix(
+        float[] interleaved,
+        ChannelMixMatrix matrix,
         IProgress<double>? progress = null)
     {
-        sourceChannels = Math.Max(1, sourceChannels);
-        destChannels = Math.Max(1, destChannels);
-        if (destChannels == sourceChannels)
+        ArgumentNullException.ThrowIfNull(matrix);
+        var sourceChannels = Math.Max(1, matrix.SourceChannels);
+        var destChannels = Math.Max(1, matrix.DestChannels);
+        if (matrix.IsIdentity && sourceChannels == destChannels)
         {
             progress?.Report(1);
             return interleaved;
         }
 
         var frames = interleaved.Length / sourceChannels;
+        if (frames <= 0)
+        {
+            progress?.Report(1);
+            return interleaved.Length == 0 ? interleaved : new float[0];
+        }
+
         var dest = new float[frames * destChannels];
+        var gains = matrix.Gains;
         var reportEvery = Math.Max(1, frames / 100);
         progress?.Report(0);
         for (var frame = 0; frame < frames; frame++)
         {
-            ChannelMix.Downmix(interleaved, frame * sourceChannels, sourceChannels, out var left, out var right);
-            if (destChannels == 1)
+            var srcBase = frame * sourceChannels;
+            var destBase = frame * destChannels;
+            for (var d = 0; d < destChannels; d++)
             {
-                dest[frame] = 0.5f * (left + right);
-            }
-            else
-            {
-                dest[frame * destChannels] = left;
-                dest[frame * destChannels + 1] = right;
+                var sum = 0f;
+                var gainBase = d * sourceChannels;
+                for (var s = 0; s < sourceChannels; s++)
+                {
+                    sum += interleaved[srcBase + s] * gains[gainBase + s];
+                }
+
+                dest[destBase + d] = sum;
             }
 
             if (progress is not null && ((frame + 1) % reportEvery == 0 || frame + 1 == frames))

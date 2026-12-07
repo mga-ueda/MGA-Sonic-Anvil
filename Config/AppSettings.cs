@@ -111,6 +111,12 @@ internal sealed class AppSettings
     /// <summary>ノーマライズの名前付きプリセット。</summary>
     public NormalizePreset[] NormalizePresets { get; set; } = [];
 
+    /// <summary>最後に選んだチャンネル変換プリセット Id。空は未選択。</summary>
+    public string ActiveChannelConvertPresetId { get; set; } = string.Empty;
+
+    /// <summary>チャンネル変換のユーザー・プリセット（システム分は含めない）。</summary>
+    public ChannelConvertPreset[] ChannelConvertPresets { get; set; } = [];
+
     /// <summary>モニター DIM の減衰（dB）。既定 -15。</summary>
     public double MonitorDimDb { get; set; } = PlaybackSampleProvider.DefaultMonitorDimDb;
 
@@ -758,6 +764,20 @@ internal sealed class AppSettings
         AppStorage.Save();
     }
 
+    public void ApplyChannelConvertPresetId(string? activePresetId)
+    {
+        if (activePresetId is not null)
+        {
+            ActiveChannelConvertPresetId = activePresetId;
+        }
+    }
+
+    public void SaveChannelConvertDialogState(string? activePresetId = null)
+    {
+        ApplyChannelConvertPresetId(activePresetId);
+        AppStorage.Save();
+    }
+
     public double ResolvedMonitorDimDb() =>
         PlaybackSampleProvider.ClampMonitorDimDb(MonitorDimDb);
 
@@ -1330,5 +1350,7 @@ internal sealed class AppSettings
 [JsonSerializable(typeof(VstInsertChainPreset[]))]
 [JsonSerializable(typeof(NormalizePreset))]
 [JsonSerializable(typeof(NormalizePreset[]))]
+[JsonSerializable(typeof(ChannelConvertPreset))]
+[JsonSerializable(typeof(ChannelConvertPreset[]))]
 [JsonSourceGenerationOptions(WriteIndented = true)]
 internal partial class AppSettingsJsonContext : JsonSerializerContext;

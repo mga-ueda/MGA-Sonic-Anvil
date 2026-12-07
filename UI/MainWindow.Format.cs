@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
 using MgaSonicAnvil.Audio;
+using MgaSonicAnvil.Config;
 using MgaSonicAnvil.Domain;
 using MgaSonicAnvil.Editing;
 
@@ -128,6 +129,12 @@ public partial class MainWindow
 
     private void PromptFormatConvert(FormatConvertKind kind)
     {
+        if (kind == FormatConvertKind.Channels)
+        {
+            PromptChannelConvert();
+            return;
+        }
+
         if (IsUiBusy)
         {
             return;
@@ -161,7 +168,6 @@ public partial class MainWindow
         var current = kind switch
         {
             FormatConvertKind.BitDepth => document.BitsPerSample,
-            FormatConvertKind.Channels => document.Channels,
             _ => document.SampleRate,
         };
         var menu = FormatConvertPicker.Show(
@@ -186,6 +192,207 @@ public partial class MainWindow
 
             RestoreDefaultContentFocusAfterOverlay();
         };
+    }
+
+    private void PromptChannelConvert()
+    {
+        if (IsUiBusy)
+        {
+            return;
+        }
+
+        var batch = HasBatchEditTargets;
+        var document = _document ?? ResolveBatchEditTargets().FirstOrDefault()?.Document;
+        if (document is null)
+        {
+            OwnerCenteredMessageBox.Show(this, UiStrings.ErrorNoDocument, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        CloseFadeCurvePicker();
+        CloseVolumeGainPicker();
+        CloseTimeStretchPicker();
+        CloseInsertSilencePicker();
+        CloseFormatConvertPicker();
+        if (_player.IsPlaying)
+        {
+            PausePlaybackSoft();
+        }
+
+        _formatKind = FormatConvertKind.Channels;
+        _formatPreview.ResumeFrame = document.CursorFrame;
+        var sourceChannels = document.Channels;
+        var settings = AppStorage.Settings;
+        var labels = ChannelLayout.ForFile(
+            sourceChannels,
+            settings.ResolvedPlaybackLayout(),
+            settings.ResolvedFileChannelMap()).Labels;
+        var initial = ChannelMixMatrix.BuildDefaultDownmix(
+            sourceChannels,
+            sourceChannels == 1 ? 2 : Math.Min(2, sourceChannels));
+
+        var result = ChannelConvertWindow.Show(
+            this,
+            sourceChannels,
+            labels,
+            initial,
+            onPreview: batch
+                ? null
+                : PreviewChannelConvert,
+            onSizePreview: destChannels => PreviewFormatConvertSize(FormatConvertKind.Channels, destChannels));
+
+        ClearFormatSizePreview();
+        StopFormatPreview();
+        if (!result.Accepted || result.Matrix is null)
+        {
+            return;
+        }
+
+        ApplyChannelConvert(result.Matrix);
+    }
+
+    private void PreviewChannelConvert(ChannelMixMatrix matrix)
+    {
+        if (HasBatchEditTargets || _document is null || _formatPreview.Toggling)
+        {
+            return;
+        }
+
+        var now = Environment.TickCount64;
+        if (now - _formatPreview.SpaceTick < 120)
+        {
+            return;
+        }
+
+        _formatPreview.SpaceTick = now;
+        _formatPreview.Toggling = true;
+        try
+        {
+            if (_formatPreview.Previewing && _player.IsPlaying)
+            {
+                StopFormatPreview();
+                return;
+            }
+
+            if (!TryBuildChannelPreviewDocument(matrix, out var converted, out var hostStart, out var start, out var playRange))
+            {
+                return;
+            }
+
+            StartFormatPreviewPlayback(converted, hostStart, start, playRange);
+        }
+        finally
+        {
+            _formatPreview.Toggling = false;
+        }
+    }
+
+    private bool TryBuildChannelPreviewDocument(
+        ChannelMixMatrix matrix,
+        out AudioDocument preview,
+        out long hostStartFrame,
+        out long startFrame,
+        out WaveSelection playRange)
+    {
+        preview = null!;
+        hostStartFrame = 0;
+        startFrame = 0;
+        playRange = WaveSelection.Empty;
+        if (_document is null)
+        {
+            return false;
+        }
+
+        var source = _document;
+        matrix = matrix.Resize(source.Channels, matrix.DestChannels);
+        if (matrix.IsNoOp(source.Channels))
+        {
+            return false;
+        }
+
+        var sourceRange = source.Selection.IsEmpty
+            ? PreviewWindow(source)
+            : source.Selection;
+        hostStartFrame = sourceRange.StartFrame;
+
+        float[] samples;
+        int destChannels;
+        // 適用側と同じく、origin ch がドキュメントと違うときは現行 PCM に行列を掛ける。
+        if (source.FormatOriginChannels == source.Channels)
+        {
+            var originRate = Math.Max(1, source.FormatOriginSampleRate);
+            var originChannels = Math.Max(1, source.FormatOriginChannels);
+            var originFrames = source.FormatOriginFrameCount;
+            var originStart = FormatConvert.ScaleFrame(sourceRange.StartFrame, source.SampleRate, originRate, originFrames);
+            var originEnd = FormatConvert.ScaleFrame(sourceRange.EndFrame, source.SampleRate, originRate, originFrames);
+            if (originEnd <= originStart)
+            {
+                originEnd = Math.Min(originFrames, originStart + 1);
+            }
+
+            samples = FormatConvert.CopyFrameRange(
+                source.FormatOriginSamples, originChannels, originStart, originEnd);
+            var working = matrix.Resize(originChannels, matrix.DestChannels);
+            samples = FormatConvert.Remix(samples, working);
+            destChannels = working.DestChannels;
+            if (originRate != source.SampleRate)
+            {
+                samples = FormatConvert.Resample(samples, destChannels, originRate, source.SampleRate);
+            }
+        }
+        else
+        {
+            samples = FormatConvert.CopyFrameRange(
+                source.Interleaved, source.Channels, sourceRange.StartFrame, sourceRange.EndFrame);
+            samples = FormatConvert.Remix(samples, matrix);
+            destChannels = matrix.DestChannels;
+        }
+
+        preview = new AudioDocument(
+            samples,
+            source.SampleRate,
+            destChannels,
+            source.BitsPerSample,
+            AudioFileKind.Wave,
+            null);
+        playRange = new WaveSelection(0, preview.FrameCount);
+        startFrame = 0;
+        return preview.FrameCount > 0;
+    }
+
+    private void ApplyChannelConvert(ChannelMixMatrix matrix)
+    {
+        if (IsUiBusy)
+        {
+            return;
+        }
+
+        StopFormatPreview();
+        PausePlaybackSoft();
+
+        if (TryRunBatchEdit(
+                UiStrings.OverlayApplySelected,
+                (session, progress) => ProcessEdits.ConvertChannels(
+                    session.Document,
+                    matrix.Resize(session.Document.Channels, matrix.DestChannels),
+                    progress)))
+        {
+            return;
+        }
+
+        if (_document is null)
+        {
+            return;
+        }
+
+        var command = ProcessEdits.ConvertChannels(_document, matrix);
+        if (command is null)
+        {
+            return;
+        }
+
+        _history.Do(_document, command);
+        AfterTransform();
     }
 
     private bool CloseFormatConvertPicker()

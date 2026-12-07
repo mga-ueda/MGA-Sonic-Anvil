@@ -103,14 +103,28 @@ internal sealed partial class AudioDocument
         int destRate,
         int destBits,
         int destChannels,
+        IProgress<double>? progress = null) =>
+        MaterializeFormat(
+            destRate,
+            destBits,
+            ChannelMixMatrix.BuildDefaultDownmix(_formatOriginChannels, destChannels),
+            progress);
+
+    /// <summary>ミックス行列付き。identity かつ同 ch ならリミックスをスキップ。</summary>
+    public float[] MaterializeFormat(
+        int destRate,
+        int destBits,
+        ChannelMixMatrix matrix,
         IProgress<double>? progress = null)
     {
+        ArgumentNullException.ThrowIfNull(matrix);
         var samples = _formatOriginSamples;
         var rate = Math.Max(1, _formatOriginSampleRate);
         var channels = Math.Max(1, _formatOriginChannels);
-        destChannels = Math.Max(1, destChannels);
         destRate = Math.Max(1, destRate);
-        var remix = channels != destChannels;
+        matrix = matrix.Resize(channels, matrix.DestChannels);
+        var destChannels = matrix.DestChannels;
+        var remix = !matrix.IsNoOp(channels);
         var resample = rate != destRate;
         var quantize = destBits < _formatOriginBits;
         if (!remix && !resample && !quantize)
@@ -127,8 +141,7 @@ internal sealed partial class AudioDocument
             progress?.Report(0);
             samples = FormatConvert.Remix(
                 samples,
-                channels,
-                destChannels,
+                matrix,
                 ScaleFormatProgress(progress, 0, remixEnd));
             channels = destChannels;
         }

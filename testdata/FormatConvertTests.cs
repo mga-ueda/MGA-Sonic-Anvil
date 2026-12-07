@@ -624,6 +624,74 @@ public sealed class FormatConvertTests
     }
 
     [Fact]
+    public void ConvertChannels_SurroundThenStereoThenMono_UsesCurrentChannelsNotOriginSurround()
+    {
+        // C だけ 1、他は 0 の 5.1。ステレオ化したあとモノへ落とすと、現行ステレオを起点にすべき。
+        var frames = 2;
+        var surround = new float[frames * 6];
+        surround[2] = 1f; // frame0 C
+        surround[8] = 1f; // frame1 C
+        var document = new AudioDocument(surround, 48000, 6, 16, AudioFileKind.Wave, null);
+        Assert.Equal(6, document.FormatOriginChannels);
+
+        var toStereo = ChannelMixMatrix.BuildAutoFill(6, 2, ["L", "R", "C", "LFE", "Ls", "Rs"]);
+        new EditHistory().Do(document, ProcessEdits.ConvertChannels(document, toStereo)!);
+        Assert.Equal(2, document.Channels);
+        Assert.Equal(2, document.FormatOriginChannels);
+        Assert.True(document.Interleaved[0] > 0.3f, "C がステレオに乗っていること");
+
+        var stereoLeft = document.Interleaved[0];
+        var stereoRight = document.Interleaved[1];
+        var expectedMono = 0.5f * (stereoLeft + stereoRight);
+
+        new EditHistory().Do(document, ProcessEdits.ConvertChannels(document, 1)!);
+        Assert.Equal(1, document.Channels);
+        Assert.Equal(1, document.FormatOriginChannels);
+        Assert.Equal(expectedMono, document.Interleaved[0], 5);
+        // origin サラウンドの L/R（無音）だけを見ると 0 になる。それが起きていないこと。
+        Assert.True(Math.Abs(document.Interleaved[0]) > 0.2f);
+    }
+
+    [Fact]
+    public void ConvertChannels_MatrixSwapKeepsChannelCount()
+    {
+        var document = MakeDocument(frames: 2, sampleRate: 48000);
+        document.Interleaved[0] = 0.25f;
+        document.Interleaved[1] = -0.50f;
+        document.Interleaved[2] = 0.75f;
+        document.Interleaved[3] = -0.10f;
+        var matrix = new ChannelMixMatrix(2, 2);
+        matrix[0, 1] = 1f;
+        matrix[1, 0] = 1f;
+        var command = ProcessEdits.ConvertChannels(document, matrix);
+        Assert.NotNull(command);
+        Assert.NotNull(command!.Persist);
+        Assert.Equal(2, command.Persist!.ClipChannels);
+        Assert.Equal(4, command.Persist.ClipSamples.Length);
+        new EditHistory().Do(document, command);
+        Assert.Equal(2, document.Channels);
+        Assert.Equal(-0.50f, document.Interleaved[0], 5);
+        Assert.Equal(0.25f, document.Interleaved[1], 5);
+    }
+
+    [Fact]
+    public void ConvertChannels_LegacyRecipeWithoutMatrixStillWorks()
+    {
+        var document = MakeDocument(frames: 2, sampleRate: 48000);
+        var replayed = HistoryRecipes.TryCreate(
+            document,
+            new HistoryRecipe
+            {
+                Kind = HistoryRecipes.ConvertChannels,
+                SourceRate = document.SampleRate,
+                Value = 1,
+            });
+        Assert.NotNull(replayed);
+        new EditHistory().Do(document, replayed!);
+        Assert.Equal(1, document.Channels);
+    }
+
+    [Fact]
     public void ConvertFormat_ClearsSelection()
     {
         var document = MakeDocument(frames: 480, sampleRate: 48000);

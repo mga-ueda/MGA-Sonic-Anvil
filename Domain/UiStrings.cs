@@ -1023,10 +1023,53 @@ internal static partial class UiStrings
     public static string LabelNormalizeRms => Get("RMS(_R)", "_RMS");
     public static string LabelNormalizeLufs => Get("LKFS(_L)", "_LKFS");
     public static string LabelNormalizeGain => Get("ゲイン", "Gain");
+    public static string LabelChannelConvert => Get("チャンネル コンバータ", "Channel Converter");
+    public static string LabelChannelConvertPreset => LabelNormalizePreset;
+    public static string LabelChannelConvertPresetBlank => LabelNormalizePresetBlank;
+    public static string LabelChannelConvertPresetSave => LabelNormalizePresetSave;
+    public static string LabelChannelConvertPresetRename => LabelNormalizePresetRename;
+    public static string LabelChannelConvertPresetDelete => LabelNormalizePresetDelete;
+    public static string LabelChannelConvertOutputChannels => Get("出力チャンネル(_U)", "_Output Channels");
+    public static string LabelChannelConvertSource(int index) => Format(
+        "ソース {0}",
+        "Source {0}",
+        Math.Max(1, index));
+    public static string LabelChannelConvertOutput(int index) => Format(
+        "出力 {0}",
+        "Output {0}",
+        Math.Max(1, index));
+    public static string LabelChannelConvertInvertMix => Get("ミックスの反転", "Invert Mix");
+    public static string LabelChannelConvertPresetStereoToMono => Get(
+        "[Preset] ステレオからモノ",
+        "[Preset] Stereo to Mono");
+    public static string LabelChannelConvertPresetStereoToMonoLeft => Get(
+        "[Preset] ステレオからモノ（Lのみ）",
+        "[Preset] Stereo to Mono (L only)");
+    public static string LabelChannelConvertPresetStereoToMonoRight => Get(
+        "[Preset] ステレオからモノ（Rのみ）",
+        "[Preset] Stereo to Mono (R only)");
+    public static string LabelChannelConvertPresetMonoToStereo => Get(
+        "[Preset] モノからステレオ",
+        "[Preset] Mono to Stereo");
+    public static string LabelChannelConvertPreset51ToStereo => Get(
+        "[Preset] 5.1ch からステレオ",
+        "[Preset] 5.1ch to Stereo");
+    public static string FormatChannelConvertPercent(double percent) =>
+        Math.Round(percent, 1, MidpointRounding.AwayFromZero)
+            .ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+        + " %";
+
     public static string TitleNormalizePresetSave => Get("プリセットを保存", "Save Preset");
     public static string TitleNormalizePresetRename => Get("プリセット名を変更", "Rename Preset");
     public static string TitleNormalizePresetDelete => Get("プリセットの削除", "Delete Preset");
     public static string TitleNormalizePresetReplace => Get("プリセットの上書き", "Overwrite Preset");
+    public static string TitleChannelConvertPresetSave => TitleNormalizePresetSave;
+    public static string TitleChannelConvertPresetRename => TitleNormalizePresetRename;
+    public static string TitleChannelConvertPresetDelete => TitleNormalizePresetDelete;
+    public static string TitleChannelConvertPresetReplace => TitleNormalizePresetReplace;
+    public static string ErrorChannelConvertPresetNameEmpty => ErrorNormalizePresetNameEmpty;
+    public static string WarnChannelConvertPresetDelete(string name) => WarnNormalizePresetDelete(name);
+    public static string WarnChannelConvertPresetReplaceName(string name) => WarnNormalizePresetReplaceName(name);
     public static string ErrorNormalizePresetNameEmpty => Get(
         "プリセット名を入力してください。",
         "Enter a preset name.");

@@ -97,31 +97,70 @@ internal static partial class ProcessEdits
     public static IEditCommand? ConvertChannels(
         AudioDocument document,
         int destChannels,
+        IProgress<double>? progress = null) =>
+        ConvertChannels(
+            document,
+            ChannelMixMatrix.BuildDefaultDownmix(document.Channels, destChannels),
+            progress);
+
+    public static IEditCommand? ConvertChannels(
+        AudioDocument document,
+        ChannelMixMatrix matrix,
         IProgress<double>? progress = null)
     {
-        if (destChannels < 1 || destChannels == document.Channels)
+        ArgumentNullException.ThrowIfNull(matrix);
+        matrix = matrix.Resize(document.Channels, matrix.DestChannels);
+        if (matrix.IsNoOp(document.Channels))
         {
             return null;
         }
 
+        var destChannels = matrix.DestChannels;
         var before = FormatSnapshot.Capture(document);
-        var samples = document.MaterializeFormat(
-            document.SampleRate,
-            document.BitsPerSample,
-            destChannels,
-            progress);
-        var after = before with { Samples = samples, Channels = destChannels, Selection = WaveSelection.Empty };
+        // 行列は「今のドキュメント ch」向け。FormatOrigin が別 ch（例: 5.1→2 のあと）のまま
+        // Materialize すると origin へ Resize され、サラウンド列が誤参照される。
+        float[] samples;
+        if (document.FormatOriginChannels == document.Channels)
+        {
+            samples = document.MaterializeFormat(
+                document.SampleRate,
+                document.BitsPerSample,
+                matrix,
+                progress);
+        }
+        else
+        {
+            samples = FormatConvert.Remix(document.Interleaved, matrix, progress);
+        }
+
+        // 以降の C / レート / ビットは、このミックス結果を新しい起点にする。
+        var after = before with
+        {
+            Samples = samples,
+            Channels = destChannels,
+            Selection = WaveSelection.Empty,
+            OriginSamples = samples,
+            OriginSampleRate = document.SampleRate,
+            OriginChannels = destChannels,
+            OriginBitsPerSample = document.BitsPerSample,
+        };
+        var gains = (float[])matrix.Gains.Clone();
+        var sourceChannels = matrix.SourceChannels;
         var command = new ConvertFormatCommand(
             "Convert Channels",
             $"{UiStrings.EditHistoryName("Convert Channels")}  {document.Channels}→{destChannels} ch",
             before,
             after);
-        command.Replay = target => ConvertChannels(target, destChannels);
+        command.Replay = target => ConvertChannels(
+            target,
+            new ChannelMixMatrix(sourceChannels, destChannels, gains));
         command.Persist = new HistoryRecipe
         {
             Kind = HistoryRecipes.ConvertChannels,
             SourceRate = document.SampleRate,
             Value = destChannels,
+            ClipChannels = sourceChannels,
+            ClipSamples = gains,
         };
         return command;
     }

@@ -533,7 +533,7 @@ internal static class HistoryRecipes
             MoveTimeline => TryMoveTimeline(document, recipe),
             ConvertRate => ProcessEdits.ConvertSampleRate(document, recipe.Value),
             ConvertBits => ProcessEdits.ConvertBitDepth(document, recipe.Value),
-            ConvertChannels => ProcessEdits.ConvertChannels(document, recipe.Value),
+            ConvertChannels => TryConvertChannels(document, recipe),
             _ => null,
         };
     }
@@ -596,6 +596,27 @@ internal static class HistoryRecipes
             MarkersOf(recipe.ClipMarkerFrames, recipe.ClipMarkerComments),
             RegionsOf(recipe.ClipRegionStarts, recipe.ClipRegionEnds, recipe.ClipRegionNames));
         return ProcessEdits.Paste(document, clip, recipe.Frame, channelMask: MaskOf(recipe));
+    }
+
+    /// <summary>ClipSamples があれば行列付き。空なら従来の dest ch のみ変換。</summary>
+    private static IEditCommand? TryConvertChannels(AudioDocument document, HistoryRecipe recipe)
+    {
+        var destChannels = recipe.Value;
+        if (destChannels < 1)
+        {
+            return null;
+        }
+
+        var gains = recipe.ClipSamples;
+        var sourceChannels = recipe.ClipChannels;
+        if (gains is { Length: > 0 } && sourceChannels >= 1)
+        {
+            return ProcessEdits.ConvertChannels(
+                document,
+                new ChannelMixMatrix(sourceChannels, destChannels, gains));
+        }
+
+        return ProcessEdits.ConvertChannels(document, destChannels);
     }
 
     private static IEditCommand? TrySetSampleLoop(AudioDocument document, HistoryRecipe recipe)

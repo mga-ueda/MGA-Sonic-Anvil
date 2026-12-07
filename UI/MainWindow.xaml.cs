@@ -1161,7 +1161,8 @@ public partial class MainWindow : Window
                 case FormatConvertKind.BitDepth when FormatConvert.IsValidBitDepth(preview.Value):
                     bits = preview.Value;
                     break;
-                case FormatConvertKind.Channels when preview.Value is 1 or 2:
+                case FormatConvertKind.Channels
+                    when preview.Value is >= 1 and <= ChannelLayout.MaxChannels:
                     channels = preview.Value;
                     break;
             }
