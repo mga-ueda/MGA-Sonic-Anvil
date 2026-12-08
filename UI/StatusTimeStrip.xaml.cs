@@ -93,6 +93,11 @@ internal partial class StatusTimeStrip : UserControl
 
         if (!hasDocument)
         {
+            if (!_hasDocument)
+            {
+                return;
+            }
+
             _currentFrame = 0;
             _selection = WaveSelection.Empty;
             _totalFrames = 0;
@@ -107,9 +112,20 @@ internal partial class StatusTimeStrip : UserControl
             return;
         }
 
-        _currentFrame = Math.Max(0, currentFrame);
+        var nextFrame = Math.Max(0, currentFrame);
+        var nextTotal = Math.Max(0, totalFrames);
+        if (_hasDocument
+            && _currentFrame == nextFrame
+            && _selection == selection
+            && _totalFrames == nextTotal
+            && _sampleRate == sampleRate)
+        {
+            return;
+        }
+
+        _currentFrame = nextFrame;
         _selection = selection;
-        _totalFrames = Math.Max(0, totalFrames);
+        _totalFrames = nextTotal;
         _sampleRate = sampleRate;
         _hasDocument = true;
         CurrentBox.IsEnabled = true;

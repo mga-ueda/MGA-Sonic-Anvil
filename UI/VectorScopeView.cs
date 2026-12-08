@@ -120,6 +120,14 @@ internal sealed class VectorScopeView : FrameworkElement
 
     public void StopTicks() => _timer.Stop();
 
+    public void StartTicks()
+    {
+        if (!_timer.IsEnabled)
+        {
+            _timer.Start();
+        }
+    }
+
     public AudioPlayer? Player { get; set; }
 
     /// <summary>開いている文書のチャンネル数。未再生でもサラウンド表示へ切替える。</summary>

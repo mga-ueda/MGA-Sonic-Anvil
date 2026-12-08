@@ -67,6 +67,10 @@ internal sealed partial class PlaybackSampleProvider
         if (_paused)
         {
             Array.Clear(buffer, offset, count);
+            if (_scrubbing)
+            {
+            }
+
             return count;
         }
 
@@ -2432,6 +2436,11 @@ internal sealed partial class PlaybackSampleProvider
 
     private int ReadScrub(float[] buffer, int offset, int count)
     {
+        if (UsesTapeScrubNoLock())
+        {
+            return ReadScrubTape(buffer, offset, count);
+        }
+
         var outCh = Math.Max(1, _outputChannels);
         var framesWanted = Math.Max(0, count / outCh);
         var sourceFrames = _sourceRate == _deviceRate
@@ -2500,6 +2509,134 @@ internal sealed partial class PlaybackSampleProvider
 
         MemoryScrubVoice.SoftClip(buffer, offset, framesWanted * outCh);
         Ended = false;
+        return framesWanted * outCh;
+    }
+
+    /// <summary>
+    /// テープ風スクラブ＝可変速の再生／巻き戻しのみ。
+    /// ヘッド飛ばし・グレイン切り貼り・急なゲイン断ちはせず、レートだけ滑らかに変える。
+    /// </summary>
+    private int ReadScrubTape(float[] buffer, int offset, int count)
+    {
+        var outCh = Math.Max(1, _outputChannels);
+        var srcCh = Math.Max(1, _channels);
+        var framesWanted = Math.Max(0, count / outCh);
+        if (framesWanted <= 0)
+        {
+            return 0;
+        }
+
+        // サラウンド直出しでも残留チャンネルを鳴らさない。
+        Array.Clear(buffer, offset, framesWanted * outCh);
+
+        var frameCount = UsedFrameCountNoLock(srcCh);
+        if (frameCount <= 0 || _scrubTargetFrame < 0)
+        {
+            _scrubTapeRate = 0;
+            _scrubTapeEnv = 0;
+            Ended = false;
+            return framesWanted * outCh;
+        }
+
+        var deviceRate = Math.Max(1, _deviceRate);
+        var sourceRate = Math.Max(1, _sourceRate);
+        // 1 フレーム以内＝到達。大きな settle は拡大表示で無音になるので使わない。
+        const double settle = 1.0;
+        var easeFrames = Math.Max(settle, ResolveScrubEaseFramesNoLock(sourceRate));
+        var rateSmooth = 1.0 - Math.Exp(-1.0 / Math.Max(1, deviceRate * ScrubTapeRateSmoothSeconds));
+        var envAttack = 1f / Math.Max(1, (int)(0.008 * deviceRate));
+        var envRelease = 1f / Math.Max(1, (int)(0.015 * deviceRate));
+        var rate = _scrubTapeRate;
+        var env = _scrubTapeEnv;
+        var makeUp = ScrubTapeMakeUpGainLinear;
+        var target = Math.Clamp((double)_scrubTargetFrame, 0, Math.Max(0, frameCount - 1e-6));
+        var maxFrame = Math.Max(0, frameCount - 1e-6);
+        Span<float> frame = stackalloc float[ChannelLayout.MaxChannels];
+        var source = frame[..Math.Min(srcCh, ChannelLayout.MaxChannels)];
+
+        for (var i = 0; i < framesWanted; i++)
+        {
+            var lag = target - _sourceFrame;
+            var absLag = Math.Abs(lag);
+
+            if (absLag <= settle)
+            {
+                _sourceFrame = target;
+                rate = 0;
+                env = Math.Max(0f, env - envRelease);
+                continue;
+            }
+
+            var speed = ScrubTapeMaxRate;
+            if (absLag < easeFrames)
+            {
+                speed = ScrubTapeMaxRate * (absLag / easeFrames);
+            }
+
+            var desired = Math.Sign(lag) * speed;
+            if ((_sourceFrame <= 0 && desired < 0) || (_sourceFrame >= maxFrame && desired > 0))
+            {
+                desired = 0;
+            }
+
+            rate += (desired - rate) * rateSmooth;
+            if (Math.Abs(rate) < 1e-5)
+            {
+                rate = 0;
+            }
+
+            if (rate == 0)
+            {
+                env = Math.Max(0f, env - envRelease);
+                continue;
+            }
+
+            env = Math.Min(1f, env + envAttack);
+
+            if (_sourceFrame < 0)
+            {
+                _sourceFrame = 0;
+            }
+            else if (_sourceFrame > maxFrame)
+            {
+                _sourceFrame = maxFrame;
+            }
+
+            FillResampledSourceWithLoopFade(source, srcCh, _sourceFrame, frameCount);
+            var gain = ResolveFrameGain((long)Math.Floor(_sourceFrame)) * env * makeUp;
+            EmitFrame(buffer, offset, i, outCh, source, gain, mixClicks: false);
+
+            var step = (sourceRate / (double)deviceRate) * rate;
+            if ((lag > 0 && step >= lag) || (lag < 0 && step <= lag))
+            {
+                _sourceFrame = target;
+                rate = 0;
+                env = 0;
+            }
+            else
+            {
+                _sourceFrame += step;
+                if (_sourceFrame < 0)
+                {
+                    _sourceFrame = 0;
+                    rate = 0;
+                    env = 0;
+                }
+                else if (_sourceFrame > maxFrame)
+                {
+                    _sourceFrame = maxFrame;
+                    rate = 0;
+                    env = 0;
+                }
+            }
+        }
+
+        _scrubTapeRate = rate;
+        _scrubTapeEnv = env;
+        _cursor = checked((int)Math.Clamp(_sourceFrame, 0, frameCount) * srcCh);
+        MemoryScrubVoice.SoftClip(buffer, offset, framesWanted * outCh);
+        Ended = false;
+        var atTarget = Math.Abs(_sourceFrame - target) <= settle && Math.Abs(rate) <= 1e-3;
         return framesWanted * outCh;
     }
 

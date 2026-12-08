@@ -86,6 +86,14 @@ internal sealed class ProjectSpectrumView : FrameworkElement
 
     public void StopTicks() => _timer.Stop();
 
+    public void StartTicks()
+    {
+        if (!_timer.IsEnabled)
+        {
+            _timer.Start();
+        }
+    }
+
     public void RefreshAppearance()
     {
         _barGradient = null;

@@ -2496,6 +2496,32 @@ internal static class LibraryPlayerMode
     public const DispatcherPriority AnalyzerTickPriority = DispatcherPriority.Background;
 
     /// <summary>
+    /// テープスクラブを「追いつき＝無音」とみなす再生倍率のしきい値。
+    /// <see cref="PlaybackSampleProvider.ScrubTapeRate"/> がこれ以下かつヘッドが止まっていれば、
+    /// 出力は無音なので解析／メーターの毎 vsync Tick を止めてよい。
+    /// </summary>
+    public const double TapeScrubIdleRate = 1e-3;
+
+    /// <summary>
+    /// テープスクラブがマウス目標へ追いつき、レートが 0 付近でヘッドも止まっているか。
+    /// rate≈0 だけでは不十分（Capture 直後は rate がまだ 0 のまま目標だけ先に動く）。
+    /// true の間は OnMeterRendering の購読ごと外してよい。
+    /// </summary>
+    public static bool IsTapeScrubIdle(
+        bool scrubbing,
+        bool varispeed,
+        bool playheadMoving,
+        double scrubTapeRate,
+        long cursorFrame,
+        long targetFrame) =>
+        scrubbing
+        && varispeed
+        && !playheadMoving
+        && targetFrame >= 0
+        && cursorFrame == targetFrame
+        && Math.Abs(scrubTapeRate) <= TapeScrubIdleRate;
+
+    /// <summary>
     /// Shift 範囲選択のキーリピートを1フレームで進める上限行数。
     /// DataGrid Extended は1行 Add で全セルの IsSelected が走るため、合算しすぎると1フレームが死ぬ。
     /// </summary>
@@ -2880,6 +2906,71 @@ internal static class LibraryPlayerMode
     /// <summary>英字／記号のシャトル（,．）。テンキー 1／3 は呼び出し側で別判定。</summary>
     public static bool IsPlayerShuttleKey(Key key, ModifierKeys modifiers) =>
         modifiers == ModifierKeys.None && key is Key.OemComma or Key.OemPeriod;
+
+    /// <summary>
+    /// Ctrl＋テンキー 1／3＝テープ風スクラブ。
+    /// 無修飾テンキー 1／3 の ±3x シャトル／Ctrl＋他桁のマーカージャンプとは別。
+    /// </summary>
+    public static bool IsTapeKeyScrubKey(Key key, ModifierKeys modifiers) =>
+        modifiers == ModifierKeys.Control && key is Key.NumPad1 or Key.NumPad3;
+
+    /// <summary>Ctrl+NumPad1 → -1、Ctrl+NumPad3 → +1。該当しなければ 0。</summary>
+    public static int TapeKeyScrubDirection(Key key, ModifierKeys modifiers)
+    {
+        if (!IsTapeKeyScrubKey(key, modifiers))
+        {
+            return 0;
+        }
+
+        return key == Key.NumPad1 ? -1 : 1;
+    }
+
+    /// <summary>
+    /// キー／ジョグ用の目標リード（表示幅比）。
+    /// テープ減速帯は表示の半分だが上限 0.25 秒のため、広い表示では比だけだと 3x に張り付く。
+    /// </summary>
+    public const double TapeKeyScrubAheadViewFraction = 0.02;
+
+    /// <summary>キー／ジョグ用リードの下限（秒）。極端な拡大でも目標が消えないようにする。</summary>
+    public const double TapeKeyScrubMinAheadSeconds = 0.01;
+
+    /// <summary>
+    /// キー／ジョグ用リードの上限（秒）。減速帯（最大 0.25 秒）の内側に収め、だいたい 0.25x 前後で追従させる。
+    /// </summary>
+    public const double TapeKeyScrubMaxAheadSeconds = 0.02;
+
+    /// <summary>
+    /// キー押し続け中に目標をどれだけ先へ置くか。
+    /// 既存リードが十分なら 0（更新不要）を返し、ジョグのパルスでも飛びすぎない。
+    /// </summary>
+    public static long ResolveTapeKeyScrubAheadFrames(
+        long viewSpanFrames,
+        int sampleRate,
+        long cursorFrame,
+        long targetFrame,
+        int direction)
+    {
+        if (direction == 0)
+        {
+            return 0;
+        }
+
+        var rate = Math.Max(1, sampleRate);
+        var ahead = Math.Max(
+            (long)Math.Round(Math.Max(1d, viewSpanFrames) * TapeKeyScrubAheadViewFraction),
+            Math.Max(1L, (long)Math.Round(TapeKeyScrubMinAheadSeconds * rate)));
+        var maxAhead = Math.Max(1L, (long)Math.Round(TapeKeyScrubMaxAheadSeconds * rate));
+        ahead = Math.Min(ahead, maxAhead);
+
+        var signedLag = targetFrame - cursorFrame;
+        if (Math.Sign(signedLag) == direction && Math.Abs(signedLag) >= (long)(ahead * 0.75))
+        {
+            // まだ十分な遅れがある＝追いかけ中。目標を伸ばさない。
+            return 0;
+        }
+
+        return ahead;
+    }
 
     /// <summary>
     /// テンキー再生操作（プレイヤー／エディタ共通）。

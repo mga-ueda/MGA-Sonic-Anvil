@@ -636,6 +636,7 @@ public partial class MainWindow
             _player.EndScrub();
         }
 
+        Waveform.ScrubPlayheadFollowsAudio = false;
         _resumeAfterScrub = false;
         if (_player.IsPlaying)
         {
@@ -1152,6 +1153,7 @@ public partial class MainWindow
 
     private void SyncOverviewPlayhead()
     {
+
         Overview.SyncPlayhead(_document is null ? -1 : Waveform.ExitPlayheadFrame);
     }
 
@@ -1509,6 +1511,11 @@ public partial class MainWindow
 
         if (_player.IsScrubbing)
         {
+            if (_player.UsesTapeScrub && IsTapeScrubPlayheadMoving())
+            {
+                SyncTapeScrubPlayhead();
+            }
+
             return;
         }
 
@@ -1663,10 +1670,18 @@ public partial class MainWindow
     }
 
     /// <summary>波形／簡易シークのドラッグ中は映像クロック同期で位置を上書きしない。</summary>
-    private bool IsPlaybackVisualSyncBlocked() =>
-        _player.IsScrubbing
-        || Waveform.IsScrubbing
-        || PlaylistVideoSimpleSeek.IsDragging;
+    private bool IsPlaybackVisualSyncBlocked()
+    {
+        // テープスクラブは音声ヘッド追従のため同期を許す。
+        if (_player.IsScrubbing && _player.UsesTapeScrub)
+        {
+            return false;
+        }
+
+        return _player.IsScrubbing
+            || Waveform.IsScrubbing
+            || PlaylistVideoSimpleSeek.IsDragging;
+    }
 
     /// <summary>音声が出ていなくても、映像クロックでシークバーを動かす（本再生判定には使わない）。</summary>
     private void EnsureLibraryVisualPlayheadTicker()
@@ -1773,6 +1788,7 @@ public partial class MainWindow
                 SyncPlayerMeterFade();
             }
 
+
             return;
         }
 
@@ -1789,6 +1805,7 @@ public partial class MainWindow
     {
         if (!_meterRendering)
         {
+
             return;
         }
 
@@ -1798,9 +1815,11 @@ public partial class MainWindow
 
     private void OnMeterRendering(object? sender, EventArgs e)
     {
+
         var videoShuttle = _playbackShuttleDirection != 0 && _player.IsPlaying;
         if (!_player.IsPlaying && !IsLibraryVideoPlayheadClock() && !videoShuttle)
         {
+
             return;
         }
 
@@ -1809,6 +1828,7 @@ public partial class MainWindow
         {
             if (rendering.RenderingTime == _lastRenderingTime)
             {
+
                 return;
             }
 
@@ -1823,6 +1843,7 @@ public partial class MainWindow
         var minTicks = minIntervalMs / 1000d * Stopwatch.Frequency;
         if (nowStamp - _lastPlaybackVisualStamp < minTicks)
         {
+
             return;
         }
 
@@ -1839,10 +1860,20 @@ public partial class MainWindow
             return;
         }
 
+        // テープスクラブのシークバー追従は _tapeScrubUiTimer 専用（ここには載せない）。
+        // 再生中から入ったスクラブで購読が残っていたら外す。
+        if (_player.IsScrubbing && _player.UsesTapeScrub)
+        {
+            StopMeterRendering();
+            return;
+        }
+
         // 再生ヘッドだけ vsync 側。スペアナ／ゴニオは Render より低い優先度へ回し、
         // マウスとキー（Input）が描画の後ろに並ばないようにする。
         if (!IsPlaybackVisualSyncBlocked()
-            && (_playTimer.IsEnabled || IsLibraryVideoPlayheadClock() || videoShuttle))
+            && (_playTimer.IsEnabled
+                || IsLibraryVideoPlayheadClock()
+                || videoShuttle))
         {
             SyncPlaybackVisuals();
         }
@@ -1864,6 +1895,7 @@ public partial class MainWindow
     private void FlushAnalyzerTick()
     {
         _analyzerTickQueued = false;
+
         if (!_player.IsPlaying)
         {
             // スペアナ／ゴニオは独自タイマーで無音へ落ちる。レベルメーターも同様に減衰させる。
@@ -2078,8 +2110,12 @@ public partial class MainWindow
 
         _playTimer.Stop();
         Waveform.SetTrailRecording(false);
+        Waveform.ScrubPlayheadFollowsAudio = _player.UsesTapeScrub;
+        _tapeScrubUiFrame = long.MinValue;
+        _tapeScrubMetersIdle = false;
         try
         {
+            ApplyScrubViewSpan();
             _player.BeginScrub(_document, frame);
             _playbackGeneration = _player.Generation;
             if (IsLibraryMaximized && LibraryPlaylistDocuments.IsVideo(_document))
@@ -2088,9 +2124,20 @@ public partial class MainWindow
                 RequestPlaylistVideoScrub(frame, force: true);
             }
 
-            StartMeterRendering();
             Transport.SetPlaying(true);
-            SyncTransportPosition(frame);
+            if (_player.UsesTapeScrub)
+            {
+                // 再生中スクラブでも vsync/メーターは止める。間引きタイマーだけで音声ヘッドを追う。
+                StopMeterRendering();
+                ExtinguishMeter();
+                StartTapeScrubUiFollow();
+                SyncTapeScrubPlayhead();
+            }
+            else
+            {
+                StartMeterRendering();
+                SyncTransportPosition(frame);
+            }
         }
         catch (Exception ex)
         {
@@ -2113,8 +2160,16 @@ public partial class MainWindow
             return;
         }
 
-        _document.CursorFrame = frame;
+        ApplyScrubViewSpan();
         _player.CaptureScrub(_document, frame);
+        if (_player.UsesTapeScrub)
+        {
+            // 目標だけ更新。表示ヘッドはタイマーが音声位置へ追従する。
+            StartTapeScrubUiFollow();
+            return;
+        }
+
+        _document.CursorFrame = frame;
         if (IsLibraryMaximized && LibraryPlaylistDocuments.IsVideo(_document))
         {
             RequestPlaylistVideoScrub(frame);
@@ -2134,11 +2189,24 @@ public partial class MainWindow
 
         var resume = commit && _resumeAfterScrub;
         _resumeAfterScrub = false;
+        // テープ追従は聞こえている位置で確定（マウス目標まで未到達でもよい）。
+        if (_player.UsesTapeScrub && _player.IsScrubbing)
+        {
+            frame = _player.CursorFrame;
+        }
+
         FlushPlaylistVideoScrub();
         if (_player.IsScrubbing)
         {
             _player.EndScrub();
         }
+
+        Waveform.ScrubPlayheadFollowsAudio = false;
+        StopTapeScrubUiFollow("end-scrub");
+        // 追いつきで止めた解析タイマー／無音ゲートを必ず戻す。
+        _player.SetScrubOutputIdle(false);
+        Spectrum.StartTicks();
+        VectorScope.StartTicks();
 
         if (resume)
         {
@@ -2148,6 +2216,241 @@ public partial class MainWindow
 
         PausePlaybackSoft();
         SeekFrame(frame);
+    }
+
+    private long _tapeScrubUiFrame = long.MinValue;
+
+    /// <summary>テープ追従 UI タイマーが止まっている（追いつき済み）間 true。</summary>
+    private bool _tapeScrubMetersIdle;
+
+    /// <summary>テープスクラブ専用。CompositionTarget ではなく間引きでシークバーだけ追う。</summary>
+    private DispatcherTimer? _tapeScrubUiTimer;
+
+
+    /// <summary>W／E のテープキースクラブ方向。0＝未使用。</summary>
+    private int _tapeKeyScrubDirection;
+
+    /// <summary>ズームに応じたテープスクラブの減速幅を渡す。</summary>
+    private void ApplyScrubViewSpan()
+    {
+        if (!_player.UsesTapeScrub)
+        {
+            return;
+        }
+
+        _player.SetScrubViewSpan((long)Math.Max(1, Math.Round(Waveform.ViewSpanFrames)));
+    }
+
+
+    private void StartTapeScrubUiFollow()
+    {
+        // 追いつきで止めていた解析タイマー／出力デバイスを再開。
+        if (_tapeScrubMetersIdle)
+        {
+            _player.SetScrubOutputIdle(false);
+            Spectrum.StartTicks();
+            VectorScope.StartTicks();
+        }
+
+        _tapeScrubUiTimer ??= new DispatcherTimer(DispatcherPriority.Input)
+        {
+            Interval = TimeSpan.FromMilliseconds(33),
+        };
+        _tapeScrubUiTimer.Tick -= OnTapeScrubUiTick;
+        _tapeScrubUiTimer.Tick += OnTapeScrubUiTick;
+        _tapeScrubMetersIdle = false;
+        if (_tapeScrubUiTimer.IsEnabled)
+        {
+            return;
+        }
+
+        _tapeScrubUiTimer.Start();
+    }
+
+    private void StopTapeScrubUiFollow(string reason)
+    {
+        if (_tapeScrubUiTimer is { IsEnabled: true })
+        {
+            _tapeScrubUiTimer.Stop();
+        }
+
+        _tapeScrubMetersIdle = true;
+    }
+
+    /// <summary>目標へ追いついたら UI タイマー・解析タイマー・音声 Read スクラブを止める。</summary>
+    private void EnterTapeScrubIdle(string detail)
+    {
+        if (_tapeScrubMetersIdle
+            && _tapeScrubUiTimer is not { IsEnabled: true })
+        {
+            return;
+        }
+
+        StopTapeScrubUiFollow("caught-up");
+        Spectrum.StopTicks();
+        VectorScope.StopTicks();
+        _player.SetScrubOutputIdle(true);
+        ExtinguishMeter();
+    }
+
+    private void OnTapeScrubUiTick(object? sender, EventArgs e)
+    {
+        if (!_player.IsScrubbing || !_player.UsesTapeScrub)
+        {
+            StopTapeScrubUiFollow("not-scrubbing");
+            return;
+        }
+
+        var cur = _player.CursorFrame;
+        var tgt = _player.ScrubTargetFrame;
+        var rate = _player.ScrubTapeRate;
+
+        if (cur != _tapeScrubUiFrame)
+        {
+            SyncTapeScrubPlayhead();
+        }
+
+        // キー押しっぱなし中は目標を先へ送り続け、最大速付近で追従させる。
+        if (_tapeKeyScrubDirection != 0)
+        {
+            NudgeTapeKeyScrubTarget();
+            return;
+        }
+
+        var moving = cur != _tapeScrubUiFrame;
+        if (LibraryPlayerMode.IsTapeScrubIdle(
+                scrubbing: true,
+                varispeed: true,
+                playheadMoving: moving,
+                scrubTapeRate: rate,
+                cursorFrame: cur,
+                targetFrame: tgt))
+        {
+            EnterTapeScrubIdle($"rate={rate:F4} cur={cur} tgt={tgt}");
+        }
+    }
+
+    /// <summary>Ctrl＋テンキー 1＝戻し、3＝送り。マウスのテープスクラブと同じ追従パイプをキーで回す。</summary>
+    private bool BeginOrContinueTapeKeyScrub(int direction)
+    {
+        if (direction == 0 || _document is null)
+        {
+            return false;
+        }
+
+        // ストリーム（動画／圧縮）スクラブ中はテープ追従できないので ±3x シャトルへ。
+        if (!_player.UsesTapeScrub)
+        {
+            return CanPlaybackShuttle(allowWhileStopped: true)
+                && BeginOrContinuePlaybackShuttle(direction);
+        }
+
+        if (Waveform.IsScrubbing && _tapeKeyScrubDirection == 0)
+        {
+            return false;
+        }
+
+        if (_tapeKeyScrubDirection == direction && _player.IsScrubbing)
+        {
+            NudgeTapeKeyScrubTarget();
+            return true;
+        }
+
+        StopPlaybackShuttle();
+        if (_tapeKeyScrubDirection != 0 && _tapeKeyScrubDirection != direction)
+        {
+            StopTapeKeyScrub(commit: false);
+        }
+
+        if (!_player.IsScrubbing)
+        {
+            OnScrubStarted(_document.CursorFrame);
+            if (!_player.IsScrubbing)
+            {
+                return false;
+            }
+        }
+
+        _tapeKeyScrubDirection = direction;
+        NudgeTapeKeyScrubTarget();
+        return true;
+    }
+
+    private void NudgeTapeKeyScrubTarget()
+    {
+        if (_document is null || _tapeKeyScrubDirection == 0 || !_player.IsScrubbing)
+        {
+            return;
+        }
+
+        var cur = _player.CursorFrame;
+        var ahead = LibraryPlayerMode.ResolveTapeKeyScrubAheadFrames(
+            (long)Math.Round(Waveform.ViewSpanFrames),
+            _document.SampleRate,
+            cur,
+            _player.ScrubTargetFrame,
+            _tapeKeyScrubDirection);
+        if (ahead <= 0)
+        {
+            return;
+        }
+
+        var target = cur + (long)_tapeKeyScrubDirection * ahead;
+        target = Math.Clamp(target, 0, Math.Max(0, _document.FrameCount - 1));
+        if (target == cur)
+        {
+            // 端に達したらキー押し続けでも目標を動かせない。
+            return;
+        }
+
+        OnScrubPreviewed(target);
+    }
+
+    private void StopTapeKeyScrub(bool commit)
+    {
+        if (_tapeKeyScrubDirection == 0 && !_player.IsScrubbing)
+        {
+            return;
+        }
+
+        _tapeKeyScrubDirection = 0;
+        if (_player.IsScrubbing)
+        {
+            var frame = _player.CursorFrame;
+            OnScrubEnded(frame, commit);
+        }
+    }
+
+    /// <summary>音声ヘッドの表示フレームが進んだときだけシークバーを追従する。</summary>
+    private bool IsTapeScrubPlayheadMoving() =>
+        _player.IsScrubbing
+        && _player.UsesTapeScrub
+        && _player.CursorFrame != _tapeScrubUiFrame;
+
+    /// <summary>テープスクラブ中、シークバーを音声ヘッドへ合わせる。</summary>
+    private void SyncTapeScrubPlayhead()
+    {
+        if (_document is null || !_player.IsScrubbing || !_player.UsesTapeScrub)
+        {
+            return;
+        }
+
+        var frame = _player.CursorFrame;
+        // 同じ位置への再同期はしない（シークバー追従の連続コール対策）。
+        if (frame == _tapeScrubUiFrame)
+        {
+            return;
+        }
+
+        _tapeScrubUiFrame = frame;
+        _document.CursorFrame = frame;
+        Waveform.SetPlayheadFromPlayback(frame);
+        SyncOverviewPlayhead();
+        SyncTransportPosition(frame);
+        if (IsLibraryMaximized && LibraryPlaylistDocuments.IsVideo(_document))
+        {
+            RequestPlaylistVideoScrub(frame);
+        }
     }
 
     private void OnPlaybackEnded(int generation)

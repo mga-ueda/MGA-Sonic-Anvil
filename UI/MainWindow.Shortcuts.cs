@@ -502,6 +502,13 @@ public partial class MainWindow
 
         if (key is Key.NumPad1 or Key.NumPad3)
         {
+            if (_tapeKeyScrubDirection != 0
+                && ((key == Key.NumPad1 && _tapeKeyScrubDirection < 0)
+                    || (key == Key.NumPad3 && _tapeKeyScrubDirection > 0)))
+            {
+                StopTapeKeyScrub(commit: true);
+            }
+
             if (_playbackShuttleDirection != 0
                 && ((key == Key.NumPad1 && _playbackShuttleDirection < 0)
                     || (key == Key.NumPad3 && _playbackShuttleDirection > 0)))
@@ -735,6 +742,15 @@ public partial class MainWindow
             return;
         }
 
+        if (key is Key.LeftCtrl or Key.RightCtrl)
+        {
+            // Ctrl を先に離したらテープキースクラブも終了。
+            if (_tapeKeyScrubDirection != 0)
+            {
+                StopTapeKeyScrub(commit: true);
+            }
+        }
+
         if (key is Key.Left or Key.Right or Key.NumPad1 or Key.NumPad3 or Key.OemComma or Key.OemPeriod)
         {
             if (_videoFrameStepDirection != 0
@@ -742,6 +758,13 @@ public partial class MainWindow
                     || key == Key.Right && _videoFrameStepDirection > 0))
             {
                 StopVideoFrameStep();
+            }
+
+            if (_tapeKeyScrubDirection != 0
+                && ((key == Key.NumPad1 && _tapeKeyScrubDirection < 0)
+                    || (key == Key.NumPad3 && _tapeKeyScrubDirection > 0)))
+            {
+                StopTapeKeyScrub(commit: true);
             }
 
             if (_playbackShuttleDirection != 0
@@ -1465,6 +1488,14 @@ public partial class MainWindow
         {
             // 音量／ラウドネス（トグル）。同モード解除は PromptVolume 側で許容。
             PromptVolume();
+            return true;
+        }
+
+        // Ctrl＋テンキー 1／3＝テープスクラブ（マーカージャンプより先。下のテンキー経路でも拾う）。
+        var tapeScrubDir = LibraryPlayerMode.TapeKeyScrubDirection(key, modifiers);
+        if (tapeScrubDir != 0)
+        {
+            BeginOrContinueTapeKeyScrub(tapeScrubDir);
             return true;
         }
 
@@ -3662,6 +3693,14 @@ public partial class MainWindow
 
     private bool TryHandleTransportNumpad(Key key, ModifierKeys modifiers, bool isRepeat)
     {
+        // Ctrl＋テンキー 1／3＝テープ風スクラブ（無修飾テンキー 1／3 の ±3x シャトルとは別）。
+        var tapeDir = LibraryPlayerMode.TapeKeyScrubDirection(key, modifiers);
+        if (tapeDir != 0)
+        {
+            BeginOrContinueTapeKeyScrub(tapeDir);
+            return true;
+        }
+
         // テンキー＋ J／K／,／.（プレイヤー／エディタ共通。中央寄せは Z／テンキー .）。
         var command = LibraryPlayerMode.PlayerTransportCommand(key, modifiers);
         // ツリー／検索／ヘッダ構造フォーカス中は J／K をタイプアヘッド（検索入力）に譲る。

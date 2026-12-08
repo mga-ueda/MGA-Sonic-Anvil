@@ -1578,6 +1578,7 @@ public partial class MainWindow
         ApplyOverviewViewToWaveform();
         // グローバル Capture 解除はフェード / 変換メニューを閉じ、Closed で試聴まで止める。
         Waveform.AbandonScrub();
+        Waveform.ScrubPlayheadFollowsAudio = false;
         if (_player.IsScrubbing)
         {
             _player.EndScrub();

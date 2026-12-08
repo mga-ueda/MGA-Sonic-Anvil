@@ -139,11 +139,35 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     private readonly object _monitorGate = new();
     private readonly MemoryScrubVoice _scrub = new();
     private bool _scrubbing;
+    /// <summary>true でテープ風（ピッチ連動）。false でピッチ据え置きグレイン。既定 true。</summary>
+    private double _scrubTapeRate;
+    private float _scrubTapeEnv;
+    private long _scrubTargetFrame = -1;
+    /// <summary>波形の表示幅（フレーム）。減速区間をズームに比例させる。</summary>
+    private long _scrubViewSpanFrames;
     private float[] _scrubScratch = [];
     private float[] _streamScrubBuf = [];
     private long _lastStreamScrubCaptureMs;
     /// <summary>ストリームスクラブのグレイン採取間隔。UI スレッドを塞ぎすぎない。</summary>
     internal const int StreamScrubCaptureMinIntervalMs = 50;
+    /// <summary>
+    /// テープスクラブの追従上限（再生倍率）。通常の可変速再生／巻き戻しと同じ連続読み。
+    /// レスポンスより滑らかさ・音質を優先する。
+    /// </summary>
+    internal const double ScrubTapeMaxRate = 3;
+    /// <summary>目標レートへ寄せる時定数（秒）。大きいほどピッチ変化が滑らか。</summary>
+    internal const double ScrubTapeRateSmoothSeconds = 0.08;
+    /// <summary>表示幅が不明なときの減速区間（ソース秒）。</summary>
+    internal const double ScrubTapeEaseSeconds = 0.25;
+    /// <summary>減速区間＝表示幅のこの割合。拡大時は短くなり、少しのドラッグでも速度が出る。</summary>
+    internal const double ScrubTapeEaseViewFraction = 0.5;
+    /// <summary>
+    /// テープスクラブのモニター持ち上げ（dB）。再生より小さく感じるのを防ぎ、ノイズを探しやすくする。
+    /// SoftClip でピークは抑える。
+    /// </summary>
+    internal const double ScrubTapeMakeUpGainDb = 9;
+    internal static readonly float ScrubTapeMakeUpGainLinear =
+        (float)Math.Pow(10, ScrubTapeMakeUpGainDb / 20.0);
     private int _intervalFrames;
     private readonly float[] _loudL = new float[8192];
     private readonly float[] _loudR = new float[8192];
@@ -368,7 +392,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         {
             _soloMask = mask;
             _scrub.SetSoloMask(mask);
-            if (_scrubbing)
+            if (_scrubbing && !UsesTapeScrubNoLock())
             {
                 _scrub.Capture((long)Math.Floor(_sourceFrame));
             }
@@ -937,6 +961,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         {
             _scrubbing = false;
             _scrub.Stop();
+            ResetScrubTapeNoLock();
             _exitPlaying = false;
             _frameGain = null;
             _loopFadePreview = null;
@@ -1189,15 +1214,88 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
 
             _scrubbing = scrubbing;
             _scrub.Stop();
+            ResetScrubTapeNoLock();
             if (scrubbing)
             {
                 _exitPlaying = false;
                 _lastStreamScrubCaptureMs = 0;
+                // 直前の早送り／早戻しの -4dB が EmitFrame に残らないようにする。
+                _shuttleOutputGain = 1f;
             }
 
             Ended = false;
         }
     }
+
+    /// <summary>メモリ再生は常にテープ風スクラブ。ストリーム（動画／圧縮）はグレイン。</summary>
+    public bool UsesTapeScrub
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return UsesTapeScrubNoLock();
+            }
+        }
+    }
+
+    /// <summary>テスト用。テープスクラブの現在レート。</summary>
+    internal double ScrubTapeRate
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _scrubTapeRate;
+            }
+        }
+    }
+
+    /// <summary>テスト用。マウスが指す追従目標。</summary>
+    internal long ScrubTargetFrame
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _scrubTargetFrame;
+            }
+        }
+    }
+
+    private void ResetScrubTapeNoLock()
+    {
+        _scrubTapeRate = 0;
+        _scrubTapeEnv = 0;
+        _scrubTargetFrame = -1;
+        // 表示幅はスクラブ中に更新されるのでリセットしない。
+    }
+
+    /// <summary>波形の表示幅。テープスクラブの減速をズームに合わせる。</summary>
+    public void SetScrubViewSpan(long frames)
+    {
+        lock (_gate)
+        {
+            _scrubViewSpanFrames = Math.Max(0, frames);
+        }
+    }
+
+    private double ResolveScrubEaseFramesNoLock(int sourceRate)
+    {
+        sourceRate = Math.Max(1, sourceRate);
+        var fallback = ScrubTapeEaseSeconds * sourceRate;
+        if (_scrubViewSpanFrames <= 0)
+        {
+            return Math.Max(1d, fallback);
+        }
+
+        // 画面の半分を減速区間に。縮小表示だけ上限（フォールバック）で抑える。
+        var ease = _scrubViewSpanFrames * ScrubTapeEaseViewFraction;
+        return Math.Max(1d, Math.Min(ease, fallback));
+    }
+
+    private bool UsesTapeScrubNoLock() =>
+        _stream is null;
 
     /// <summary>
     /// 一時停止ゲート。true の間は Read が無音を返し、カーソルは進まない。
@@ -1355,6 +1453,15 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
 
     public void CaptureScrub(AudioDocument document, long frame)
     {
+        lock (_gate)
+        {
+            if (UsesTapeScrubNoLock())
+            {
+                CaptureTapeScrubNoLock(document, frame);
+                return;
+            }
+        }
+
         var kind = BeginStreamScrubCapture(
             frame,
             out var stream,
@@ -1388,6 +1495,34 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         }
 
         _scrub.CaptureInterleaved(buf!, channels, rate, grainFrames, start);
+    }
+
+    /// <summary>
+    /// テープスクラブの追従目標だけ更新する。ヘッドは飛ばさず、Read が上限速度で追いつく。
+    /// </summary>
+    private void CaptureTapeScrubNoLock(AudioDocument document, long frame)
+    {
+        // ストリーム切替時のソロ再 Capture 用にグレイン側も文書を揃える。
+        _scrub.Bind(document);
+        var channels = Math.Max(1, _channels);
+        var max = UsedFrameCountNoLock(channels);
+        if (max <= 0)
+        {
+            ResetScrubTapeNoLock();
+            return;
+        }
+
+        frame = Math.Clamp(frame, 0, max - 1);
+        if (_scrubTargetFrame < 0)
+        {
+            _sourceFrame = frame;
+            _cursor = checked((int)frame * channels);
+            _scrubTapeRate = 0;
+            _scrubTapeEnv = 0;
+        }
+
+        _scrubTargetFrame = frame;
+        Ended = false;
     }
 
     private enum StreamScrubCaptureBegin

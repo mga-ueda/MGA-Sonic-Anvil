@@ -711,10 +711,70 @@ internal sealed class AudioPlayer : IDisposable
     /// <summary>Exit レイヤー再生中の現在フレーム。停止中は -1。</summary>
     public long ExitCursorFrame => _provider.ExitCursorFrame;
 
+    /// <summary>メモリ再生はテープ風スクラブ。ストリーム再生はグレイン。</summary>
+    public bool UsesTapeScrub => _provider.UsesTapeScrub;
+
+    /// <summary>テープスクラブの現在レート。停止付近の UI 更新間引き用。</summary>
+    internal double ScrubTapeRate => _provider.ScrubTapeRate;
+
+    /// <summary>テープスクラブのマウス追従目標。</summary>
+    internal long ScrubTargetFrame => _provider.ScrubTargetFrame;
+
+    private bool _scrubOutputIdle;
+
+    /// <summary>テープスクラブ追いつきで出力デバイスを止めているか。</summary>
+    internal bool ScrubOutputIdle => _scrubOutputIdle;
+
+    /// <summary>
+    /// テープスクラブが目標へ追いついたあいだ、出力を止めて Read 連打を止める（スクラブは終了しない）。
+    /// WaveOut / WASAPI はデバイス Stop。ASIO は Stop できないので無音ゲートのみ。
+    /// マウスが動いたら再開する。
+    /// </summary>
+    public void SetScrubOutputIdle(bool idle)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_scrubbing || idle == _scrubOutputIdle)
+        {
+            return;
+        }
+
+        _scrubOutputIdle = idle;
+        if (idle)
+        {
+            _provider.SetPaused(true);
+            if (_output is not null and not AsioOut)
+            {
+                // Read コール自体を止める（無音ゲートだけだとデバイスが Read を呼び続ける）。
+                StopNonAsioOutput();
+                _playing = false;
+            }
+
+            return;
+        }
+
+        _provider.SetPaused(false);
+        if (_output is AsioOut)
+        {
+            return;
+        }
+
+        if (!_playing)
+        {
+            StartOutput();
+        }
+    }
+
+    /// <summary>波形表示幅。テープスクラブの減速をズームに合わせる。</summary>
+    public void SetScrubViewSpan(long frames)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _provider.SetScrubViewSpan(frames);
+    }
+
     public void BeginScrub(AudioDocument document, long frame)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        // ストリーム（動画）もメモリと同じくグレインスクラブする。
+        // メモリはテープ風、ストリーム（動画／圧縮）はグレイン。
         // 再生デコーダを進めたまま Seek 連打すると蓄積するので、出力はスクラブ声に切り替える。
         var refillQueued = _playing && !_scrubbing && _output is not AsioOut;
         EnsureBound(document, frame);
@@ -773,6 +833,12 @@ internal sealed class AudioPlayer : IDisposable
     public void EndScrub()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_scrubOutputIdle)
+        {
+            _scrubOutputIdle = false;
+            _provider.SetPaused(false);
+        }
+
         _provider.SetScrubbing(false);
         _scrubbing = false;
     }

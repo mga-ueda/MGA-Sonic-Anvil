@@ -389,6 +389,8 @@ internal sealed partial class WaveformView : Grid
     private bool _dragging;
     private bool _scrubbing;
     private double _centerScrubX;
+    /// <summary>テープスクラブ時、マウスが指す追従目標（再生ヘッドとは独立）。</summary>
+    private long _scrubPointerFrame;
     private bool _selecting;
     private Point _dragStart;
     private long _anchorFrame;
@@ -678,6 +680,7 @@ internal sealed partial class WaveformView : Grid
         frame = ClampFrame(frame);
         if (_playheadFrame == frame)
         {
+
             return;
         }
 
@@ -686,6 +689,7 @@ internal sealed partial class WaveformView : Grid
         {
             RecordDirectionalTrailSample(frame);
         }
+
 
         InvalidatePlayheadOnlyIfDue();
         HoldCenterOn(frame, smooth: true);
@@ -943,6 +947,12 @@ internal sealed partial class WaveformView : Grid
     public bool IsInteracting => _dragging || _markerDragging || _scrubbing;
 
     public bool IsScrubbing => _scrubbing;
+
+    /// <summary>
+    /// true のときスクラブ中の再生ヘッドは音声側が動かし、マウス位置とは離れてよい。
+    /// マウスは追従目標だけを送る（テープ風・音質優先）。
+    /// </summary>
+    public bool ScrubPlayheadFollowsAudio { get; set; }
 
     public IReadOnlyCollection<long> SelectedMarkerFrames => _selectedMarkerFrames;
 
@@ -2691,7 +2701,12 @@ internal sealed partial class WaveformView : Grid
         _scrubbing = true;
         _selecting = false;
         frame = ClampFrame(frame);
-        PreviewInteraction(frame, force: true);
+        _scrubPointerFrame = frame;
+        if (!ScrubPlayheadFollowsAudio)
+        {
+            PreviewInteraction(frame, force: true);
+        }
+
         ScrubStarted?.Invoke(this, frame);
     }
 
@@ -2703,7 +2718,8 @@ internal sealed partial class WaveformView : Grid
         }
 
         frame = ClampFrame(frame);
-        if (frame != _playheadFrame)
+        _scrubPointerFrame = frame;
+        if (!ScrubPlayheadFollowsAudio && frame != _playheadFrame)
         {
             PreviewInteraction(frame);
         }
@@ -2719,6 +2735,7 @@ internal sealed partial class WaveformView : Grid
         _scrubbing = false;
         _dragging = false;
         _selecting = false;
+        ScrubPlayheadFollowsAudio = false;
         // ペンの一筆はマウスを離すまで開いたままにする。再生停止からここへ来ると
         // キャプチャ解除がストロークを確定し、呼び出し元が破棄済みの基準波形を触る。
         if (_penDrawing)
@@ -3203,11 +3220,17 @@ internal sealed partial class WaveformView : Grid
                 var width = Math.Max(1d, ContentWidth);
                 var dx = pos.X - _centerScrubX;
                 _centerScrubX = pos.X;
-                var scrubFrame = ClampFrame(_playheadFrame + (long)Math.Round(dx / width * ViewSpanFrames));
-                if (scrubFrame != _playheadFrame)
+                var origin = ScrubPlayheadFollowsAudio ? _scrubPointerFrame : _playheadFrame;
+                var scrubFrame = ClampFrame(origin + (long)Math.Round(dx / width * ViewSpanFrames));
+                if (scrubFrame != origin)
                 {
-                    PreviewInteraction(scrubFrame);
-                    EnsureFrameVisible(scrubFrame);
+                    _scrubPointerFrame = scrubFrame;
+                    if (!ScrubPlayheadFollowsAudio)
+                    {
+                        PreviewInteraction(scrubFrame);
+                        EnsureFrameVisible(scrubFrame);
+                    }
+
                     ScrubPreviewed?.Invoke(this, scrubFrame);
                 }
 
@@ -3215,6 +3238,17 @@ internal sealed partial class WaveformView : Grid
             }
 
             var frameAtPointer = FrameAt(pos.X);
+            if (ScrubPlayheadFollowsAudio)
+            {
+                if (frameAtPointer != _scrubPointerFrame)
+                {
+                    _scrubPointerFrame = frameAtPointer;
+                    ScrubPreviewed?.Invoke(this, frameAtPointer);
+                }
+
+                return;
+            }
+
             if (frameAtPointer != _playheadFrame)
             {
                 PreviewInteraction(frameAtPointer);
@@ -6728,10 +6762,14 @@ internal sealed partial class WaveformView : Grid
         Cursor = Cursors.ScrollWE;
         _centerScrubX = start.X;
         var frame = FrameAt(start.X);
-        PreviewInteraction(frame, force: true);
-        if (UsesCenterLock)
+        _scrubPointerFrame = frame;
+        if (!ScrubPlayheadFollowsAudio)
         {
-            EnsureFrameVisible(frame);
+            PreviewInteraction(frame, force: true);
+            if (UsesCenterLock)
+            {
+                EnsureFrameVisible(frame);
+            }
         }
 
         ScrubStarted?.Invoke(this, frame);
@@ -6754,7 +6792,16 @@ internal sealed partial class WaveformView : Grid
         }
 
         RestoreIdleCursor();
-        frame = ClampFrame(fromWaveformDrag && UsesCenterLock ? _playheadFrame : frame);
+        if (ScrubPlayheadFollowsAudio)
+        {
+            // 音声ヘッド側が正。マウス目標は送るが確定位置は呼び出し側で Cursor を使う。
+            frame = ClampFrame(_playheadFrame);
+        }
+        else
+        {
+            frame = ClampFrame(fromWaveformDrag && UsesCenterLock ? _playheadFrame : frame);
+        }
+
         if (_document is not null)
         {
             PreviewInteraction(frame, force: true);

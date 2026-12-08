@@ -1036,8 +1036,13 @@ public partial class MainWindow : Window
                 _syncingScroll = false;
             }
             Overview.SetView(Waveform.ViewStart, Waveform.ViewSpanFrames);
-            if (!_playTimer.IsEnabled)
+            // テープスクラブ中は _playTimer を止め、音声ヘッド追従が SyncTransport する。
+            // ここで再同期すると ViewChanged のたびに連続コールになる。
+
+            if (!_playTimer.IsEnabled
+                && !(_player.IsScrubbing && _player.UsesTapeScrub))
             {
+
                 SyncTransportPosition();
             }
         }
@@ -1341,6 +1346,7 @@ public partial class MainWindow : Window
         }
 
         var now = frame ?? Waveform.PlayheadFrame;
+
         StatusTimes.SetState(
             now,
             _document.Selection,
