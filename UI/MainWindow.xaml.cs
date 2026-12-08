@@ -1151,12 +1151,17 @@ public partial class MainWindow : Window
         var compareCommitted = !document.IsDeferredLoad
             && !LibraryPlaylistDocuments.IsVideo(document);
         var kind = LibraryPlayerMode.FormatStatusSourceKind(document.SourceKind);
+        var estimateRate = rate;
         if (_formatSizePreview is { } preview)
         {
             switch (preview.Kind)
             {
                 case FormatConvertKind.SampleRate when FormatConvert.IsValidSampleRate(preview.Value):
                     rate = preview.Value;
+                    // ヘッダのみ変更はフレーム数が変わらないので、容量見積もりは現行レートのまま。
+                    estimateRate = preview.HeaderOnly
+                        ? document.SampleRate
+                        : preview.Value;
                     break;
                 case FormatConvertKind.BitDepth when FormatConvert.IsValidBitDepth(preview.Value):
                     bits = preview.Value;
@@ -1169,7 +1174,7 @@ public partial class MainWindow : Window
         }
 
         var estimatedBytes = document.EstimateFileBytesFor(
-            rate > 0 ? rate : document.SampleRate,
+            estimateRate > 0 ? estimateRate : document.SampleRate,
             bits > 0 ? bits : document.BitsPerSample,
             channels > 0 ? channels : document.Channels);
         var sizeEdited = estimatedBytes != document.CommittedFileBytes;

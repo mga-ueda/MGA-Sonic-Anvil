@@ -7,17 +7,61 @@ namespace MgaSonicAnvil.Audio;
 internal static class FormatConvert
 {
     public static readonly int[] SampleRates =
-        [8000, 11025, 16000, 22050, 32000, 44100, 48000, 96000];
+        [4000, 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 96000, 192000];
 
     public static readonly int[] BitDepths = [4, 8, 16, 24];
-
-    public static readonly int[] ChannelCounts = [1, 2];
 
     public const int MinSampleRate = 1000;
     public const int MaxSampleRate = 384000;
 
     public static bool IsValidSampleRate(int rate) =>
         rate >= MinSampleRate && rate <= MaxSampleRate;
+
+    /// <summary>
+    /// ソースレートから半音オフセット分だけ比率を掛けたレート。
+    /// ヘッダのみ変更と組み合わせると、その半音だけピッチ／速度が変わる。
+    /// </summary>
+    public static int SampleRateFromSemitoneOffset(int sourceRate, int semitones)
+    {
+        sourceRate = Math.Clamp(sourceRate, MinSampleRate, MaxSampleRate);
+        var scaled = Math.Round(Math.Max(1, sourceRate) * PitchShift.Ratio(semitones));
+        if (scaled > MaxSampleRate)
+        {
+            return MaxSampleRate;
+        }
+
+        if (scaled < MinSampleRate)
+        {
+            return MinSampleRate;
+        }
+
+        return (int)scaled;
+    }
+
+    /// <summary>レート比がちょうど半音オフセットになるときだけ true。</summary>
+    public static bool TrySemitoneOffsetFromSampleRates(int sourceRate, int destRate, out int semitones)
+    {
+        semitones = 0;
+        if (!IsValidSampleRate(sourceRate) || !IsValidSampleRate(destRate) || sourceRate <= 0)
+        {
+            return false;
+        }
+
+        var raw = 12d * Math.Log(destRate / (double)sourceRate) / Math.Log(2);
+        if (!double.IsFinite(raw))
+        {
+            return false;
+        }
+
+        var snapped = PitchShift.Snap((int)Math.Round(raw));
+        if (SampleRateFromSemitoneOffset(sourceRate, snapped) != destRate)
+        {
+            return false;
+        }
+
+        semitones = snapped;
+        return true;
+    }
 
     public static int SampleRateNudgeStep(bool shift, bool control) =>
         control && shift ? 1000 : control ? 100 : shift ? 10 : 1;

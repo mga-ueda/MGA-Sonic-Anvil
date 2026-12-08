@@ -117,6 +117,12 @@ internal sealed class AppSettings
     /// <summary>チャンネル変換のユーザー・プリセット（システム分は含めない）。</summary>
     public ChannelConvertPreset[] ChannelConvertPresets { get; set; } = [];
 
+    /// <summary>
+    /// サンプルレート変換で波形をリサンプルせず、ヘッダのレートだけ変える。
+    /// true だとピッチ／再生速度がレート比どおり変わる。
+    /// </summary>
+    public bool SampleRateHeaderOnly { get; set; }
+
     /// <summary>モニター DIM の減衰（dB）。既定 -15。</summary>
     public double MonitorDimDb { get; set; } = PlaybackSampleProvider.DefaultMonitorDimDb;
 
@@ -775,6 +781,17 @@ internal sealed class AppSettings
     public void SaveChannelConvertDialogState(string? activePresetId = null)
     {
         ApplyChannelConvertPresetId(activePresetId);
+        AppStorage.Save();
+    }
+
+    public void ApplySampleRateDialogState(bool headerOnly)
+    {
+        SampleRateHeaderOnly = headerOnly;
+    }
+
+    public void SaveSampleRateDialogState(bool headerOnly)
+    {
+        ApplySampleRateDialogState(headerOnly);
         AppStorage.Save();
     }
 

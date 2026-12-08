@@ -531,7 +531,7 @@ internal static class HistoryRecipes
             ClearAllMarkers => ProcessEdits.ClearAllMarkers(document),
             MoveMarkers => ProcessEdits.MoveMarkers(document, recipe.Frames ?? [], recipe.Delta, out _),
             MoveTimeline => TryMoveTimeline(document, recipe),
-            ConvertRate => ProcessEdits.ConvertSampleRate(document, recipe.Value),
+            ConvertRate => ProcessEdits.ConvertSampleRate(document, recipe.Value, headerOnly: recipe.Flag),
             ConvertBits => ProcessEdits.ConvertBitDepth(document, recipe.Value),
             ConvertChannels => TryConvertChannels(document, recipe),
             _ => null,

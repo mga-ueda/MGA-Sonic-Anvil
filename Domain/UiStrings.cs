@@ -1024,6 +1024,15 @@ internal static partial class UiStrings
     public static string LabelNormalizeLufs => Get("LKFS(_L)", "_LKFS");
     public static string LabelNormalizeGain => Get("ゲイン", "Gain");
     public static string LabelChannelConvert => Get("チャンネル コンバータ", "Channel Converter");
+    public static string LabelSampleRateConvert => Get("サンプルレート コンバータ", "Sample Rate Converter");
+    public static string LabelSampleRateConvertOutput => Get("出力サンプルレート(_R)", "_Output Sample Rate");
+    public static string LabelSampleRateConvertSemitones => Get("半音(_T)", "Semi_tones");
+    public static string LabelSampleRateConvertCustom => Get("任意(_Z)", "Custo_m");
+    public static string LabelSampleRateHeaderOnly => Get(
+        "サンプルレートのみを設定（リサンプリングしない）(_H)",
+        "Set sample rate only (no resampling) (_H)");
+    public static string LabelSampleRateHeaderOnlySuffix => Get("（ヘッダのみ）", " (header only)");
+    public static string LabelSampleRateConvertSize => Get("推定容量", "Estimated size");
     public static string LabelChannelConvertPreset => LabelNormalizePreset;
     public static string LabelChannelConvertPresetBlank => LabelNormalizePresetBlank;
     public static string LabelChannelConvertPresetSave => LabelNormalizePresetSave;

@@ -9,7 +9,7 @@ namespace MgaSonicAnvil.UI;
 
 public partial class MainWindow
 {
-    private readonly record struct FormatSizePreview(FormatConvertKind Kind, int Value);
+    private readonly record struct FormatSizePreview(FormatConvertKind Kind, int Value, bool HeaderOnly = false);
 
     private readonly BusyGlassOverlay _busyGlass = new();
     private bool _formatConvertBusy;
@@ -135,6 +135,12 @@ public partial class MainWindow
             return;
         }
 
+        if (kind == FormatConvertKind.SampleRate)
+        {
+            PromptSampleRateConvert();
+            return;
+        }
+
         if (IsUiBusy)
         {
             return;
@@ -165,19 +171,13 @@ public partial class MainWindow
 
         _formatKind = kind;
         _formatPreview.ResumeFrame = document.CursorFrame;
-        var current = kind switch
-        {
-            FormatConvertKind.BitDepth => document.BitsPerSample,
-            _ => document.SampleRate,
-        };
+        var current = document.BitsPerSample;
         var menu = FormatConvertPicker.Show(
             this,
             kind,
             current,
             value => ApplyFormatConvert(kind, value),
-            !batch && kind is FormatConvertKind.SampleRate or FormatConvertKind.BitDepth
-                ? value => PreviewFormatConvert(kind, value)
-                : null,
+            !batch ? value => PreviewFormatConvert(kind, value) : null,
             value => PreviewFormatConvertSize(kind, value));
         _formatMenu = menu;
         LibraryBrowser.ArmContextMenuDismissGuard(menu);
@@ -192,6 +192,56 @@ public partial class MainWindow
 
             RestoreDefaultContentFocusAfterOverlay();
         };
+    }
+
+    private void PromptSampleRateConvert()
+    {
+        if (IsUiBusy)
+        {
+            return;
+        }
+
+        var batch = HasBatchEditTargets;
+        var document = _document ?? ResolveBatchEditTargets().FirstOrDefault()?.Document;
+        if (document is null)
+        {
+            OwnerCenteredMessageBox.Show(this, UiStrings.ErrorNoDocument, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        CloseFadeCurvePicker();
+        CloseVolumeGainPicker();
+        CloseTimeStretchPicker();
+        CloseInsertSilencePicker();
+        CloseFormatConvertPicker();
+        if (_player.IsPlaying)
+        {
+            PausePlaybackSoft();
+        }
+
+        _formatKind = FormatConvertKind.SampleRate;
+        _formatPreview.ResumeFrame = document.CursorFrame;
+        var sourceRate = document.SampleRate;
+
+        var result = SampleRateConvertWindow.Show(
+            this,
+            document,
+            initialRate: sourceRate,
+            headerOnly: AppStorage.Settings.SampleRateHeaderOnly,
+            onPreview: batch
+                ? null
+                : PreviewSampleRateConvert,
+            onSizePreview: PreviewSampleRateConvertSize);
+
+        ClearFormatSizePreview();
+        StopFormatPreview();
+        RestoreDefaultContentFocusAfterOverlay();
+        if (!result.Accepted)
+        {
+            return;
+        }
+
+        ApplySampleRateConvert(result.SampleRate, result.HeaderOnly);
     }
 
     private void PromptChannelConvert()
@@ -431,17 +481,6 @@ public partial class MainWindow
             return true;
         }
 
-        if (key is Key.Up or Key.Down
-            && FormatConvertPicker.TryNudgeCustomRate(_formatMenu, key == Key.Up ? 1 : -1))
-        {
-            return true;
-        }
-
-        if (FormatConvertPicker.IsCustomBoxFocused(_formatMenu))
-        {
-            return false;
-        }
-
         if (key == Key.Space && modifiers == ModifierKeys.None)
         {
             if (FormatConvertPicker.TryHighlightedValue(_formatMenu, out var previewValue))
@@ -473,9 +512,15 @@ public partial class MainWindow
         return false;
     }
 
-    private void PreviewFormatConvertSize(FormatConvertKind kind, int value)
+    private void PreviewFormatConvertSize(FormatConvertKind kind, int value) =>
+        PreviewFormatConvertSize(kind, value, headerOnly: false);
+
+    private void PreviewSampleRateConvertSize(int value, bool headerOnly) =>
+        PreviewFormatConvertSize(FormatConvertKind.SampleRate, value, headerOnly);
+
+    private void PreviewFormatConvertSize(FormatConvertKind kind, int value, bool headerOnly)
     {
-        var preview = new FormatSizePreview(kind, value);
+        var preview = new FormatSizePreview(kind, value, headerOnly);
         if (_formatSizePreview == preview)
         {
             return;
@@ -484,6 +529,9 @@ public partial class MainWindow
         _formatSizePreview = preview;
         RefreshStatus();
     }
+
+    private void PreviewSampleRateConvert(int value, bool headerOnly) =>
+        PreviewFormatConvert(FormatConvertKind.SampleRate, value, headerOnly);
 
     private void ClearFormatSizePreview()
     {
@@ -496,7 +544,10 @@ public partial class MainWindow
         RefreshStatus();
     }
 
-    private void PreviewFormatConvert(FormatConvertKind kind, int value)
+    private void PreviewFormatConvert(FormatConvertKind kind, int value) =>
+        PreviewFormatConvert(kind, value, headerOnly: false);
+
+    private void PreviewFormatConvert(FormatConvertKind kind, int value, bool headerOnly)
     {
         // 複数ファイル編集ではお試し視聴しない（単体のみ）。
         if (HasBatchEditTargets || _document is null || _formatPreview.Toggling)
@@ -523,6 +574,7 @@ public partial class MainWindow
             if (!TryBuildPreviewDocument(
                     kind,
                     value,
+                    headerOnly,
                     out var preview,
                     out var hostStart,
                     out var start,
@@ -542,6 +594,23 @@ public partial class MainWindow
     private bool TryBuildPreviewDocument(
         FormatConvertKind kind,
         int value,
+        out AudioDocument preview,
+        out long hostStartFrame,
+        out long startFrame,
+        out WaveSelection playRange) =>
+        TryBuildPreviewDocument(
+            kind,
+            value,
+            headerOnly: false,
+            out preview,
+            out hostStartFrame,
+            out startFrame,
+            out playRange);
+
+    private bool TryBuildPreviewDocument(
+        FormatConvertKind kind,
+        int value,
+        bool headerOnly,
         out AudioDocument preview,
         out long hostStartFrame,
         out long startFrame,
@@ -582,20 +651,33 @@ public partial class MainWindow
                 return false;
             }
 
-            var pad = FormatConvert.ResampleMargin(originRate, value);
-            var extractStart = Math.Max(0, originStart - pad);
-            var extractEnd = Math.Min(originFrames, originEnd + pad);
-            var samples = FormatConvert.CopyFrameRange(
-                source.FormatOriginSamples, originChannels, extractStart, extractEnd);
-            if (originChannels != channels)
+            if (headerOnly)
             {
-                samples = FormatConvert.Remix(samples, originChannels, channels);
+                // 現行 PCM をそのまま新レートで鳴らす（ピッチ／速度が変わる）。
+                var samples = FormatConvert.CopyFrameRange(
+                    source.Interleaved, channels, sourceRange.StartFrame, sourceRange.EndFrame);
+                sourceRange = new WaveSelection(0, sourceRange.EndFrame - sourceRange.StartFrame);
+                rate = value;
+                timelineRate = rate;
+                preview = new AudioDocument(samples, rate, channels, bits, AudioFileKind.Wave, null);
             }
+            else
+            {
+                var pad = FormatConvert.ResampleMargin(originRate, value);
+                var extractStart = Math.Max(0, originStart - pad);
+                var extractEnd = Math.Min(originFrames, originEnd + pad);
+                var samples = FormatConvert.CopyFrameRange(
+                    source.FormatOriginSamples, originChannels, extractStart, extractEnd);
+                if (originChannels != channels)
+                {
+                    samples = FormatConvert.Remix(samples, originChannels, channels);
+                }
 
-            samples = FormatConvert.Resample(samples, channels, originRate, value);
-            sourceRange = new WaveSelection(originStart - extractStart, originEnd - extractStart);
-            rate = value;
-            preview = new AudioDocument(samples, rate, channels, bits, AudioFileKind.Wave, null);
+                samples = FormatConvert.Resample(samples, channels, originRate, value);
+                sourceRange = new WaveSelection(originStart - extractStart, originEnd - extractStart);
+                rate = value;
+                preview = new AudioDocument(samples, rate, channels, bits, AudioFileKind.Wave, null);
+            }
         }
         else if (kind == FormatConvertKind.BitDepth)
         {
@@ -754,7 +836,7 @@ public partial class MainWindow
 
     private void ApplyFormatConvert(FormatConvertKind kind, int value)
     {
-        if (IsUiBusy)
+        if (IsUiBusy || kind != FormatConvertKind.BitDepth)
         {
             return;
         }
@@ -763,19 +845,10 @@ public partial class MainWindow
         StopFormatPreview();
         PausePlaybackSoft();
 
-        // タブ／プレイリスト選択中は同じフォーマットへ一括変換する（既に同じものはスキップ）。
-        var overlay = kind == FormatConvertKind.SampleRate
-            ? UiStrings.OverlaySampleRateConvert
-            : UiStrings.OverlayApplySelected;
+        // タブ／プレイリスト選択中は同じビット深度へ一括変換する（既に同じものはスキップ）。
         if (TryRunBatchEdit(
-                overlay,
-                (session, progress) => kind switch
-                {
-                    FormatConvertKind.SampleRate => ProcessEdits.ConvertSampleRate(session.Document, value, progress),
-                    FormatConvertKind.BitDepth => ProcessEdits.ConvertBitDepth(session.Document, value, progress),
-                    FormatConvertKind.Channels => ProcessEdits.ConvertChannels(session.Document, value, progress),
-                    _ => null,
-                }))
+                UiStrings.OverlayApplySelected,
+                (session, progress) => ProcessEdits.ConvertBitDepth(session.Document, value, progress)))
         {
             return;
         }
@@ -785,18 +858,7 @@ public partial class MainWindow
             return;
         }
 
-        if (kind == FormatConvertKind.SampleRate)
-        {
-            _ = ApplySampleRateConvertAsync(value);
-            return;
-        }
-
-        var command = kind switch
-        {
-            FormatConvertKind.BitDepth => ProcessEdits.ConvertBitDepth(_document, value),
-            FormatConvertKind.Channels => ProcessEdits.ConvertChannels(_document, value),
-            _ => null,
-        };
+        var command = ProcessEdits.ConvertBitDepth(_document, value);
         if (command is null)
         {
             return;
@@ -804,6 +866,48 @@ public partial class MainWindow
 
         _history.Do(_document, command);
         AfterTransform();
+    }
+
+    private void ApplySampleRateConvert(int destRate, bool headerOnly)
+    {
+        if (IsUiBusy)
+        {
+            return;
+        }
+
+        StopFormatPreview();
+        PausePlaybackSoft();
+
+        if (TryRunBatchEdit(
+                UiStrings.OverlaySampleRateConvert,
+                (session, progress) => ProcessEdits.ConvertSampleRate(
+                    session.Document,
+                    destRate,
+                    progress,
+                    headerOnly)))
+        {
+            return;
+        }
+
+        if (_document is null)
+        {
+            return;
+        }
+
+        if (headerOnly)
+        {
+            var command = ProcessEdits.ConvertSampleRate(_document, destRate, headerOnly: true);
+            if (command is null)
+            {
+                return;
+            }
+
+            _history.Do(_document, command);
+            AfterTransform();
+            return;
+        }
+
+        _ = ApplySampleRateConvertAsync(destRate);
     }
 
     private async Task ApplySampleRateConvertAsync(int destRate)

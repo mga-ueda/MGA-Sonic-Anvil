@@ -1,6 +1,8 @@
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using MgaSonicAnvil.Audio;
+using MgaSonicAnvil.Config;
 using MgaSonicAnvil.Editing;
 using Xunit;
 
@@ -319,6 +321,101 @@ public sealed class FormatConvertTests
     {
         var document = MakeDocument(frames: 100, sampleRate: 48000);
         Assert.Null(ProcessEdits.ConvertSampleRate(document, 48000));
+    }
+
+    [Fact]
+    public void ConvertSampleRate_HeaderOnly_KeepsPcmAndMarkers()
+    {
+        var document = MakeDocument(frames: 960, sampleRate: 96000);
+        var original = (float[])document.Interleaved.Clone();
+        document.TryAddMarker(480);
+        document.SetSampleLoop(new WaveSelection(240, 720), markDirty: false);
+        document.SetRegion(new WaveSelection(160, 400), markDirty: false);
+        document.MarkSaved("header-only.wav", AudioFileKind.Wave);
+
+        var command = ProcessEdits.ConvertSampleRate(document, 48000, headerOnly: true);
+        Assert.NotNull(command);
+        var history = new EditHistory();
+        history.Do(document, command);
+
+        Assert.Equal(48000, document.SampleRate);
+        Assert.Equal(960, document.FrameCount);
+        Assert.Equal(original, document.Interleaved);
+        Assert.Equal(480, document.Markers[0].Frame);
+        Assert.Equal(new WaveSelection(240, 720), document.SampleLoop);
+        Assert.Equal(new WaveSelection(160, 400), document.Region);
+        Assert.Equal(48000, document.FormatOriginSampleRate);
+        Assert.True(document.SampleRateEdited);
+        Assert.Equal(document.CommittedFileBytes, document.EstimatedFileBytes);
+
+        Assert.True(history.Undo(document));
+        Assert.Equal(96000, document.SampleRate);
+        Assert.Equal(original, document.Interleaved);
+        Assert.False(document.SampleRateEdited);
+    }
+
+    [Fact]
+    public void ConvertSampleRate_HeaderOnly_ReplayUsesFlag()
+    {
+        var document = MakeDocument(frames: 480, sampleRate: 96000);
+        var original = (float[])document.Interleaved.Clone();
+        var command = ProcessEdits.ConvertSampleRate(document, 48000, headerOnly: true);
+        Assert.NotNull(command);
+        Assert.True(command.Persist!.Flag);
+
+        document = MakeDocument(frames: 480, sampleRate: 96000);
+        var again = HistoryRecipes.TryCreate(document, command.Persist);
+        Assert.NotNull(again);
+        new EditHistory().Do(document, again);
+        Assert.Equal(48000, document.SampleRate);
+        Assert.Equal(original, document.Interleaved);
+        Assert.Equal(480, document.FrameCount);
+    }
+
+    [Fact]
+    public void Resample_SupportsOneNinetyTwoKhzDownAndUp()
+    {
+        var source = MakeSine(frames: 19200, sampleRate: 192000, frequency: 1000);
+        var down = FormatConvert.Resample(source, channels: 2, sourceRate: 192000, destRate: 48000);
+        Assert.Equal(2 * (int)Math.Round(19200 * 48000 / 192000d), down.Length);
+        Assert.True(Rms(down) > Rms(source) * 0.5);
+
+        var up = FormatConvert.Resample(down, channels: 2, sourceRate: 48000, destRate: 192000);
+        Assert.Equal(2 * (int)Math.Round((down.Length / 2) * 192000 / 48000d), up.Length);
+    }
+
+    [Fact]
+    public void SampleRates_IncludeOneNinetyTwoKhz()
+    {
+        Assert.Contains(4000, FormatConvert.SampleRates);
+        Assert.Contains(12000, FormatConvert.SampleRates);
+        Assert.Contains(24000, FormatConvert.SampleRates);
+        Assert.Contains(192000, FormatConvert.SampleRates);
+        Assert.Contains(96000, FormatConvert.SampleRates);
+        Assert.True(FormatConvert.IsValidSampleRate(192000));
+    }
+
+    [Fact]
+    public void SampleRateFromSemitoneOffset_MapsOctavesAndRoundTrips()
+    {
+        Assert.Equal(96000, FormatConvert.SampleRateFromSemitoneOffset(48000, 12));
+        Assert.Equal(24000, FormatConvert.SampleRateFromSemitoneOffset(48000, -12));
+        Assert.Equal(48000, FormatConvert.SampleRateFromSemitoneOffset(48000, 0));
+        Assert.True(FormatConvert.TrySemitoneOffsetFromSampleRates(48000, 96000, out var up));
+        Assert.Equal(12, up);
+        Assert.True(FormatConvert.TrySemitoneOffsetFromSampleRates(48000, 24000, out var down));
+        Assert.Equal(-12, down);
+        Assert.False(FormatConvert.TrySemitoneOffsetFromSampleRates(48000, 44100, out _));
+    }
+
+    [Fact]
+    public void SampleRateHeaderOnly_RoundTripsInSettingsJson()
+    {
+        Assert.False(new AppSettings().SampleRateHeaderOnly);
+        var settings = new AppSettings { SampleRateHeaderOnly = true };
+        var json = JsonSerializer.Serialize(settings, AppSettingsJsonContext.Default.AppSettings);
+        var back = JsonSerializer.Deserialize(json, AppSettingsJsonContext.Default.AppSettings);
+        Assert.True(back!.SampleRateHeaderOnly);
     }
 
     [Fact]
