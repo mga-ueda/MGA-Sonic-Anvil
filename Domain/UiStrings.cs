@@ -1025,21 +1025,21 @@ internal static partial class UiStrings
     public static string LabelNormalizeGain => Get("ゲイン", "Gain");
     public static string LabelChannelConvert => Get("チャンネル コンバータ", "Channel Converter");
     public static string LabelSampleRateConvert => Get("サンプルレート コンバータ", "Sample Rate Converter");
-    public static string LabelSampleRateConvertOutput => Get("出力サンプルレート(_R)", "_Output Sample Rate");
+    public static string LabelSampleRateConvertOutput => Get("出力サンプルレート(_R)", "Output Sample _Rate");
     public static string LabelSampleRateConvertSemitones => Get("半音(_T)", "Semi_tones");
-    public static string LabelSampleRateConvertCustom => Get("任意(_Z)", "Custo_m");
+    public static string LabelSampleRateConvertCustom => Get("任意(_Z)", "Custom H_z");
     public static string LabelSampleRateHeaderOnly => Get(
         "サンプルレートのみを設定（リサンプリングしない）(_H)",
         "Set sample rate only (no resampling) (_H)");
     public static string LabelSampleRateHeaderOnlySuffix => Get("（ヘッダのみ）", " (header only)");
     public static string LabelSampleRateConvertSize => Get("推定容量", "Estimated size");
-    public static string ButtonSampleRateConvertPreview => Get("Preview(_V)", "_Preview");
+    public static string ButtonSampleRateConvertPreview => Get("Preview(_V)", "Pre_view");
     public static string LabelChannelConvertPreset => LabelNormalizePreset;
     public static string LabelChannelConvertPresetBlank => LabelNormalizePresetBlank;
     public static string LabelChannelConvertPresetSave => LabelNormalizePresetSave;
     public static string LabelChannelConvertPresetRename => LabelNormalizePresetRename;
     public static string LabelChannelConvertPresetDelete => LabelNormalizePresetDelete;
-    public static string LabelChannelConvertOutputChannels => Get("出力チャンネル(_U)", "_Output Channels");
+    public static string LabelChannelConvertOutputChannels => Get("出力チャンネル(_U)", "O_utput Channels");
     public static string LabelChannelConvertSource(int index) => Format(
         "ソース {0}",
         "Source {0}",
