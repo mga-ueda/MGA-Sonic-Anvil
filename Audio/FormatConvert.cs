@@ -108,9 +108,6 @@ internal static class FormatConvert
     private static readonly double KaiserI0Beta = BesselI0(KaiserBeta);
     private static readonly ConcurrentDictionary<(int Source, int Dest), double[]> KernelCache = new();
 
-    /// <summary>どのレート比でも足りる、カーネルが参照する最大余白。</summary>
-    public static int ResampleEdgePad => MaxHalfWidth;
-
     /// <summary>そのレート比のカーネルが端で参照する余白。</summary>
     public static int ResampleMargin(int sourceRate, int destRate) =>
         HalfWidth(Math.Max(1, sourceRate), Math.Max(1, destRate));

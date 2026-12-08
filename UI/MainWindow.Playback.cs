@@ -2202,7 +2202,7 @@ public partial class MainWindow
         }
 
         Waveform.ScrubPlayheadFollowsAudio = false;
-        StopTapeScrubUiFollow("end-scrub");
+        StopTapeScrubUiFollow();
         // 追いつきで止めた解析タイマー／無音ゲートを必ず戻す。
         _player.SetScrubOutputIdle(false);
         Spectrum.StartTicks();
@@ -2227,7 +2227,7 @@ public partial class MainWindow
     private DispatcherTimer? _tapeScrubUiTimer;
 
 
-    /// <summary>W／E のテープキースクラブ方向。0＝未使用。</summary>
+    /// <summary>Ctrl＋テンキー 1／3 のテープキースクラブ方向。0＝未使用。</summary>
     private int _tapeKeyScrubDirection;
 
     /// <summary>ズームに応じたテープスクラブの減速幅を渡す。</summary>
@@ -2267,7 +2267,7 @@ public partial class MainWindow
         _tapeScrubUiTimer.Start();
     }
 
-    private void StopTapeScrubUiFollow(string reason)
+    private void StopTapeScrubUiFollow()
     {
         if (_tapeScrubUiTimer is { IsEnabled: true })
         {
@@ -2278,7 +2278,7 @@ public partial class MainWindow
     }
 
     /// <summary>目標へ追いついたら UI タイマー・解析タイマー・音声 Read スクラブを止める。</summary>
-    private void EnterTapeScrubIdle(string detail)
+    private void EnterTapeScrubIdle()
     {
         if (_tapeScrubMetersIdle
             && _tapeScrubUiTimer is not { IsEnabled: true })
@@ -2286,7 +2286,7 @@ public partial class MainWindow
             return;
         }
 
-        StopTapeScrubUiFollow("caught-up");
+        StopTapeScrubUiFollow();
         Spectrum.StopTicks();
         VectorScope.StopTicks();
         _player.SetScrubOutputIdle(true);
@@ -2297,7 +2297,7 @@ public partial class MainWindow
     {
         if (!_player.IsScrubbing || !_player.UsesTapeScrub)
         {
-            StopTapeScrubUiFollow("not-scrubbing");
+            StopTapeScrubUiFollow();
             return;
         }
 
@@ -2320,13 +2320,12 @@ public partial class MainWindow
         var moving = cur != _tapeScrubUiFrame;
         if (LibraryPlayerMode.IsTapeScrubIdle(
                 scrubbing: true,
-                varispeed: true,
                 playheadMoving: moving,
                 scrubTapeRate: rate,
                 cursorFrame: cur,
                 targetFrame: tgt))
         {
-            EnterTapeScrubIdle($"rate={rate:F4} cur={cur} tgt={tgt}");
+            EnterTapeScrubIdle();
         }
     }
 

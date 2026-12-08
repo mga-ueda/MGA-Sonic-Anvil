@@ -2509,13 +2509,11 @@ internal static class LibraryPlayerMode
     /// </summary>
     public static bool IsTapeScrubIdle(
         bool scrubbing,
-        bool varispeed,
         bool playheadMoving,
         double scrubTapeRate,
         long cursorFrame,
         long targetFrame) =>
         scrubbing
-        && varispeed
         && !playheadMoving
         && targetFrame >= 0
         && cursorFrame == targetFrame

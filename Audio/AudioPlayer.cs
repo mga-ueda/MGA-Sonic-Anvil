@@ -722,9 +722,6 @@ internal sealed class AudioPlayer : IDisposable
 
     private bool _scrubOutputIdle;
 
-    /// <summary>テープスクラブ追いつきで出力デバイスを止めているか。</summary>
-    internal bool ScrubOutputIdle => _scrubOutputIdle;
-
     /// <summary>
     /// テープスクラブが目標へ追いついたあいだ、出力を止めて Read 連打を止める（スクラブは終了しない）。
     /// WaveOut / WASAPI はデバイス Stop。ASIO は Stop できないので無音ゲートのみ。

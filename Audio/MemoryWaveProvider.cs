@@ -139,7 +139,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     private readonly object _monitorGate = new();
     private readonly MemoryScrubVoice _scrub = new();
     private bool _scrubbing;
-    /// <summary>true でテープ風（ピッチ連動）。false でピッチ据え置きグレイン。既定 true。</summary>
+    /// <summary>テープスクラブの現在レート（再生倍率。符号で向き）。</summary>
     private double _scrubTapeRate;
     private float _scrubTapeEnv;
     private long _scrubTargetFrame = -1;
