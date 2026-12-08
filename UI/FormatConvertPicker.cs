@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Globalization;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
@@ -19,6 +18,7 @@ internal enum FormatConvertKind
     Channels,
 }
 
+/// <summary>B 用。ビット深度プリセットの ContextMenu（S／C は各ダイアログ）。</summary>
 internal static class FormatConvertPicker
 {
     private static readonly PropertyInfo? CurrentSelectionProperty =
@@ -36,11 +36,7 @@ internal static class FormatConvertPicker
 
     private sealed class MenuState
     {
-        public required FormatConvertKind Kind { get; init; }
         public required bool AllowPreview { get; init; }
-        public required bool AllowCustom { get; init; }
-        public TextBox? CustomBox { get; set; }
-        public int FallbackRate { get; init; }
         public Action<int>? OnCommit { get; init; }
         public Action<int>? OnPreview { get; init; }
         public Action<int>? OnHighlight { get; init; }
@@ -54,8 +50,8 @@ internal static class FormatConvertPicker
         Action<int>? onPreview,
         Action<int>? onHighlight = null)
     {
-        var allowCustom = kind == FormatConvertKind.SampleRate;
-        // 呼び出し側が onPreview を渡したときだけ Space 試聴を受け付ける（複数編集では null）。
+        // S／C はダイアログへ移したので、ここはビット深度専用。
+        _ = kind;
         var allowPreview = onPreview is not null;
         var menu = new ContextMenu
         {
@@ -69,138 +65,34 @@ internal static class FormatConvertPicker
                     Mouse.GetPosition(placementTarget)),
             Tag = new MenuState
             {
-                Kind = kind,
                 AllowPreview = allowPreview,
-                AllowCustom = allowCustom,
-                FallbackRate = currentValue,
                 OnCommit = onCommit,
                 OnPreview = onPreview,
                 OnHighlight = onHighlight,
             },
         };
 
-        var presets = Presets(kind);
+        var presets = FormatConvert.BitDepths;
         var matched = Array.IndexOf(presets, currentValue);
         for (var i = 0; i < presets.Length; i++)
         {
             var value = presets[i];
             var item = new MenuItem
             {
-                Header = PickerChrome.Numbered(i + 1, FormatLabel(kind, value)),
+                Header = PickerChrome.Numbered(i + 1, $"{value} bit"),
                 Tag = value,
                 // DarkMenuItemStyle の CheckedAccent（左端ピル）。塗りつぶし Icon は使わない。
                 IsChecked = value == currentValue,
             };
             item.Click += (_, _) => onCommit(value);
-                        menu.Items.Add(item);
+            menu.Items.Add(item);
         }
 
-        if (allowCustom)
-        {
-            var box = PickerChrome.ValueBoxChars(PickerChrome.CustomRateChars);
-            box.Text = currentValue.ToString(CultureInfo.InvariantCulture);
-            ((MenuState)menu.Tag).CustomBox = box;
-            var custom = new MenuItem
-            {
-                Header = BuildCustomHeader(presets.Length + 1, box),
-                Tag = "custom",
-                StaysOpenOnClick = true,
-                IsChecked = matched < 0,
-            };
-            custom.PreviewMouseLeftButtonUp += (_, _) =>
-            {
-                HighlightByIndex(menu, presets.Length);
-                box.Focus();
-                box.SelectAll();
-            };
-            box.TextChanged += (_, _) => NotifyHighlight(menu);
-            box.LostKeyboardFocus += (_, _) =>
-            {
-                if (TryReadCustom(box, out var customRate))
-                {
-                    var text = customRate.ToString(CultureInfo.InvariantCulture);
-                    if (!string.Equals(box.Text, text, StringComparison.Ordinal))
-                    {
-                        box.Text = text;
-                    }
-                }
-            };
-            box.PreviewMouseWheel += (_, e) =>
-            {
-                if (NudgeCustomBox(box, currentValue, Math.Sign(e.Delta)))
-                {
-                    e.Handled = true;
-                }
-            };
-            custom.PreviewMouseWheel += (_, e) =>
-            {
-                if (NudgeCustomBox(box, currentValue, Math.Sign(e.Delta)))
-                {
-                    e.Handled = true;
-                }
-            };
-                                    box.PreviewKeyDown += (_, e) =>
-            {
-                var key = e.Key == Key.System ? e.SystemKey : e.Key;
-                if (key == Key.Tab)
-                {
-                    // 数字キーで他の選択肢を選べるように、フォーカスをエディタの外へ出す。
-                    e.Handled = true;
-                    if (box.FindAncestor<MenuItem>() is { } owner)
-                    {
-                        owner.Focus();
-                        Keyboard.Focus(owner);
-                    }
-
-                    return;
-                }
-
-                if (key is Key.Up or Key.Down)
-                {
-                    e.Handled = true;
-                    NudgeCustomBox(box, currentValue, key == Key.Up ? 1 : -1);
-                    return;
-                }
-
-                if (key == Key.Enter)
-                {
-                    e.Handled = true;
-                    if (TryReadCustom(box, out var customRate))
-                    {
-                        onCommit(customRate);
-                    }
-
-                    return;
-                }
-
-                if (key == Key.Space && allowPreview)
-                {
-                    e.Handled = true;
-                    if (TryReadCustom(box, out var customRate))
-                    {
-                        onPreview?.Invoke(customRate);
-                    }
-                }
-            };
-            menu.Items.Add(custom);
-        }
-
-                WireHighlightTracking(menu);
+        WireHighlightTracking(menu);
         menu.PreviewKeyDown += (_, e) =>
         {
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
-            if (key is Key.Up or Key.Down && TryNudgeCustomRate(menu, key == Key.Up ? 1 : -1))
-            {
-                e.Handled = true;
-                return;
-            }
-
             if (Keyboard.Modifiers != ModifierKeys.None)
-            {
-                return;
-            }
-
-            if (IsCustomBoxFocused(menu))
             {
                 return;
             }
@@ -225,21 +117,7 @@ internal static class FormatConvertPicker
         menu.Opened += (_, _) =>
         {
             menu.Dispatcher.BeginInvoke(
-                () =>
-                {
-                    if (matched >= 0)
-                    {
-                        HighlightByIndex(menu, matched);
-                    }
-                    else if (allowCustom)
-                    {
-                        HighlightByIndex(menu, presets.Length);
-                    }
-                    else
-                    {
-                        HighlightByIndex(menu, 0);
-                    }
-                },
+                () => HighlightByIndex(menu, matched >= 0 ? matched : 0),
                 DispatcherPriority.Input);
         };
 
@@ -261,12 +139,6 @@ internal static class FormatConvertPicker
         }
 
         HighlightItem(menu, target);
-        if (menu.Tag is MenuState { CustomBox: { } box } && Equals(target.Tag, "custom"))
-        {
-            box.Focus();
-            box.SelectAll();
-        }
-
         return true;
     }
 
@@ -274,125 +146,13 @@ internal static class FormatConvertPicker
     {
         value = 0;
         var item = HighlightedItem(menu);
-        if (item is null)
-        {
-            return false;
-        }
-
-        if (item.Tag is int preset)
+        if (item?.Tag is int preset)
         {
             value = preset;
             return true;
         }
 
-        return menu.Tag is MenuState { CustomBox: { } box } && TryReadCustom(box, out value);
-    }
-
-    public static bool IsCustomBoxFocused(ContextMenu menu) =>
-        menu.Tag is MenuState { CustomBox: { } box } && box.IsKeyboardFocusWithin;
-
-    public static bool TryNudgeCustomRate(ContextMenu menu, int direction)
-    {
-        if (menu.Tag is not MenuState { CustomBox: { } box } state || !IsCustomActive(menu))
-        {
-            return false;
-        }
-
-        return NudgeCustomBox(box, state.FallbackRate, direction);
-    }
-
-    private static bool IsCustomActive(ContextMenu menu)
-    {
-        if (IsCustomBoxFocused(menu))
-        {
-            return true;
-        }
-
-        var item = HighlightedItem(menu);
-        return item is not null && Equals(item.Tag, "custom");
-    }
-
-    private static bool NudgeCustomBox(TextBox box, int fallbackRate, int direction)
-    {
-        if (direction == 0)
-        {
-            return false;
-        }
-
-        if (!TryReadRaw(box, out var current))
-        {
-            current = Math.Clamp(fallbackRate, FormatConvert.MinSampleRate, FormatConvert.MaxSampleRate);
-        }
-
-        var next = FormatConvert.ApplySampleRateNudge(
-            current,
-            direction,
-            NudgeStep(Keyboard.Modifiers));
-        var text = next.ToString(CultureInfo.InvariantCulture);
-        if (!string.Equals(box.Text, text, StringComparison.Ordinal))
-        {
-            box.Text = text;
-            box.CaretIndex = text.Length;
-        }
-
-        return true;
-    }
-
-    private static int NudgeStep(ModifierKeys modifiers)
-    {
-        var shift = (modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
-        var control = (modifiers & ModifierKeys.Control) == ModifierKeys.Control
-            && (modifiers & ModifierKeys.Alt) == ModifierKeys.None;
-        return FormatConvert.SampleRateNudgeStep(shift, control);
-    }
-
-    private static bool TryReadRaw(TextBox box, out int value)
-    {
-        value = 0;
-        var text = box.Text.Trim().Replace(",", "", StringComparison.Ordinal);
-        return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
-    }
-
-    private static int[] Presets(FormatConvertKind kind) => kind switch
-    {
-        FormatConvertKind.BitDepth => FormatConvert.BitDepths,
-        FormatConvertKind.Channels => FormatConvert.ChannelCounts,
-        _ => FormatConvert.SampleRates,
-    };
-
-    private static string FormatLabel(FormatConvertKind kind, int value) => kind switch
-    {
-        FormatConvertKind.BitDepth => $"{value} bit",
-        FormatConvertKind.Channels => value == 1
-            ? $"1 ch  {UiStrings.LabelMono}"
-            : $"2 ch  {UiStrings.LabelStereo}",
-        _ => $"{value} Hz",
-    };
-
-    private static object BuildCustomHeader(int index, TextBox box)
-    {
-        var row = new DockPanel();
-        var label = new TextBlock
-        {
-            Text = PickerChrome.Numbered(index, string.Empty),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0),
-        };
-        DockPanel.SetDock(label, Dock.Left);
-        var unit = PickerChrome.Unit(UiStrings.LabelHertz);
-        DockPanel.SetDock(unit, Dock.Right);
-        row.Children.Add(label);
-        row.Children.Add(unit);
-        row.Children.Add(box);
-        return row;
-    }
-
-    private static bool TryReadCustom(TextBox box, out int value)
-    {
-        value = 0;
-        var text = box.Text.Trim().Replace(",", "", StringComparison.Ordinal);
-        return int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
-            && FormatConvert.IsValidSampleRate(value);
+        return false;
     }
 
     private static bool TryDigitIndex(Key key, out int index)
@@ -523,7 +283,7 @@ internal static class FormatConvertPicker
             return;
         }
 
-        if (source is not null && TryItemValue(menu, source, out var value))
+        if (source is not null && source.Tag is int value)
         {
             onHighlight(value);
             return;
@@ -533,20 +293,6 @@ internal static class FormatConvertPicker
         {
             onHighlight(value);
         }
-    }
-
-    private static bool TryItemValue(ContextMenu menu, MenuItem item, out int value)
-    {
-        if (item.Tag is int preset)
-        {
-            value = preset;
-            return true;
-        }
-
-        value = 0;
-        return menu.Tag is MenuState { CustomBox: { } box }
-            && Equals(item.Tag, "custom")
-            && TryReadCustom(box, out value);
     }
 
     private static void HighlightItem(ContextMenu menu, MenuItem target)
@@ -559,12 +305,8 @@ internal static class FormatConvertPicker
                 SetHighlighted(item, ReferenceEquals(item, target));
             }
 
-            if (!Equals(target.Tag, "custom"))
-            {
-                target.Focus();
-                Keyboard.Focus(target);
-            }
-
+            target.Focus();
+            Keyboard.Focus(target);
             CurrentSelectionProperty?.SetValue(menu, target);
             SyncMarks(menu, target);
         }
