@@ -25,6 +25,7 @@ internal sealed class SampleRateConvertWindow : Window
     private readonly TextBlock _sizeText;
     private readonly Brush _sizeNormalBrush;
     private readonly Brush _sizeEditedBrush;
+    private readonly RoundedButton _previewButton;
     private readonly RoundedButton _acceptButton;
     private readonly RoundedButton _cancelButton;
     private readonly Action<int, bool>? _onPreview;
@@ -180,6 +181,11 @@ internal sealed class SampleRateConvertWindow : Window
         _sizeText.TextAlignment = TextAlignment.Left;
         _sizeText.MinWidth = PickerChrome.CharBoxWidth(28);
 
+        _previewButton = CreateActionButton(UiStrings.ButtonSampleRateConvertPreview);
+        _previewButton.Click += (_, _) => TryPreview();
+        _previewButton.IsEnabled = _onPreview is not null;
+        _previewButton.Visibility = _onPreview is null ? Visibility.Collapsed : Visibility.Visible;
+
         _acceptButton = CreateDialogButton(UiStrings.ButtonOkMnemonic, accept: true, accent: true, isDefault: true);
         _cancelButton = CreateDialogButton(UiStrings.ButtonCancelMnemonic, accept: false);
 
@@ -205,6 +211,7 @@ internal sealed class SampleRateConvertWindow : Window
             HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(0, 16, 0, 0),
         };
+        buttons.Children.Add(_previewButton);
         buttons.Children.Add(_acceptButton);
         buttons.Children.Add(_cancelButton);
         root.Children.Add(buttons);
@@ -423,7 +430,32 @@ internal sealed class SampleRateConvertWindow : Window
     private void NotifySizePreview()
     {
         RefreshEstimatedSize();
+        UpdatePreviewEnabled();
         _onSizePreview?.Invoke(_selectedRate, HeaderOnly);
+    }
+
+    private void UpdatePreviewEnabled()
+    {
+        if (_onPreview is null)
+        {
+            _previewButton.IsEnabled = false;
+            return;
+        }
+
+        _previewButton.IsEnabled =
+            FormatConvert.IsValidSampleRate(_selectedRate) && _selectedRate != _sourceRate;
+    }
+
+    private void TryPreview()
+    {
+        if (_onPreview is null
+            || !FormatConvert.IsValidSampleRate(_selectedRate)
+            || _selectedRate == _sourceRate)
+        {
+            return;
+        }
+
+        _onPreview(_selectedRate, HeaderOnly);
     }
 
     private void RefreshEstimatedSize()
@@ -555,6 +587,17 @@ internal sealed class SampleRateConvertWindow : Window
             return;
         }
 
+        if (AppDialogKeys.IsAltLetter(key, modifiers, Key.V))
+        {
+            e.Handled = true;
+            if (_previewButton.IsEnabled)
+            {
+                TryPreview();
+            }
+
+            return;
+        }
+
         // レート／半音 Combo にフォーカスがあるときは一覧の移動だけ。任意 Hz の 1Hz ナッジは
         // カスタム欄フォーカス時（OnCustomPreviewKeyDown）に限る。
         if (key is Key.Up or Key.Down
@@ -568,25 +611,20 @@ internal sealed class SampleRateConvertWindow : Window
             {
                 e.Handled = true;
             }
-
-            return;
         }
+    }
 
-        if (key == Key.Space
-            && (modifiers & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows))
-                == ModifierKeys.None
-            && _onPreview is not null
-            && !_rateCombo.IsKeyboardFocusWithin
-            && !_semitoneCombo.IsKeyboardFocusWithin
-            && !_customBox.IsKeyboardFocusWithin
-            && !_headerOnlyBox.IsKeyboardFocusWithin)
+    private RoundedButton CreateActionButton(string text)
+    {
+        var button = new RoundedButton
         {
-            e.Handled = true;
-            if (FormatConvert.IsValidSampleRate(_selectedRate) && _selectedRate != _sourceRate)
-            {
-                _onPreview(_selectedRate, HeaderOnly);
-            }
-        }
+            Content = text,
+            MinWidth = DesignMetrics.ConfirmSaveButtonWidth,
+            Height = DesignMetrics.AudioDialogButtonHeight,
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        ActionButtonLooks.ApplyOrange(button);
+        return button;
     }
 
     private RoundedButton CreateDialogButton(

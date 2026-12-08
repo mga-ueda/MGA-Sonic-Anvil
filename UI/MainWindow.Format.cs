@@ -629,9 +629,12 @@ public partial class MainWindow
         var rate = source.SampleRate;
         var channels = source.Channels;
         var bits = source.BitsPerSample;
-        var sourceRange = source.Selection.IsEmpty
-            ? PreviewWindow(source)
-            : source.Selection;
+        // サンプルレート Preview は常に先頭から。ビット深度は従来どおり選択／カーソル付近。
+        var sourceRange = kind == FormatConvertKind.SampleRate
+            ? PreviewFromStart(source)
+            : source.Selection.IsEmpty
+                ? PreviewWindow(source)
+                : source.Selection;
         hostStartFrame = sourceRange.StartFrame;
         var originRate = Math.Max(1, source.FormatOriginSampleRate);
         var originChannels = Math.Max(1, source.FormatOriginChannels);
@@ -653,12 +656,13 @@ public partial class MainWindow
 
             if (headerOnly)
             {
-                // 現行 PCM をそのまま新レートで鳴らす（ピッチ／速度が変わる）。
+                // 現行 PCM をそのまま新レートで鳴らす（ピッチ／速度が変わる）。先頭から。
                 var samples = FormatConvert.CopyFrameRange(
                     source.Interleaved, channels, sourceRange.StartFrame, sourceRange.EndFrame);
                 sourceRange = new WaveSelection(0, sourceRange.EndFrame - sourceRange.StartFrame);
                 rate = value;
                 timelineRate = rate;
+                hostStartFrame = 0;
                 preview = new AudioDocument(samples, rate, channels, bits, AudioFileKind.Wave, null);
             }
             else
@@ -676,6 +680,7 @@ public partial class MainWindow
                 samples = FormatConvert.Resample(samples, channels, originRate, value);
                 sourceRange = new WaveSelection(originStart - extractStart, originEnd - extractStart);
                 rate = value;
+                hostStartFrame = 0;
                 preview = new AudioDocument(samples, rate, channels, bits, AudioFileKind.Wave, null);
             }
         }
@@ -747,6 +752,10 @@ public partial class MainWindow
 
         return new WaveSelection(start, start + length);
     }
+
+    /// <summary>サンプルレート Preview 用。カーソル／選択を無視して先頭から最後まで。</summary>
+    private static WaveSelection PreviewFromStart(AudioDocument document) =>
+        new(0, Math.Max(0, document.FrameCount));
 
     private void StartFormatPreviewPlayback(
         AudioDocument preview,

@@ -1033,6 +1033,7 @@ internal static partial class UiStrings
         "Set sample rate only (no resampling) (_H)");
     public static string LabelSampleRateHeaderOnlySuffix => Get("（ヘッダのみ）", " (header only)");
     public static string LabelSampleRateConvertSize => Get("推定容量", "Estimated size");
+    public static string ButtonSampleRateConvertPreview => Get("Preview(_V)", "_Preview");
     public static string LabelChannelConvertPreset => LabelNormalizePreset;
     public static string LabelChannelConvertPresetBlank => LabelNormalizePresetBlank;
     public static string LabelChannelConvertPresetSave => LabelNormalizePresetSave;
