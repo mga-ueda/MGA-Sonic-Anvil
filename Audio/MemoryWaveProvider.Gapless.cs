@@ -259,7 +259,7 @@ internal sealed partial class PlaybackSampleProvider
             || WaveFormat.Channels != waveChannels
             || WaveFormat.SampleRate != waveRate)
         {
-            Ended = true;
+            MarkEndedNoLock();
             return false;
         }
 

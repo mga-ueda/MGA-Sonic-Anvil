@@ -222,6 +222,63 @@ public sealed class MemoryScrubVoiceTests
             isAsio: true, discardQueued: true, stopped: false, outputStarted: true));
     }
 
+    [Fact]
+    public void WaveOutWasapi_DoesNotReportProviderEndedOnSourceEof()
+    {
+        // ソース読了だけでは UI 終了しない。即 Stop すると短尺キューが消える。
+        Assert.False(AudioPlayer.ShouldReportProviderEnded(
+            playing: true,
+            scrubbing: false,
+            isAsio: false,
+            providerEnded: true,
+            asioHasReachedEnd: false,
+            asioEndArmed: false));
+    }
+
+    [Fact]
+    public void Asio_ReportsProviderEndedOnSourceEofOrArmedDeviceEnd()
+    {
+        Assert.True(AudioPlayer.ShouldReportProviderEnded(
+            playing: true,
+            scrubbing: false,
+            isAsio: true,
+            providerEnded: true,
+            asioHasReachedEnd: false,
+            asioEndArmed: false));
+
+        Assert.False(AudioPlayer.ShouldReportProviderEnded(
+            playing: true,
+            scrubbing: false,
+            isAsio: true,
+            providerEnded: false,
+            asioHasReachedEnd: false,
+            asioEndArmed: true));
+
+        Assert.True(AudioPlayer.ShouldReportProviderEnded(
+            playing: true,
+            scrubbing: false,
+            isAsio: true,
+            providerEnded: false,
+            asioHasReachedEnd: true,
+            asioEndArmed: true));
+
+        Assert.False(AudioPlayer.ShouldReportProviderEnded(
+            playing: true,
+            scrubbing: false,
+            isAsio: true,
+            providerEnded: false,
+            asioHasReachedEnd: true,
+            asioEndArmed: false));
+
+        Assert.False(AudioPlayer.ShouldReportProviderEnded(
+            playing: false,
+            scrubbing: false,
+            isAsio: true,
+            providerEnded: true,
+            asioHasReachedEnd: true,
+            asioEndArmed: true));
+    }
+
     private static AudioDocument MakeSine(int frames, int rate)
     {
         var samples = new float[frames * 2];

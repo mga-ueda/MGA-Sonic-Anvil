@@ -12,6 +12,19 @@ internal static class AudioOutputFactory
 {
     internal const int WasapiLatencyMs = 100;
 
+    /// <summary>
+    /// 非 ASIO の再生開始直後に差し込む無音。デバイス作り直しのコールドスタートで
+    /// 頭のアタックが欠けるのを防ぐ。WaveOut は短読みをバッファ末尾ゼロ埋めするので、
+    /// プロバイダ側では同じ Read 内でこの無音の直後に実音を続ける。
+    /// </summary>
+    internal const int OutputLeadInMilliseconds = 20;
+
+    /// <summary>
+    /// ソース終了後、Read が 0 を返す前に流す無音。NAudio WasapiOut は EOF 後の待ちが
+    /// latency/2 しかなく、提出済みキューが消化しきれず短尺の尾が欠ける。
+    /// </summary>
+    internal const int OutputEofSilenceMilliseconds = WasapiLatencyMs;
+
     public static IReadOnlyList<AudioOutputDeviceInfo> EnumerateDevices(AudioOutputApi api) =>
         api switch
         {

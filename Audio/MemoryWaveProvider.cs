@@ -150,6 +150,10 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     private int _loudWrite;
     private int _loudCount;
     private bool _silenceOnly;
+    /// <summary>非 ASIO 再生開始時の頭欠け防止。ソースは進めず無音だけ返す残りフレーム。</summary>
+    private int _outputLeadInRemaining;
+    /// <summary>ソース終了後、Read==0 にする前に返す無音の残りフレーム。</summary>
+    private int _eofSilenceRemaining;
     private bool _paused;
     private bool _silentSkip;
     private float _silentSkipLinear = SilentSkip.LinearFromDb(SilentSkip.DefaultThresholdDb);
@@ -768,6 +772,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
             _silentSkipIdleLoop = false;
             _flushFadeRemaining = 0;
             _flushFadeTotal = 0;
+            ClearOutputPadsNoLock();
             ClearSeekFadeNoLock();
             _exitPlaying = false;
             _shuttlePrimed = false;
@@ -841,6 +846,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
             _silentSkipIdleLoop = false;
             _flushFadeRemaining = 0;
             _flushFadeTotal = 0;
+            ClearOutputPadsNoLock();
             ClearSeekFadeNoLock();
             _exitPlaying = false;
             _shuttlePrimed = false;
@@ -938,6 +944,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
             // フェードで実音を足すと、終了時に先読みへまた音が入る。
             _flushFadeTotal = 0;
             _flushFadeRemaining = 0;
+            ClearOutputPadsNoLock();
             ClearSeekFadeNoLock();
             _silenceOnly = true;
             _paused = false;
@@ -965,6 +972,40 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
             _silenceOnly = false;
             _flushFadeTotal = 0;
             _flushFadeRemaining = 0;
+            ClearOutputPadsNoLock();
+        }
+    }
+
+    /// <summary>
+    /// WaveOut / WASAPI のコールドスタートで頭が欠けないよう、再生開始時だけ無音を先に出す。
+    /// ASIO は呼ばない（デバイスを止めずに鳴らすため不要）。
+    /// </summary>
+    public void BeginOutputLeadIn(int milliseconds = AudioOutputFactory.OutputLeadInMilliseconds)
+    {
+        lock (_gate)
+        {
+            _outputLeadInRemaining = OutputPadFramesNoLock(milliseconds);
+        }
+    }
+
+    private static int OutputPadFrames(int sampleRate, int milliseconds) =>
+        Math.Max(0, (int)((long)Math.Max(1, sampleRate) * Math.Max(0, milliseconds) / 1000));
+
+    private int OutputPadFramesNoLock(int milliseconds) =>
+        OutputPadFrames(_deviceRate, milliseconds);
+
+    private void ClearOutputPadsNoLock()
+    {
+        _outputLeadInRemaining = 0;
+        _eofSilenceRemaining = 0;
+    }
+
+    private void MarkEndedNoLock()
+    {
+        Ended = true;
+        if (_eofSilenceRemaining <= 0)
+        {
+            _eofSilenceRemaining = OutputPadFramesNoLock(AudioOutputFactory.OutputEofSilenceMilliseconds);
         }
     }
 
@@ -1025,6 +1066,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         ClearStreamReverseBuf();
         // シークでジャンプしたら進行中の Exit 二重再生は直ちに止める（IM Importer と同じ）。
         _exitPlaying = false;
+        ClearOutputPadsNoLock();
         _shuttlePrimed = false;
         _rangeClicks.ResetVoice();
         Ended = false;

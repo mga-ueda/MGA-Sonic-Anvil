@@ -80,6 +80,33 @@ internal sealed class AudioPlayer : IDisposable
         bool outputStarted) =>
         !isAsio && (discardQueued || !stopped || outputStarted);
 
+    /// <summary>
+    /// UI の曲末ポーリング用。WaveOut / WASAPI はソース読了だけでは終わらせない。
+    /// 即 Halt→Stop すると提出済みキューが消え、数百 ms 以下の短尺がほぼ鳴らない。
+    /// 真の終了は <see cref="OnPlaybackStopped"/> → <see cref="PlaybackEnded"/>。
+    /// ASIO は Pause がキューを捨てないので、ソース終了または HasReachedEnd で閉じてよい。
+    /// </summary>
+    internal static bool ShouldReportProviderEnded(
+        bool playing,
+        bool scrubbing,
+        bool isAsio,
+        bool providerEnded,
+        bool asioHasReachedEnd,
+        bool asioEndArmed)
+    {
+        if (!playing || scrubbing || !isAsio)
+        {
+            return false;
+        }
+
+        if (providerEnded)
+        {
+            return true;
+        }
+
+        return asioEndArmed && asioHasReachedEnd;
+    }
+
     public bool HasOutputDevice => _output is not null;
 
     public long CursorFrame => _provider.CursorFrame;
@@ -201,29 +228,26 @@ internal sealed class AudioPlayer : IDisposable
     {
         get
         {
-            if (!_playing || _scrubbing)
-            {
-                return false;
-            }
-
-            if (_provider.Ended)
-            {
-                return true;
-            }
-
-            // ASIO は Stop 後も HasReachedEnd が残る。再生が一度動いてからだけ見る。
+            // WaveOut / WASAPI はソース読了で true にしない（PlaybackStopped 待ち）。
+            // ASIO は Stop 後も HasReachedEnd が残るので、一度動いてからだけ見る。
             if (_output is not AsioOut asio)
             {
                 return false;
             }
 
-            if (!asio.HasReachedEnd)
+            var asioHasReachedEnd = asio.HasReachedEnd;
+            if (_playing && !_scrubbing && !asioHasReachedEnd)
             {
                 _asioEndArmed = true;
-                return false;
             }
 
-            return _asioEndArmed;
+            return ShouldReportProviderEnded(
+                _playing,
+                _scrubbing,
+                isAsio: true,
+                providerEnded: _provider.Ended,
+                asioHasReachedEnd,
+                _asioEndArmed);
         }
     }
 
@@ -802,6 +826,13 @@ internal sealed class AudioPlayer : IDisposable
         if (_output is null)
         {
             InitOutputDevice();
+        }
+
+        // WaveOut / WASAPI は再生のたびデバイスを作り直すので、頭のアタックが欠けやすい。
+        // 短い無音を先に出し、コールドスタートの欠落を実音から外す。ASIO は不要。
+        if (_output is not AsioOut)
+        {
+            _provider.BeginOutputLeadIn();
         }
 
         // WaveOut.Volume は Vista+ で自プロセスの Windows セッション音量（永続）に

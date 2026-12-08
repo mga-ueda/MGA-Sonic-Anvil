@@ -75,20 +75,31 @@ internal sealed partial class PlaybackSampleProvider
             return ReadScrub(buffer, offset, count);
         }
 
+        var srcCh = Math.Max(1, _channels);
+        var outCh = Math.Max(1, _outputChannels);
+        var framesWanted = count / outCh;
+        // WaveOut は短読みをバッファ末尾ゼロ埋めするので、リードインと実音を同じ Read で繋ぐ。
+        var leadFrames = TakeOutputLeadInNoLock(buffer, offset, framesWanted, outCh);
+        if (leadFrames >= framesWanted)
+        {
+            return leadFrames * outCh;
+        }
+
+        offset += leadFrames * outCh;
+        framesWanted -= leadFrames;
+
         if (_usedSamples <= 0 || Ended)
         {
             if (_flushFadeTotal > 0)
             {
-                Array.Clear(buffer, offset, count);
-                return count;
+                Array.Clear(buffer, offset, framesWanted * outCh);
+                return (leadFrames + framesWanted) * outCh;
             }
 
-            return 0;
+            var eofFrames = TakeEofSilenceNoLock(buffer, offset, framesWanted, outCh);
+            return (leadFrames + eofFrames) * outCh;
         }
 
-        var srcCh = Math.Max(1, _channels);
-        var outCh = Math.Max(1, _outputChannels);
-        var framesWanted = count / outCh;
         var writtenFrames = _stream is not null
             ? ReadCoreStream(buffer, offset, framesWanted, srcCh, outCh)
             : UsesNativeRead()
@@ -96,14 +107,41 @@ internal sealed partial class PlaybackSampleProvider
                 : UsesShuttleRead()
                     ? ReadCoreShuttle(buffer, offset, framesWanted, srcCh, outCh)
                     : ReadCoreResampled(buffer, offset, framesWanted, srcCh, outCh);
-        var written = writtenFrames * outCh;
-        if (_flushFadeTotal > 0 && written < count)
+        if (_flushFadeTotal > 0 && writtenFrames < framesWanted)
         {
-            Array.Clear(buffer, offset + written, count - written);
-            return count;
+            Array.Clear(buffer, offset + writtenFrames * outCh, (framesWanted - writtenFrames) * outCh);
+            return (leadFrames + framesWanted) * outCh;
         }
 
-        return written;
+        // 終端の短読みはそのまま返す（WaveOut はバッファ末尾をゼロ埋め、既存テストもこれに依存）。
+        // EOF 無音パッドは次の Read から TakeEofSilenceNoLock で返す。
+        return (leadFrames + writtenFrames) * outCh;
+    }
+
+    private int TakeOutputLeadInNoLock(float[] buffer, int offset, int framesWanted, int outCh)
+    {
+        if (_outputLeadInRemaining <= 0 || framesWanted <= 0)
+        {
+            return 0;
+        }
+
+        var frames = Math.Min(framesWanted, _outputLeadInRemaining);
+        Array.Clear(buffer, offset, frames * outCh);
+        _outputLeadInRemaining -= frames;
+        return frames;
+    }
+
+    private int TakeEofSilenceNoLock(float[] buffer, int offset, int framesWanted, int outCh)
+    {
+        if (_eofSilenceRemaining <= 0 || framesWanted <= 0)
+        {
+            return 0;
+        }
+
+        var frames = Math.Min(framesWanted, _eofSilenceRemaining);
+        Array.Clear(buffer, offset, frames * outCh);
+        _eofSilenceRemaining -= frames;
+        return frames;
     }
 
     private bool UsesNativeRead() =>
@@ -438,7 +476,7 @@ internal sealed partial class PlaybackSampleProvider
                     continue;
                 }
 
-                Ended = true;
+                MarkEndedNoLock();
                 break;
             }
 
@@ -462,7 +500,7 @@ internal sealed partial class PlaybackSampleProvider
 
                 if (StreamExhausted(playEndFrame))
                 {
-                    Ended = true;
+                    MarkEndedNoLock();
                     break;
                 }
 
@@ -1560,7 +1598,7 @@ internal sealed partial class PlaybackSampleProvider
                     continue;
                 }
 
-                Ended = true;
+                MarkEndedNoLock();
                 break;
             }
 
@@ -1572,7 +1610,7 @@ internal sealed partial class PlaybackSampleProvider
             var frames = Math.Min(framesWanted - writtenFrames, (_playEnd - _cursor) / srcCh);
             if (frames <= 0)
             {
-                Ended = true;
+                MarkEndedNoLock();
                 break;
             }
 
@@ -1661,7 +1699,7 @@ internal sealed partial class PlaybackSampleProvider
                     continue;
                 }
 
-                Ended = true;
+                MarkEndedNoLock();
                 break;
             }
 
@@ -1799,7 +1837,7 @@ internal sealed partial class PlaybackSampleProvider
                     continue;
                 }
 
-                Ended = true;
+                MarkEndedNoLock();
                 break;
             }
 
@@ -1931,7 +1969,7 @@ internal sealed partial class PlaybackSampleProvider
         }
 
         ApplySilentSkipJump(end, srcCh, wrapped: false);
-        Ended = true;
+        MarkEndedNoLock();
         return true;
     }
 
