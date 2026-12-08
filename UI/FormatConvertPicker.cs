@@ -36,22 +36,17 @@ internal static class FormatConvertPicker
 
     private sealed class MenuState
     {
-        public required bool AllowPreview { get; init; }
-        public Action<int>? OnCommit { get; init; }
-        public Action<int>? OnPreview { get; init; }
         public Action<int>? OnHighlight { get; init; }
     }
 
     public static ContextMenu Show(
         FrameworkElement placementTarget,
-        FormatConvertKind kind,
         int currentValue,
         Action<int> onCommit,
         Action<int>? onPreview,
         Action<int>? onHighlight = null)
     {
         // S／C はダイアログへ移したので、ここはビット深度専用。
-        _ = kind;
         var allowPreview = onPreview is not null;
         var menu = new ContextMenu
         {
@@ -65,9 +60,6 @@ internal static class FormatConvertPicker
                     Mouse.GetPosition(placementTarget)),
             Tag = new MenuState
             {
-                AllowPreview = allowPreview,
-                OnCommit = onCommit,
-                OnPreview = onPreview,
                 OnHighlight = onHighlight,
             },
         };

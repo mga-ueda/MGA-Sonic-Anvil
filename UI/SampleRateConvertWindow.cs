@@ -44,8 +44,6 @@ internal sealed class SampleRateConvertWindow : Window
         public override string ToString() => UiStrings.FormatSignedSemitones(Semitones);
     }
 
-    public int SelectedSampleRate => _selectedRate;
-
     public bool HeaderOnly => _headerOnlyBox.IsChecked == true;
 
     public static SampleRateConvertResult Show(

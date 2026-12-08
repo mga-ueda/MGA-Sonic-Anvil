@@ -174,7 +174,6 @@ public partial class MainWindow
         var current = document.BitsPerSample;
         var menu = FormatConvertPicker.Show(
             this,
-            kind,
             current,
             value => ApplyFormatConvert(kind, value),
             !batch ? value => PreviewFormatConvert(kind, value) : null,
@@ -219,7 +218,6 @@ public partial class MainWindow
             PausePlaybackSoft();
         }
 
-        _formatKind = FormatConvertKind.SampleRate;
         _formatPreview.ResumeFrame = document.CursorFrame;
         var sourceRate = document.SampleRate;
 
@@ -269,7 +267,6 @@ public partial class MainWindow
             PausePlaybackSoft();
         }
 
-        _formatKind = FormatConvertKind.Channels;
         _formatPreview.ResumeFrame = document.CursorFrame;
         var sourceChannels = document.Channels;
         var settings = AppStorage.Settings;
@@ -590,22 +587,6 @@ public partial class MainWindow
             _formatPreview.Toggling = false;
         }
     }
-
-    private bool TryBuildPreviewDocument(
-        FormatConvertKind kind,
-        int value,
-        out AudioDocument preview,
-        out long hostStartFrame,
-        out long startFrame,
-        out WaveSelection playRange) =>
-        TryBuildPreviewDocument(
-            kind,
-            value,
-            headerOnly: false,
-            out preview,
-            out hostStartFrame,
-            out startFrame,
-            out playRange);
 
     private bool TryBuildPreviewDocument(
         FormatConvertKind kind,
