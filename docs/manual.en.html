@@ -1100,12 +1100,19 @@
 
       <h2 id="format">8. Format conversion</h2>
       <ul>
-        <li><kbd>S</kbd> — sample rate</li>
+        <li><kbd>S</kbd> (editor) — Sample Rate Converter. Choose the output rate and optionally “Set sample rate only (no resampling)”</li>
         <li><kbd>B</kbd> — bit depth</li>
         <li><kbd>C</kbd> (editor) — Channel Converter. Change the file channel count with output count, mix matrix, and presets (this is not the speaker layout)</li>
       </ul>
-      <p>Rate / bit presets are 8 / 11.025 / 16 / 22.05 / 32 / 44.1 / 48 / 96 kHz and 4 / 8 / 16 / 24-bit. Custom Hz is 1000–384000. Those menus sit just off the cursor. Highlighting a value updates the estimated file size. A dim overlay blocks the window while converting. Confirmed fields stay red until you save. Sample rate and bit depth always rebuild from the original audio (or after an edit such as fade). 48 kHz → 24 kHz then 11 kHz is rebuilt from 48 kHz, not through 24 kHz. <kbd>Space</kbd> previews rate and bit depth from those menus.</p>
-      <p><kbd>C</kbd> opens a modal: output channels (1–16), source×output mix (cells show %; click / Tab selects all; blur formats as <code>100.0 %</code>; ↑↓ soft-stops at 70.7% / 100%, Shift leaves that stop), per-row invert, built-in presets (Stereo to Mono / L only / R only, Mono to Stereo, 5.1ch to Stereo) and user presets (save / rename / delete). Focus starts on the preset. <kbd>Alt</kbd>+<kbd>P</kbd> preset, <kbd>S</kbd> save, <kbd>M</kbd> rename, <kbd>D</kbd> delete, <kbd>U</kbd> output count, <kbd>O</kbd> apply, <kbd>C</kbd> cancel. Enter applies; Esc does not close. <kbd>Space</kbd> previews the matrix (no preview during multi-file batch). In the player, use right-click / toolbar instead of the key (saves in place; not undoable). 4-bit is for listening. Wave writes 8 / 16 / 24-bit, and keeps 32-bit when the file already is. A 4-bit document is written as 16-bit. 32-bit is not a conversion preset.</p>
+      <p>Rate presets are 4 / 8 / 11.025 / 12 / 16 / 22.05 / 24 / 32 / 44.1 / 48 / 96 / 192 kHz; bit depth is 4 / 8 / 16 / 24-bit. Custom Hz in the Sample Rate Converter is 1000–384000. The bit-depth menu sits just off the cursor. Highlighting a value updates the estimated file size (header-only rate changes leave size unchanged). A dim overlay blocks the window while converting. Confirmed fields stay red until you save.</p>
+      <p><kbd>S</kbd> opens a modal: output rate (presets + custom Hz), semitones (±24; current rate × 2<sup>n/12</sup>; with header-only this shifts pitch/speed by that amount), “Set sample rate only (no resampling)” (ON keeps the PCM and changes only the rate header — 96 kHz → 48 kHz halves pitch and speed; the checkbox is remembered in app settings), and estimated size (same MB / MiB / B form as the status bar). Focus starts on the rate. <kbd>Alt</kbd>+<kbd>R</kbd> rate, <kbd>T</kbd> semitones, <kbd>Z</kbd> custom Hz, <kbd>H</kbd> header-only, <kbd>O</kbd> apply, <kbd>C</kbd> cancel. Enter applies; Esc does not close. <kbd>Space</kbd> previews (no preview during multi-file batch). In the player, use right-click / toolbar instead of the key (saves in place; not undoable).</p>
+      <p><kbd>C</kbd> opens a modal: output channels (1–16), source×output mix (cells show %; click / Tab selects all; blur formats as <code>100.0 %</code>; ↑↓ soft-stops at 70.7% / 100%, Shift leaves that stop), per-row invert, built-in presets (Stereo to Mono / L only / R only, Mono to Stereo, 5.1ch to Stereo) and user presets (save / rename / delete). Focus starts on the preset. <kbd>Alt</kbd>+<kbd>P</kbd> preset, <kbd>S</kbd> save, <kbd>M</kbd> rename, <kbd>D</kbd> delete, <kbd>U</kbd> output count, <kbd>O</kbd> apply, <kbd>C</kbd> cancel. Enter applies; Esc does not close. <kbd>Space</kbd> previews the matrix (no preview during multi-file batch). In the player, use right-click / toolbar instead of the key (saves in place; not undoable).</p>
+      <h3>Rebuild from the original</h3>
+      <ul>
+        <li>Normal sample-rate conversion and bit depth always rebuild from the original audio (or after an edit such as fade). 48 kHz → 24 kHz then 11 kHz is rebuilt from 48 kHz, not through 24 kHz. After a header-only rate change, that PCM becomes the new origin.</li>
+        <li><kbd>Space</kbd> previews from the Sample Rate / Channel Converter dialogs and the bit-depth menu.</li>
+        <li>4-bit is for listening. Wave writes 8 / 16 / 24-bit, and keeps 32-bit when the file already is. A 4-bit document is written as 16-bit. 32-bit is not a bit-depth choice.</li>
+      </ul>
 
       <h2 id="export">9. WAAPI EXPORT (Wave-only)</h2>
       <p><strong>Keep one-shot and loop material on a single Wave, then send it to Wwise.</strong> You do not have to split files first. EXPORT writes that wave as one file into Originals and trims clips to each range. It creates one Interactive Music playlist. <code>-A</code> / <code>-L</code> / <code>-E</code> shape ranges and entry / exit points; markers are not Custom Cues. There is no bar / tempo overlay and no multi-wave switching.</p>
@@ -1463,8 +1470,8 @@
       <table>
         <thead><tr><th>Key</th><th>Action</th></tr></thead>
         <tbody>
-          <tr><td><kbd>S</kbd></td><td>Sample rate</td></tr>
-          <tr><td><kbd>B</kbd></td><td>Bit depth</td></tr>
+          <tr><td><kbd>S</kbd></td><td><strong>Editor</strong>: Sample Rate Converter (presets + custom Hz, ±24 semitones, header-only, estimated size, Space preview; <kbd>Alt</kbd>+<kbd>R</kbd> / <kbd>T</kbd> / <kbd>Z</kbd> / <kbd>H</kbd> / <kbd>O</kbd> / <kbd>C</kbd>; Esc does not close). <strong>Player</strong>: not from the key — use right-click / toolbar</td></tr>
+          <tr><td><kbd>B</kbd></td><td>Bit depth (menu; sits off the cursor; Space previews)</td></tr>
           <tr><td><kbd>C</kbd></td><td><strong>Editor</strong>: Channel Converter (output count, mix matrix (%), presets, Space preview; <kbd>Alt</kbd>+<kbd>P</kbd> / <kbd>S</kbd> / <kbd>M</kbd> / <kbd>D</kbd> / <kbd>U</kbd> / <kbd>O</kbd> / <kbd>C</kbd>; Esc does not close). <strong>Player</strong>: not from the key — use right-click / toolbar (not the speaker layout)</td></tr>
         </tbody>
       </table>
@@ -1654,16 +1661,15 @@
           <tr><td><kbd>Esc</kbd></td><td>Close</td></tr>
         </tbody>
       </table>
-      <p>While the format-conversion menu is open</p>
+      <p>While the bit-depth menu is open</p>
       <table>
         <thead><tr><th>Key</th><th>Action</th></tr></thead>
         <tbody>
-          <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Select a preset (channels: <kbd>1</kbd>–<kbd>2</kbd>)</td></tr>
-          <tr><td>↑ / ↓ / wheel</td><td>Nudge custom Hz by 1 (<kbd>Shift</kbd> 10 / <kbd>Ctrl</kbd> 100 / <kbd>Ctrl</kbd>+<kbd>Shift</kbd> 1000)</td></tr>
-          <tr><td><kbd>Tab</kbd></td><td>Leave the custom Hz box (then <kbd>1</kbd>–<kbd>9</kbd> pick another row)</td></tr>
-          <tr><td><kbd>Space</kbd></td><td>Preview the highlighted value (rate / bit depth; not channels)</td></tr>
+          <tr><td><kbd>1</kbd>–<kbd>4</kbd></td><td>Select a preset (4 / 8 / 16 / 24-bit)</td></tr>
+          <tr><td><kbd>Space</kbd></td><td>Preview the highlighted bit depth</td></tr>
           <tr><td><kbd>Enter</kbd></td><td>Apply</td></tr>
-          <tr><td><kbd>S</kbd> / <kbd>B</kbd> / <kbd>C</kbd></td><td>Switch sample rate / bit depth / channels</td></tr>
+          <tr><td><kbd>S</kbd> / <kbd>C</kbd></td><td>Open the Sample Rate / Channel Converter (closes this menu)</td></tr>
+          <tr><td><kbd>B</kbd></td><td>Reopen the bit-depth menu</td></tr>
           <tr><td><kbd>Esc</kbd></td><td>Close</td></tr>
         </tbody>
       </table>
