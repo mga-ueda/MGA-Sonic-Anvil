@@ -143,6 +143,15 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     private double _scrubTapeRate;
     private float _scrubTapeEnv;
     private long _scrubTargetFrame = -1;
+    /// <summary>直近の非ゼロ追従向き。再生↔逆再生の切替検出用。</summary>
+    private int _scrubTapeDirSign;
+    /// <summary>向き反転クロスフェードの残り（1→0）。0 で非活性。</summary>
+    private float _scrubTapeDirXfade;
+    private double _scrubTapeDirXfadeOutFrame;
+    private double _scrubTapeDirXfadeOutRate;
+    /// <summary>スクラブ出力の直前サンプル（チャンネル別）。段差 declick 用。</summary>
+    private readonly float[] _scrubTapeDeclick = new float[ChannelLayout.MaxChannels];
+    private bool _scrubTapeDeclickPrimed;
     /// <summary>波形の表示幅（フレーム）。減速区間をズームに比例させる。</summary>
     private long _scrubViewSpanFrames;
     private float[] _scrubScratch = [];
@@ -168,6 +177,23 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     internal const double ScrubTapeMakeUpGainDb = 9;
     internal static readonly float ScrubTapeMakeUpGainLinear =
         (float)Math.Pow(10, ScrubTapeMakeUpGainDb / 20.0);
+    /// <summary>
+    /// 再生↔逆再生の切替で波形が折り返すプチノイズを隠す等パワー・クロスフェード長（秒）。
+    /// </summary>
+    internal const double ScrubTapeDirCrossfadeSeconds = 0.024;
+    /// <summary>
+    /// 目標へちょうど追いついて止めるときのエンベロープ・リリース（秒）。
+    /// 無音へ硬断ちするとプチノイズになるので、停止位置をホールドして落とす。
+    /// </summary>
+    internal const double ScrubTapeSettleReleaseSeconds = 0.035;
+    /// <summary>
+    /// 目標手前この秒数（ソース時間）から env を絞り、停止時に音量が残らないようにする。
+    /// </summary>
+    internal const double ScrubTapeArriveDuckSeconds = 0.04;
+    /// <summary>
+    /// スクラブ出力の隣接サンプル段差上限。通常の正弦より大きく、硬断ちより小さい値。
+    /// </summary>
+    internal const float ScrubTapeDeclickMaxStep = 0.22f;
     private int _intervalFrames;
     private readonly float[] _loudL = new float[8192];
     private readonly float[] _loudR = new float[8192];
@@ -1268,6 +1294,12 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         _scrubTapeRate = 0;
         _scrubTapeEnv = 0;
         _scrubTargetFrame = -1;
+        _scrubTapeDirSign = 0;
+        _scrubTapeDirXfade = 0;
+        _scrubTapeDirXfadeOutFrame = 0;
+        _scrubTapeDirXfadeOutRate = 0;
+        _scrubTapeDeclickPrimed = false;
+        Array.Clear(_scrubTapeDeclick);
         // 表示幅はスクラブ中に更新されるのでリセットしない。
     }
 
@@ -1519,6 +1551,12 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
             _cursor = checked((int)frame * channels);
             _scrubTapeRate = 0;
             _scrubTapeEnv = 0;
+            _scrubTapeDirSign = 0;
+            _scrubTapeDirXfade = 0;
+            _scrubTapeDirXfadeOutFrame = 0;
+            _scrubTapeDirXfadeOutRate = 0;
+            _scrubTapeDeclickPrimed = false;
+            Array.Clear(_scrubTapeDeclick);
         }
 
         _scrubTargetFrame = frame;

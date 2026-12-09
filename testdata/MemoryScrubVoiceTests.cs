@@ -189,6 +189,8 @@ public sealed class MemoryScrubVoiceTests
         var rate = 48000;
         var document = MakeSine(frames: rate * 2, rate: rate);
         var provider = new PlaybackSampleProvider();
+        // 等速上限だと減速区間で指数的に近づくため、表示幅を短くしてすぐ settle させる。
+        provider.SetScrubViewSpan(rate / 50);
         provider.Bind(document, 0, null, loop: false);
         provider.SetScrubbing(true);
         provider.CaptureScrub(document, 0);
@@ -199,10 +201,60 @@ public sealed class MemoryScrubVoiceTests
         Assert.Equal(2400, provider.CursorFrame);
         Assert.True(Math.Abs(provider.ScrubTapeRate) < 0.05, $"rate={provider.ScrubTapeRate}");
 
-        // 追いつき後は無音。
+        // 追いつき後は無音（リリース完了後）。
         Array.Fill(buffer, 0.5f);
         Assert.Equal(buffer.Length, provider.Read(buffer, 0, buffer.Length));
         Assert.True(Array.TrueForAll(buffer, sample => sample == 0f));
+    }
+
+    [Fact]
+    public void TapeScrub_Settle_FadesHeldSampleInsteadOfHardCut()
+    {
+        // ちょうど追いついた瞬間に無音へ落とすとプチるので、停止位置をホールドしてフェードする。
+        Assert.True(PlaybackSampleProvider.ScrubTapeSettleReleaseSeconds >= 0.02);
+        Assert.True(PlaybackSampleProvider.ScrubTapeSettleReleaseSeconds <= 0.08);
+
+        var rate = 48000;
+        var document = MakeSine(frames: rate * 2, rate: rate, amplitude: 0.8f);
+        var provider = new PlaybackSampleProvider();
+        provider.SetScrubViewSpan(rate / 50);
+        provider.Bind(document, 0, null, loop: false);
+        provider.SetScrubbing(true);
+        provider.CaptureScrub(document, 0);
+        provider.CaptureScrub(document, 2400);
+
+        // 到達をまたぐチャンクを取り、到達直後が「大音量→即 0」になっていないことだけ見る。
+        var chunk = new float[512];
+        float[]? crossing = null;
+        for (var n = 0; n < 200 && crossing is null; n++)
+        {
+            var before = provider.CursorFrame;
+            Assert.Equal(chunk.Length, provider.Read(chunk, 0, chunk.Length));
+            if (before < 2400 && provider.CursorFrame >= 2400)
+            {
+                crossing = (float[])chunk.Clone();
+            }
+        }
+
+        Assert.NotNull(crossing);
+        Assert.Equal(2400, provider.CursorFrame);
+
+        var maxStep = 0f;
+        for (var i = 2; i < crossing!.Length; i += 2)
+        {
+            maxStep = Math.Max(maxStep, Math.Abs(crossing[i] - crossing[i - 2]));
+        }
+
+        // SoftClip＋正弦の連続変化より明らかに大きい硬断ち（≈フルスケール落ち）を禁止。
+        Assert.True(maxStep < 1.25f, $"maxStep={maxStep}");
+
+        // リリース残りを吸い出してから、無音になっていること。
+        var drain = new float[Math.Max(256, (int)(rate * PlaybackSampleProvider.ScrubTapeSettleReleaseSeconds) + 64) * 2];
+        Assert.Equal(drain.Length, provider.Read(drain, 0, drain.Length));
+        var quiet = new float[rate / 4];
+        Array.Fill(quiet, 0.5f);
+        Assert.Equal(quiet.Length, provider.Read(quiet, 0, quiet.Length));
+        Assert.True(Array.TrueForAll(quiet, sample => sample == 0f));
     }
 
     [Fact]
@@ -239,6 +291,7 @@ public sealed class MemoryScrubVoiceTests
         var rate = 48000;
         var document = MakeSine(frames: rate * 2, rate: rate);
         var provider = new PlaybackSampleProvider();
+        provider.SetScrubViewSpan(rate / 50);
         provider.Bind(document, 0, null, loop: false);
         provider.SetScrubbing(true);
         provider.CaptureScrub(document, 0);
@@ -320,6 +373,53 @@ public sealed class MemoryScrubVoiceTests
             provider.ScrubTapeRate > PlaybackSampleProvider.ScrubTapeMaxRate * 0.5,
             $"should approach cap, rate={provider.ScrubTapeRate}");
         Assert.Contains(buffer, sample => Math.Abs(sample) > 0.01f);
+    }
+
+    [Fact]
+    public void TapeScrub_DirectionReverse_KeepsFiniteAudioAndTurnsAround()
+    {
+        // 正方向で追従中に目標を後ろへ飛ばすと向きが反転する。
+        // クロスフェードでプチを隠すので、出力は有限のまま、ヘッドも後退へ転じる。
+        Assert.True(PlaybackSampleProvider.ScrubTapeDirCrossfadeSeconds > 0.01);
+        Assert.True(PlaybackSampleProvider.ScrubTapeDirCrossfadeSeconds < 0.05);
+        Assert.True(PlaybackSampleProvider.ScrubTapeArriveDuckSeconds >= 0.02);
+        Assert.True(PlaybackSampleProvider.ScrubTapeDeclickMaxStep > 0.1f);
+        Assert.True(PlaybackSampleProvider.ScrubTapeDeclickMaxStep < 0.5f);
+
+        var rate = 48000;
+        var document = MakeSine(frames: rate * 4, rate: rate, amplitude: 0.5f);
+        var provider = new PlaybackSampleProvider();
+        provider.Bind(document, 0, null, loop: false);
+        provider.SetScrubbing(true);
+        provider.CaptureScrub(document, 0);
+        provider.CaptureScrub(document, rate * 2);
+
+        var chase = new float[rate / 5];
+        Assert.Equal(chase.Length, provider.Read(chase, 0, chase.Length));
+        Assert.True(provider.ScrubTapeRate > 0.2, $"rate={provider.ScrubTapeRate}");
+        var peakBefore = provider.CursorFrame;
+        Assert.True(peakBefore > 0);
+
+        provider.CaptureScrub(document, 0); // ヘッドより後ろ → 逆再生へ
+        Assert.Equal(0, provider.ScrubTargetFrame);
+        // 向き反転のレート平滑（~80ms）＋後退が観測できるまで長めに読む。
+        var reverse = new float[rate];
+        Assert.Equal(reverse.Length, provider.Read(reverse, 0, reverse.Length));
+        Assert.True(
+            provider.CursorFrame < peakBefore,
+            $"cursor={provider.CursorFrame}, peak={peakBefore}, rate={provider.ScrubTapeRate}, target={provider.ScrubTargetFrame}");
+        Assert.True(provider.ScrubTapeRate < 0, $"rate={provider.ScrubTapeRate}");
+        Assert.DoesNotContain(reverse, sample => float.IsNaN(sample) || float.IsInfinity(sample));
+        Assert.Contains(reverse, sample => Math.Abs(sample) > 0.01f);
+
+        // 隣接サンプルの段差がフルスケール級のクリックにならないこと。
+        var maxDelta = 0f;
+        for (var i = 2; i < reverse.Length; i += 2)
+        {
+            maxDelta = Math.Max(maxDelta, Math.Abs(reverse[i] - reverse[i - 2]));
+        }
+
+        Assert.True(maxDelta < 1.5f, $"maxDelta={maxDelta}");
     }
 
     [Fact]

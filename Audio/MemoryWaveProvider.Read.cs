@@ -2515,6 +2515,7 @@ internal sealed partial class PlaybackSampleProvider
     /// <summary>
     /// テープ風スクラブ＝可変速の再生／巻き戻しのみ。
     /// ヘッド飛ばし・グレイン切り貼り・急なゲイン断ちはせず、レートだけ滑らかに変える。
+    /// 再生↔逆再生の切替は短い等パワー・クロスフェードで折り返しクリックを隠す。
     /// </summary>
     private int ReadScrubTape(float[] buffer, int offset, int count)
     {
@@ -2534,6 +2535,7 @@ internal sealed partial class PlaybackSampleProvider
         {
             _scrubTapeRate = 0;
             _scrubTapeEnv = 0;
+            _scrubTapeDirXfade = 0;
             Ended = false;
             return framesWanted * outCh;
         }
@@ -2545,14 +2547,22 @@ internal sealed partial class PlaybackSampleProvider
         var easeFrames = Math.Max(settle, ResolveScrubEaseFramesNoLock(sourceRate));
         var rateSmooth = 1.0 - Math.Exp(-1.0 / Math.Max(1, deviceRate * ScrubTapeRateSmoothSeconds));
         var envAttack = 1f / Math.Max(1, (int)(0.008 * deviceRate));
-        var envRelease = 1f / Math.Max(1, (int)(0.015 * deviceRate));
+        var settleRelease = 1f / Math.Max(1, (int)(deviceRate * ScrubTapeSettleReleaseSeconds));
+        var dirXfadeStep = 1f / Math.Max(1, (int)(deviceRate * ScrubTapeDirCrossfadeSeconds));
+        var arriveDuckFrames = Math.Max(settle, ScrubTapeArriveDuckSeconds * sourceRate);
         var rate = _scrubTapeRate;
         var env = _scrubTapeEnv;
+        var dirXfade = _scrubTapeDirXfade;
+        var dirXfadeOutFrame = _scrubTapeDirXfadeOutFrame;
+        var dirXfadeOutRate = _scrubTapeDirXfadeOutRate;
+        var dirSign = _scrubTapeDirSign;
         var makeUp = ScrubTapeMakeUpGainLinear;
         var target = Math.Clamp((double)_scrubTargetFrame, 0, Math.Max(0, frameCount - 1e-6));
         var maxFrame = Math.Max(0, frameCount - 1e-6);
         Span<float> frame = stackalloc float[ChannelLayout.MaxChannels];
+        Span<float> outFrame = stackalloc float[ChannelLayout.MaxChannels];
         var source = frame[..Math.Min(srcCh, ChannelLayout.MaxChannels)];
+        var outgoing = outFrame[..Math.Min(srcCh, ChannelLayout.MaxChannels)];
 
         for (var i = 0; i < framesWanted; i++)
         {
@@ -2563,7 +2573,34 @@ internal sealed partial class PlaybackSampleProvider
             {
                 _sourceFrame = target;
                 rate = 0;
-                env = Math.Max(0f, env - envRelease);
+                env = Math.Max(0f, env - settleRelease);
+                if (dirXfade > 0f)
+                {
+                    dirXfade = AdvanceScrubTapeDirXfade(
+                        buffer,
+                        offset,
+                        i,
+                        outCh,
+                        srcCh,
+                        frameCount,
+                        maxFrame,
+                        sourceRate,
+                        deviceRate,
+                        env,
+                        makeUp,
+                        ref dirXfade,
+                        ref dirXfadeOutFrame,
+                        ref dirXfadeOutRate,
+                        dirXfadeStep,
+                        outgoing);
+                }
+                else if (env > 1e-4f)
+                {
+                    // 停止位置をホールドしてフェード。無音への硬断ちだとプチる。
+                    EmitScrubTapeFreezeFrame(
+                        buffer, offset, i, outCh, srcCh, frameCount, source, env, makeUp);
+                }
+
                 continue;
             }
 
@@ -2579,19 +2616,65 @@ internal sealed partial class PlaybackSampleProvider
                 desired = 0;
             }
 
+            var desiredSign = Math.Sign(desired);
+            if (desiredSign != 0
+                && dirSign != 0
+                && desiredSign != dirSign
+                && dirXfade <= 0f
+                && Math.Abs(rate) > 1e-4)
+            {
+                // 旧向きを短く残して等パワーで混ぜ、折り返しのプチを隠す。
+                // 本体レートは一旦 0 にし、新向きは止まってから立ち上がる
+                // （レート平滑のゼロ交差より先に xfade が終わると折返しが裸になる）。
+                dirXfade = 1f;
+                dirXfadeOutFrame = _sourceFrame;
+                dirXfadeOutRate = rate;
+                rate = 0;
+            }
+
+            if (desiredSign != 0)
+            {
+                dirSign = desiredSign;
+            }
+
             rate += (desired - rate) * rateSmooth;
             if (Math.Abs(rate) < 1e-5)
             {
                 rate = 0;
             }
 
-            if (rate == 0)
+            if (rate == 0 && dirXfade <= 0f)
             {
-                env = Math.Max(0f, env - envRelease);
+                env = Math.Max(0f, env - settleRelease);
+                if (env > 1e-4f)
+                {
+                    EmitScrubTapeFreezeFrame(
+                        buffer, offset, i, outCh, srcCh, frameCount, source, env, makeUp);
+                }
+
                 continue;
             }
 
-            env = Math.Min(1f, env + envAttack);
+            if (rate != 0)
+            {
+                env = Math.Min(1f, env + envAttack);
+            }
+            else
+            {
+                env = Math.Max(0f, env - settleRelease);
+            }
+
+            // 目標手前で env を絞り、停止瞬間に音量が残らないようにする。
+            // 向き反転 xfade 中は旧向きを消さない。
+            if (dirXfade <= 0f && absLag < arriveDuckFrames)
+            {
+                var t = (float)Math.Clamp(absLag / arriveDuckFrames, 0, 1);
+                var ceil = 0.5f - 0.5f * MathF.Cos(MathF.PI * t);
+                if (env > ceil)
+                {
+                    env = ceil;
+                }
+            }
 
             if (_sourceFrame < 0)
             {
@@ -2602,16 +2685,69 @@ internal sealed partial class PlaybackSampleProvider
                 _sourceFrame = maxFrame;
             }
 
-            FillResampledSourceWithLoopFade(source, srcCh, _sourceFrame, frameCount);
-            var gain = ResolveFrameGain((long)Math.Floor(_sourceFrame)) * env * makeUp;
-            EmitFrame(buffer, offset, i, outCh, source, gain, mixClicks: false);
+            if (rate != 0)
+            {
+                FillResampledSourceWithLoopFade(source, srcCh, _sourceFrame, frameCount);
+                var inGain = ResolveFrameGain((long)Math.Floor(_sourceFrame)) * env * makeUp;
+                if (dirXfade > 0f)
+                {
+                    EmitScrubTapeDirXfadeFrame(
+                        buffer,
+                        offset,
+                        i,
+                        outCh,
+                        srcCh,
+                        frameCount,
+                        maxFrame,
+                        sourceRate,
+                        deviceRate,
+                        source,
+                        inGain,
+                        env,
+                        makeUp,
+                        ref dirXfade,
+                        ref dirXfadeOutFrame,
+                        ref dirXfadeOutRate,
+                        dirXfadeStep,
+                        outgoing);
+                }
+                else
+                {
+                    EmitFrame(buffer, offset, i, outCh, source, inGain, mixClicks: false);
+                }
+            }
+            else if (dirXfade > 0f)
+            {
+                dirXfade = AdvanceScrubTapeDirXfade(
+                    buffer,
+                    offset,
+                    i,
+                    outCh,
+                    srcCh,
+                    frameCount,
+                    maxFrame,
+                    sourceRate,
+                    deviceRate,
+                    env,
+                    makeUp,
+                    ref dirXfade,
+                    ref dirXfadeOutFrame,
+                    ref dirXfadeOutRate,
+                    dirXfadeStep,
+                    outgoing);
+            }
+
+            if (rate == 0)
+            {
+                continue;
+            }
 
             var step = (sourceRate / (double)deviceRate) * rate;
             if ((lag > 0 && step >= lag) || (lag < 0 && step <= lag))
             {
                 _sourceFrame = target;
                 rate = 0;
-                env = 0;
+                // env は硬断ちせず、settle 側のリリースに任せる。
             }
             else
             {
@@ -2620,24 +2756,196 @@ internal sealed partial class PlaybackSampleProvider
                 {
                     _sourceFrame = 0;
                     rate = 0;
-                    env = 0;
                 }
                 else if (_sourceFrame > maxFrame)
                 {
                     _sourceFrame = maxFrame;
                     rate = 0;
-                    env = 0;
                 }
             }
         }
 
         _scrubTapeRate = rate;
         _scrubTapeEnv = env;
+        _scrubTapeDirSign = dirSign;
+        _scrubTapeDirXfade = dirXfade;
+        _scrubTapeDirXfadeOutFrame = dirXfadeOutFrame;
+        _scrubTapeDirXfadeOutRate = dirXfadeOutRate;
         _cursor = checked((int)Math.Clamp(_sourceFrame, 0, frameCount) * srcCh);
+        ApplyScrubTapeDeclick(buffer, offset, framesWanted, outCh);
         MemoryScrubVoice.SoftClip(buffer, offset, framesWanted * outCh);
         Ended = false;
-        var atTarget = Math.Abs(_sourceFrame - target) <= settle && Math.Abs(rate) <= 1e-3;
         return framesWanted * outCh;
+    }
+
+    /// <summary>残留クリック用。隣接サンプルの過大な段差だけスルー制限する。</summary>
+    private void ApplyScrubTapeDeclick(float[] buffer, int offset, int frames, int outCh)
+    {
+        var lim = ScrubTapeDeclickMaxStep;
+        var n = Math.Min(outCh, _scrubTapeDeclick.Length);
+        for (var i = 0; i < frames; i++)
+        {
+            var dest = offset + i * outCh;
+            for (var ch = 0; ch < n; ch++)
+            {
+                var s = buffer[dest + ch];
+                if (_scrubTapeDeclickPrimed)
+                {
+                    var prev = _scrubTapeDeclick[ch];
+                    var d = s - prev;
+                    if (d > lim)
+                    {
+                        s = prev + lim;
+                        buffer[dest + ch] = s;
+                    }
+                    else if (d < -lim)
+                    {
+                        s = prev - lim;
+                        buffer[dest + ch] = s;
+                    }
+                }
+
+                _scrubTapeDeclick[ch] = s;
+            }
+
+            _scrubTapeDeclickPrimed = true;
+        }
+    }
+
+    /// <summary>追いつき停止中：ヘッドを固定したまま 1 フレーム書いてエンベロープで落とす。</summary>
+    private void EmitScrubTapeFreezeFrame(
+        float[] buffer,
+        int offset,
+        int frameIndex,
+        int outCh,
+        int srcCh,
+        int frameCount,
+        Span<float> source,
+        float env,
+        float makeUp)
+    {
+        FillResampledSourceWithLoopFade(source, srcCh, _sourceFrame, frameCount);
+        var gain = ResolveFrameGain((long)Math.Floor(_sourceFrame)) * env * makeUp;
+        EmitFrame(buffer, offset, frameIndex, outCh, source, gain, mixClicks: false);
+    }
+
+    /// <summary>向き反転クロスフェード：旧向き＋新向きを等パワーで混ぜて 1 フレーム書く。</summary>
+    private void EmitScrubTapeDirXfadeFrame(
+        float[] buffer,
+        int offset,
+        int frameIndex,
+        int outCh,
+        int srcCh,
+        int frameCount,
+        double maxFrame,
+        int sourceRate,
+        int deviceRate,
+        Span<float> incoming,
+        float incomingGain,
+        float env,
+        float makeUp,
+        ref float dirXfade,
+        ref double dirXfadeOutFrame,
+        ref double dirXfadeOutRate,
+        float dirXfadeStep,
+        Span<float> outgoing)
+    {
+        ClampScrubTapeXfadeOutFrame(ref dirXfadeOutFrame, maxFrame);
+        FillResampledSourceWithLoopFade(outgoing, srcCh, dirXfadeOutFrame, frameCount);
+        var p = Math.Clamp(1f - dirXfade, 0f, 1f);
+        var gOut = MathF.Cos(0.5f * MathF.PI * p);
+        var gIn = MathF.Sin(0.5f * MathF.PI * p);
+        var outgoingGain = ResolveFrameGain((long)Math.Floor(dirXfadeOutFrame)) * env * makeUp;
+        for (var ch = 0; ch < incoming.Length; ch++)
+        {
+            incoming[ch] = outgoing[ch] * outgoingGain * gOut + incoming[ch] * incomingGain * gIn;
+        }
+
+        EmitFrame(buffer, offset, frameIndex, outCh, incoming, 1f, mixClicks: false);
+        StepScrubTapeDirXfade(
+            ref dirXfade,
+            ref dirXfadeOutFrame,
+            ref dirXfadeOutRate,
+            sourceRate,
+            deviceRate,
+            maxFrame,
+            dirXfadeStep);
+    }
+
+    /// <summary>incoming が無音のあいだ、旧向きだけをフェードアウトして書く。</summary>
+    private float AdvanceScrubTapeDirXfade(
+        float[] buffer,
+        int offset,
+        int frameIndex,
+        int outCh,
+        int srcCh,
+        int frameCount,
+        double maxFrame,
+        int sourceRate,
+        int deviceRate,
+        float env,
+        float makeUp,
+        ref float dirXfade,
+        ref double dirXfadeOutFrame,
+        ref double dirXfadeOutRate,
+        float dirXfadeStep,
+        Span<float> outgoing)
+    {
+        ClampScrubTapeXfadeOutFrame(ref dirXfadeOutFrame, maxFrame);
+        FillResampledSourceWithLoopFade(outgoing, srcCh, dirXfadeOutFrame, frameCount);
+        var p = Math.Clamp(1f - dirXfade, 0f, 1f);
+        var gOut = MathF.Cos(0.5f * MathF.PI * p);
+        var gain = ResolveFrameGain((long)Math.Floor(dirXfadeOutFrame)) * env * makeUp * gOut;
+        EmitFrame(buffer, offset, frameIndex, outCh, outgoing, gain, mixClicks: false);
+        StepScrubTapeDirXfade(
+            ref dirXfade,
+            ref dirXfadeOutFrame,
+            ref dirXfadeOutRate,
+            sourceRate,
+            deviceRate,
+            maxFrame,
+            dirXfadeStep);
+        return dirXfade;
+    }
+
+    private static void ClampScrubTapeXfadeOutFrame(ref double frame, double maxFrame)
+    {
+        if (frame < 0)
+        {
+            frame = 0;
+        }
+        else if (frame > maxFrame)
+        {
+            frame = maxFrame;
+        }
+    }
+
+    private static void StepScrubTapeDirXfade(
+        ref float dirXfade,
+        ref double dirXfadeOutFrame,
+        ref double dirXfadeOutRate,
+        int sourceRate,
+        int deviceRate,
+        double maxFrame,
+        float dirXfadeStep)
+    {
+        dirXfadeOutFrame += (sourceRate / (double)deviceRate) * dirXfadeOutRate;
+        if (dirXfadeOutFrame < 0)
+        {
+            dirXfadeOutFrame = 0;
+            dirXfadeOutRate = 0;
+        }
+        else if (dirXfadeOutFrame > maxFrame)
+        {
+            dirXfadeOutFrame = maxFrame;
+            dirXfadeOutRate = 0;
+        }
+
+        dirXfade -= dirXfadeStep;
+        if (dirXfade <= 0f)
+        {
+            dirXfade = 0f;
+        }
     }
 
     private void WriteSourceMeterNoLock(ReadOnlySpan<float> frame)
