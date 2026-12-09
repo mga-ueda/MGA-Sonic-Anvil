@@ -2556,7 +2556,6 @@ internal sealed partial class PlaybackSampleProvider
         var dirXfadeOutFrame = _scrubTapeDirXfadeOutFrame;
         var dirXfadeOutRate = _scrubTapeDirXfadeOutRate;
         var dirSign = _scrubTapeDirSign;
-        var makeUp = ScrubTapeMakeUpGainLinear;
         var target = Math.Clamp((double)_scrubTargetFrame, 0, Math.Max(0, frameCount - 1e-6));
         var maxFrame = Math.Max(0, frameCount - 1e-6);
         Span<float> frame = stackalloc float[ChannelLayout.MaxChannels];
@@ -2587,7 +2586,6 @@ internal sealed partial class PlaybackSampleProvider
                         sourceRate,
                         deviceRate,
                         env,
-                        makeUp,
                         ref dirXfade,
                         ref dirXfadeOutFrame,
                         ref dirXfadeOutRate,
@@ -2598,7 +2596,7 @@ internal sealed partial class PlaybackSampleProvider
                 {
                     // 停止位置をホールドしてフェード。無音への硬断ちだとプチる。
                     EmitScrubTapeFreezeFrame(
-                        buffer, offset, i, outCh, srcCh, frameCount, source, env, makeUp);
+                        buffer, offset, i, outCh, srcCh, frameCount, source, env);
                 }
 
                 continue;
@@ -2649,7 +2647,7 @@ internal sealed partial class PlaybackSampleProvider
                 if (env > 1e-4f)
                 {
                     EmitScrubTapeFreezeFrame(
-                        buffer, offset, i, outCh, srcCh, frameCount, source, env, makeUp);
+                        buffer, offset, i, outCh, srcCh, frameCount, source, env);
                 }
 
                 continue;
@@ -2688,7 +2686,7 @@ internal sealed partial class PlaybackSampleProvider
             if (rate != 0)
             {
                 FillResampledSourceWithLoopFade(source, srcCh, _sourceFrame, frameCount);
-                var inGain = ResolveFrameGain((long)Math.Floor(_sourceFrame)) * env * makeUp;
+                var inGain = ResolveFrameGain((long)Math.Floor(_sourceFrame)) * env;
                 if (dirXfade > 0f)
                 {
                     EmitScrubTapeDirXfadeFrame(
@@ -2704,7 +2702,6 @@ internal sealed partial class PlaybackSampleProvider
                         source,
                         inGain,
                         env,
-                        makeUp,
                         ref dirXfade,
                         ref dirXfadeOutFrame,
                         ref dirXfadeOutRate,
@@ -2729,7 +2726,6 @@ internal sealed partial class PlaybackSampleProvider
                     sourceRate,
                     deviceRate,
                     env,
-                    makeUp,
                     ref dirXfade,
                     ref dirXfadeOutFrame,
                     ref dirXfadeOutRate,
@@ -2821,11 +2817,10 @@ internal sealed partial class PlaybackSampleProvider
         int srcCh,
         int frameCount,
         Span<float> source,
-        float env,
-        float makeUp)
+        float env)
     {
         FillResampledSourceWithLoopFade(source, srcCh, _sourceFrame, frameCount);
-        var gain = ResolveFrameGain((long)Math.Floor(_sourceFrame)) * env * makeUp;
+        var gain = ResolveFrameGain((long)Math.Floor(_sourceFrame)) * env;
         EmitFrame(buffer, offset, frameIndex, outCh, source, gain, mixClicks: false);
     }
 
@@ -2843,7 +2838,6 @@ internal sealed partial class PlaybackSampleProvider
         Span<float> incoming,
         float incomingGain,
         float env,
-        float makeUp,
         ref float dirXfade,
         ref double dirXfadeOutFrame,
         ref double dirXfadeOutRate,
@@ -2855,7 +2849,7 @@ internal sealed partial class PlaybackSampleProvider
         var p = Math.Clamp(1f - dirXfade, 0f, 1f);
         var gOut = MathF.Cos(0.5f * MathF.PI * p);
         var gIn = MathF.Sin(0.5f * MathF.PI * p);
-        var outgoingGain = ResolveFrameGain((long)Math.Floor(dirXfadeOutFrame)) * env * makeUp;
+        var outgoingGain = ResolveFrameGain((long)Math.Floor(dirXfadeOutFrame)) * env;
         for (var ch = 0; ch < incoming.Length; ch++)
         {
             incoming[ch] = outgoing[ch] * outgoingGain * gOut + incoming[ch] * incomingGain * gIn;
@@ -2884,7 +2878,6 @@ internal sealed partial class PlaybackSampleProvider
         int sourceRate,
         int deviceRate,
         float env,
-        float makeUp,
         ref float dirXfade,
         ref double dirXfadeOutFrame,
         ref double dirXfadeOutRate,
@@ -2895,7 +2888,7 @@ internal sealed partial class PlaybackSampleProvider
         FillResampledSourceWithLoopFade(outgoing, srcCh, dirXfadeOutFrame, frameCount);
         var p = Math.Clamp(1f - dirXfade, 0f, 1f);
         var gOut = MathF.Cos(0.5f * MathF.PI * p);
-        var gain = ResolveFrameGain((long)Math.Floor(dirXfadeOutFrame)) * env * makeUp * gOut;
+        var gain = ResolveFrameGain((long)Math.Floor(dirXfadeOutFrame)) * env * gOut;
         EmitFrame(buffer, offset, frameIndex, outCh, outgoing, gain, mixClicks: false);
         StepScrubTapeDirXfade(
             ref dirXfade,

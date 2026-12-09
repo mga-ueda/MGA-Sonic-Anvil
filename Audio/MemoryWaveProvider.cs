@@ -171,13 +171,6 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     /// <summary>減速区間＝表示幅のこの割合。拡大時は短くなり、少しのドラッグでも速度が出る。</summary>
     internal const double ScrubTapeEaseViewFraction = 0.5;
     /// <summary>
-    /// テープスクラブのモニター持ち上げ（dB）。再生より小さく感じるのを防ぎ、ノイズを探しやすくする。
-    /// SoftClip でピークは抑える。
-    /// </summary>
-    internal const double ScrubTapeMakeUpGainDb = 9;
-    internal static readonly float ScrubTapeMakeUpGainLinear =
-        (float)Math.Pow(10, ScrubTapeMakeUpGainDb / 20.0);
-    /// <summary>
     /// 再生↔逆再生の切替で波形が折り返すプチノイズを隠す等パワー・クロスフェード長（秒）。
     /// </summary>
     internal const double ScrubTapeDirCrossfadeSeconds = 0.024;

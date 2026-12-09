@@ -423,33 +423,6 @@ public sealed class MemoryScrubVoiceTests
     }
 
     [Fact]
-    public void TapeScrub_MakeUpGain_IsLouderThanUnityPlaybackPeak()
-    {
-        // 小さめの正弦で SoftClip 前のメイクアップ差を見る（フルスケールだと両方が 1 に頭打ち）。
-        var rate = 48000;
-        var document = MakeSine(frames: rate, rate: rate, amplitude: 0.2f);
-        var play = new PlaybackSampleProvider();
-        play.Bind(document, 0, null, loop: false);
-        var playBuf = new float[2048];
-        Assert.Equal(playBuf.Length, play.Read(playBuf, 0, playBuf.Length));
-        var playPeak = playBuf.Max(Math.Abs);
-
-        var scrub = new PlaybackSampleProvider();
-        scrub.Bind(document, 0, null, loop: false);
-        scrub.SetScrubbing(true);
-        scrub.CaptureScrub(document, 0);
-        scrub.CaptureScrub(document, rate); // settle より遠くへ
-        var scrubBuf = new float[rate / 4];
-        Assert.Equal(scrubBuf.Length, scrub.Read(scrubBuf, 0, scrubBuf.Length));
-        var scrubPeak = scrubBuf.Max(Math.Abs);
-
-        Assert.True(playPeak > 0.05f);
-        Assert.True(
-            scrubPeak > playPeak * 1.5f,
-            $"scrubPeak={scrubPeak}, playPeak={playPeak}, makeUp={PlaybackSampleProvider.ScrubTapeMakeUpGainLinear}");
-    }
-
-    [Fact]
     public void TapeScrub_SurroundClearsResidualChannels()
     {
         var frames = 48000;
