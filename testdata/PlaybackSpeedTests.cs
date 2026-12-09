@@ -29,6 +29,50 @@ public sealed class PlaybackSpeedTests
     }
 
     [Fact]
+    public void SetPlaybackSpeed_SnapsToHalfAndQuarter()
+    {
+        var provider = MakeProvider(300);
+        Assert.True(provider.SetPlaybackSpeed(PlaybackSampleProvider.HalfSpeed));
+        Assert.Equal(PlaybackSampleProvider.HalfSpeed, provider.PlaybackSpeed);
+        Assert.False(provider.SetPlaybackSpeed(0.6));
+        Assert.True(provider.SetPlaybackSpeed(PlaybackSampleProvider.QuarterSpeed));
+        Assert.Equal(PlaybackSampleProvider.QuarterSpeed, provider.PlaybackSpeed);
+        Assert.False(provider.SetPlaybackSpeed(0.2));
+        Assert.True(provider.SetPlaybackSpeed(-PlaybackSampleProvider.HalfSpeed));
+        Assert.Equal(-PlaybackSampleProvider.HalfSpeed, provider.PlaybackSpeed);
+        Assert.True(provider.SetPlaybackSpeed(-PlaybackSampleProvider.QuarterSpeed));
+        Assert.Equal(-PlaybackSampleProvider.QuarterSpeed, provider.PlaybackSpeed);
+        Assert.True(provider.SetPlaybackSpeed(1));
+        Assert.Equal(1, provider.PlaybackSpeed);
+    }
+
+    [Fact]
+    public void HalfSpeed_AdvancesCursorAtHalfRateWithPitchChange()
+    {
+        var provider = MakeProvider(300);
+        provider.SetPlaybackSpeed(PlaybackSampleProvider.HalfSpeed);
+
+        var buffer = new float[40 * 2];
+        Assert.Equal(buffer.Length, provider.Read(buffer, 0, buffer.Length));
+        Assert.Equal(20, provider.CursorFrame);
+        // 可変速経路（|speed|≤1.5 はシャトル減衰なし）。補間でわずかに振れるので幅で見る。
+        Assert.InRange(buffer[^2], 0.19f, 0.21f);
+    }
+
+    [Fact]
+    public void QuarterSpeedRewind_RetreatsCursorAtQuarterRate()
+    {
+        var provider = MakeProvider(300);
+        provider.SeekFrame(200);
+        provider.SetPlaybackSpeed(-PlaybackSampleProvider.QuarterSpeed);
+
+        var buffer = new float[20 * 2];
+        Assert.Equal(buffer.Length, provider.Read(buffer, 0, buffer.Length));
+        Assert.Equal(195, provider.CursorFrame);
+        Assert.Equal(0.2f, buffer[0], 3);
+    }
+
+    [Fact]
     public void FastSpeed_AdvancesCursorThreefold()
     {
         var provider = MakeProvider(300);

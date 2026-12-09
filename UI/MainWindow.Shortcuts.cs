@@ -502,13 +502,6 @@ public partial class MainWindow
 
         if (key is Key.NumPad1 or Key.NumPad3)
         {
-            if (_tapeKeyScrubDirection != 0
-                && ((key == Key.NumPad1 && _tapeKeyScrubDirection < 0)
-                    || (key == Key.NumPad3 && _tapeKeyScrubDirection > 0)))
-            {
-                StopTapeKeyScrub(commit: true);
-            }
-
             if (_playbackShuttleDirection != 0
                 && ((key == Key.NumPad1 && _playbackShuttleDirection < 0)
                     || (key == Key.NumPad3 && _playbackShuttleDirection > 0)))
@@ -713,6 +706,15 @@ public partial class MainWindow
             LibraryBrowser.FlushPlaylistMoveDefer();
         }
 
+        if (key is Key.LeftAlt or Key.RightAlt)
+        {
+            // Ctrl＋テンキー押し続け中に Alt を離したら半速へ戻す（止めない）。
+            if (TryRetargetSlowPlaybackShuttle())
+            {
+                e.Handled = true;
+            }
+        }
+
         if (key is Key.Apps or Key.F10)
         {
             if (_pendingContextMenuKey)
@@ -742,15 +744,6 @@ public partial class MainWindow
             return;
         }
 
-        if (key is Key.LeftCtrl or Key.RightCtrl)
-        {
-            // Ctrl を先に離したらテープキースクラブも終了。
-            if (_tapeKeyScrubDirection != 0)
-            {
-                StopTapeKeyScrub(commit: true);
-            }
-        }
-
         if (key is Key.Left or Key.Right or Key.NumPad1 or Key.NumPad3 or Key.OemComma or Key.OemPeriod)
         {
             if (_videoFrameStepDirection != 0
@@ -758,13 +751,6 @@ public partial class MainWindow
                     || key == Key.Right && _videoFrameStepDirection > 0))
             {
                 StopVideoFrameStep();
-            }
-
-            if (_tapeKeyScrubDirection != 0
-                && ((key == Key.NumPad1 && _tapeKeyScrubDirection < 0)
-                    || (key == Key.NumPad3 && _tapeKeyScrubDirection > 0)))
-            {
-                StopTapeKeyScrub(commit: true);
             }
 
             if (_playbackShuttleDirection != 0
@@ -1039,6 +1025,16 @@ public partial class MainWindow
         {
             StopPlaybackShuttle();
             return false;
+        }
+
+        // Ctrl＋テンキー半速中に Alt を足す／離す（KeyDown）→ 止めずに 1/4 速へ。
+        if (key is Key.LeftAlt or Key.RightAlt)
+        {
+            if (TryRetargetSlowPlaybackShuttle())
+            {
+                _altMenuChordHadOtherKey = true;
+                return true;
+            }
         }
 
         if (!IsPlaybackShuttleKey(key, modifiers))
@@ -1491,14 +1487,6 @@ public partial class MainWindow
             return true;
         }
 
-        // Ctrl＋テンキー 1／3＝テープスクラブ（マーカージャンプより先。下のテンキー経路でも拾う）。
-        var tapeScrubDir = LibraryPlayerMode.TapeKeyScrubDirection(key, modifiers);
-        if (tapeScrubDir != 0)
-        {
-            BeginOrContinueTapeKeyScrub(tapeScrubDir);
-            return true;
-        }
-
         if (key == Key.E && modifiers == ModifierKeys.None)
         {
             if (RejectOutsideFadeToolAction())
@@ -1776,7 +1764,7 @@ public partial class MainWindow
         }
 
         // エディタ: 上段 無修飾＝割合、Ctrl＝マーカー番号、Shift＝リージョン番号。
-        // テンキーは再生操作（Alt＋テンキーは割合、Ctrl＋テンキーはマーカー番号）。
+        // テンキーは再生操作（Alt＋テンキーは割合、Ctrl＋テンキーはマーカー番号。1／3 は半速シャトル）。
         if (!IsLibraryMaximized && TryHandleEditorDigitJump(key, modifiers))
         {
             return true;
@@ -2303,7 +2291,7 @@ public partial class MainWindow
             return true;
         }
 
-        // Alt＋テンキーは割合、Ctrl＋テンキーはマーカー番号、Shift＋J／K は選択付きシーク。無修飾テンキーは再生のまま。
+        // Alt＋テンキーは割合、Ctrl＋テンキーはマーカー番号（1／3 は半速シャトル）、Shift＋J／K は選択付きシーク。無修飾テンキーは再生のまま。
         // ツリーの Shift+8（上段）は配下展開のまま。文字入力中はテンキーを渡す。
         if (!NumpadShiftPassesToText()
             && TryHandleNumpadCueDigitJump(key, modifiers))
@@ -3693,11 +3681,17 @@ public partial class MainWindow
 
     private bool TryHandleTransportNumpad(Key key, ModifierKeys modifiers, bool isRepeat)
     {
-        // Ctrl＋テンキー 1／3＝テープ風スクラブ（無修飾テンキー 1／3 の ±3x シャトルとは別）。
-        var tapeDir = LibraryPlayerMode.TapeKeyScrubDirection(key, modifiers);
-        if (tapeDir != 0)
+        // Ctrl(+Alt)＋テンキー 1／3＝半速／1/4 速可変速シャトル（無修飾 ±3x とは別）。
+        var slowDir = LibraryPlayerMode.SlowPlaybackShuttleDirection(key, modifiers);
+        if (slowDir != 0)
         {
-            BeginOrContinueTapeKeyScrub(tapeDir);
+            if (CanPlaybackShuttle(allowWhileStopped: true))
+            {
+                BeginOrContinuePlaybackShuttle(
+                    slowDir,
+                    LibraryPlayerMode.SlowPlaybackShuttleSpeed(modifiers));
+            }
+
             return true;
         }
 
@@ -3962,7 +3956,7 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Alt＋テンキーは表示範囲の割合（上段の無修飾と同じ）。Ctrl＋テンキーはマーカー番号（二桁可）。
+    /// Alt＋テンキーは表示範囲の割合（上段の無修飾と同じ）。Ctrl＋テンキーはマーカー番号（二桁可。1／3 除く）。
     /// Shift＋J／K は選択付き ±5 秒シーク。
     /// Shift＋テンキー数字は割り当てない（NumLock オンで Windows が Home／End 等に化かすため）。
     /// </summary>

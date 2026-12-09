@@ -212,7 +212,10 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     /// UI の Silent Skip は触らず、この Bind 中だけ走査を止める（全文再走査で固まらないようにする）。
     /// </summary>
     private bool _silentSkipIdleLoop;
-    /// <summary>再生ヘッドの進行倍率。1 / <see cref="FastSpeed"/> / -<see cref="FastSpeed"/>。</summary>
+    /// <summary>
+    /// 再生ヘッドの進行倍率。
+    /// 1 / <see cref="FastSpeed"/> / <see cref="HalfSpeed"/> / <see cref="QuarterSpeed"/> および各負値。
+    /// </summary>
     private double _playbackSpeed = 1;
     private int _playbackSemitones;
     private readonly PlaybackPitchShift _pitch = new();
@@ -282,6 +285,10 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
 
     /// <summary>早送りはピッチ据え置きグレイン、巻き戻しは逆再生。</summary>
     internal const double FastSpeed = 3;
+    /// <summary>半速可変速（ピッチも半分）。Ctrl＋テンキー 1／3。1/4 速は Ctrl＋Alt。</summary>
+    internal const double HalfSpeed = 0.5;
+    /// <summary>1/4 速可変速。Ctrl＋Alt＋テンキー 1／3。</summary>
+    internal const double QuarterSpeed = 0.25;
     /// <summary>1／3（および ←→ 早送り）の推移中に下げる音量。</summary>
     internal const double ShuttleGainDb = -4;
     internal static readonly float ShuttleGainLinear = (float)Math.Pow(10, ShuttleGainDb / 20.0);
@@ -1373,20 +1380,13 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     }
 
     /// <summary>
-    /// 再生速度。出力を止めずに切り替える。1 / <see cref="FastSpeed"/> / -<see cref="FastSpeed"/>。
+    /// 再生速度。出力を止めずに切り替える。
+    /// 1 / <see cref="FastSpeed"/> / ±<see cref="HalfSpeed"/> / ±<see cref="QuarterSpeed"/>。
     /// </summary>
     /// <returns>値が変わったとき true。</returns>
     public bool SetPlaybackSpeed(double speed)
     {
-        var next = 1d;
-        if (speed <= -1.5)
-        {
-            next = -FastSpeed;
-        }
-        else if (speed > 1.5)
-        {
-            next = FastSpeed;
-        }
+        var next = SnapPlaybackSpeed(speed);
 
         lock (_gate)
         {
@@ -1417,6 +1417,46 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
 
             return true;
         }
+    }
+
+    /// <summary>
+    /// 許可する速度へ丸める。±<see cref="FastSpeed"/>／±<see cref="HalfSpeed"/>／±<see cref="QuarterSpeed"/>／1。
+    /// 0 や未対応の値は 1。
+    /// </summary>
+    private static double SnapPlaybackSpeed(double speed)
+    {
+        if (speed <= -1.5)
+        {
+            return -FastSpeed;
+        }
+
+        if (speed <= -0.375)
+        {
+            return -HalfSpeed;
+        }
+
+        if (speed < 0)
+        {
+            return -QuarterSpeed;
+        }
+
+        if (speed >= 1.5)
+        {
+            return FastSpeed;
+        }
+
+        // 1 は等速のまま。0.375 以上で 1 以外は半速（呼び出しは定数渡し）。
+        if (Math.Abs(speed - 1d) < 1e-9 || speed <= 0)
+        {
+            return 1d;
+        }
+
+        if (speed >= 0.375)
+        {
+            return HalfSpeed;
+        }
+
+        return QuarterSpeed;
     }
 
     public int PlaybackSemitones

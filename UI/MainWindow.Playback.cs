@@ -472,6 +472,7 @@ public partial class MainWindow
     private bool IsPlaybackShuttleKey(Key key, ModifierKeys modifiers) =>
         LibraryPlayerMode.IsPlayerShuttleKey(key, modifiers)
         || (modifiers == ModifierKeys.None && key is Key.NumPad1 or Key.NumPad3)
+        || LibraryPlayerMode.IsSlowPlaybackShuttleKey(key, modifiers)
         || (!IsLibraryMaximized
             && modifiers == ModifierKeys.None
             && key is Key.Left or Key.Right);
@@ -508,14 +509,23 @@ public partial class MainWindow
         return allowWhileStopped;
     }
 
-    private bool BeginOrContinuePlaybackShuttle(int direction)
+    private bool BeginOrContinuePlaybackShuttle(
+        int direction,
+        double speedMagnitude = PlaybackSampleProvider.FastSpeed)
     {
         if (direction == 0 || _document is null)
         {
             return false;
         }
 
-        if (_playbackShuttleDirection == direction)
+        var magnitude = Math.Abs(speedMagnitude);
+        if (magnitude < 1e-9)
+        {
+            magnitude = PlaybackSampleProvider.FastSpeed;
+        }
+
+        if (_playbackShuttleDirection == direction
+            && Math.Abs(_playbackShuttleMagnitude - magnitude) < 1e-12)
         {
             return true;
         }
@@ -538,10 +548,12 @@ public partial class MainWindow
             }
         }
 
+        var signedSpeed = direction < 0 ? -magnitude : magnitude;
         if (LibraryBrowser.PlaylistVisualShown && LibraryBrowser.PlaylistVisualIsVideo)
         {
-            // 映像は SpeedRatio±3 ではなく、一時停止＋音声ヘッドへの Position 追従。
+            // 映像は SpeedRatio ではなく、一時停止＋音声ヘッドへの Position 追従。
             _playbackShuttleDirection = direction;
+            _playbackShuttleMagnitude = magnitude;
             if (LibraryBrowser.PlaylistVisualPlaying)
             {
                 LibraryBrowser.SetPlaylistVisualSpeed(0);
@@ -552,8 +564,7 @@ public partial class MainWindow
                 // 本再生中の正は映像クロック。音声ヘッドが開始位置のままだと
                 // 追従シークで冒頭へ飛ぶので、速度切替の前に映像位置へ合わせる。
                 SyncPlayerCursorToPlaylistVisual();
-                _player.SetPlaybackSpeed(
-                    direction < 0 ? -PlaybackSampleProvider.FastSpeed : PlaybackSampleProvider.FastSpeed);
+                _player.SetPlaybackSpeed(signedSpeed);
                 if (!_playTimer.IsEnabled)
                 {
                     _playTimer.Start();
@@ -567,8 +578,46 @@ public partial class MainWindow
         }
 
         _playbackShuttleDirection = direction;
-        _player.SetPlaybackSpeed(
-            direction < 0 ? -PlaybackSampleProvider.FastSpeed : PlaybackSampleProvider.FastSpeed);
+        _playbackShuttleMagnitude = magnitude;
+        _player.SetPlaybackSpeed(signedSpeed);
+        return true;
+    }
+
+    /// <summary>
+    /// Ctrl＋テンキー半速／1/4 速の押し中に Alt を足す／離すとき、止めずに倍率だけ切り替える。
+    /// ±3x シャトルは対象外。
+    /// </summary>
+    private bool TryRetargetSlowPlaybackShuttle()
+    {
+        if (_playbackShuttleDirection == 0)
+        {
+            return false;
+        }
+
+        var magnitude = _playbackShuttleMagnitude;
+        var isSlow = Math.Abs(magnitude - PlaybackSampleProvider.HalfSpeed) < 1e-9
+            || Math.Abs(magnitude - PlaybackSampleProvider.QuarterSpeed) < 1e-9;
+        if (!isSlow)
+        {
+            return false;
+        }
+
+        var ctrlDown = IsVkDown(0x11) || IsVkDown(0xA2) || IsVkDown(0xA3);
+        if (!ctrlDown)
+        {
+            return false;
+        }
+
+        var numpadVk = _playbackShuttleDirection < 0 ? 0x61 : 0x63;
+        if (!IsVkDown(numpadVk))
+        {
+            return false;
+        }
+
+        var next = IsPhysicalAltDown()
+            ? PlaybackSampleProvider.QuarterSpeed
+            : PlaybackSampleProvider.HalfSpeed;
+        BeginOrContinuePlaybackShuttle(_playbackShuttleDirection, next);
         return true;
     }
 
@@ -580,6 +629,7 @@ public partial class MainWindow
         }
 
         _playbackShuttleDirection = 0;
+        _playbackShuttleMagnitude = PlaybackSampleProvider.FastSpeed;
         // 本再生中だけ 1 倍へ戻す。暗い 1/3 速プレビュー表示中に触ると通常速に化ける。
         if (LibraryBrowser.PlaylistVisualShown && LibraryBrowser.PlaylistVisualPlaying)
         {
@@ -2227,9 +2277,6 @@ public partial class MainWindow
     private DispatcherTimer? _tapeScrubUiTimer;
 
 
-    /// <summary>Ctrl＋テンキー 1／3 のテープキースクラブ方向。0＝未使用。</summary>
-    private int _tapeKeyScrubDirection;
-
     /// <summary>ズームに応じたテープスクラブの減速幅を渡す。</summary>
     private void ApplyScrubViewSpan()
     {
@@ -2310,13 +2357,6 @@ public partial class MainWindow
             SyncTapeScrubPlayhead();
         }
 
-        // キー押しっぱなし中は目標を先へ送り続け、最大速付近で追従させる。
-        if (_tapeKeyScrubDirection != 0)
-        {
-            NudgeTapeKeyScrubTarget();
-            return;
-        }
-
         var moving = cur != _tapeScrubUiFrame;
         if (LibraryPlayerMode.IsTapeScrubIdle(
                 scrubbing: true,
@@ -2326,97 +2366,6 @@ public partial class MainWindow
                 targetFrame: tgt))
         {
             EnterTapeScrubIdle();
-        }
-    }
-
-    /// <summary>Ctrl＋テンキー 1＝戻し、3＝送り。マウスのテープスクラブと同じ追従パイプをキーで回す。</summary>
-    private bool BeginOrContinueTapeKeyScrub(int direction)
-    {
-        if (direction == 0 || _document is null)
-        {
-            return false;
-        }
-
-        // ストリーム（動画／圧縮）スクラブ中はテープ追従できないので ±3x シャトルへ。
-        if (!_player.UsesTapeScrub)
-        {
-            return CanPlaybackShuttle(allowWhileStopped: true)
-                && BeginOrContinuePlaybackShuttle(direction);
-        }
-
-        if (Waveform.IsScrubbing && _tapeKeyScrubDirection == 0)
-        {
-            return false;
-        }
-
-        if (_tapeKeyScrubDirection == direction && _player.IsScrubbing)
-        {
-            NudgeTapeKeyScrubTarget();
-            return true;
-        }
-
-        StopPlaybackShuttle();
-        if (_tapeKeyScrubDirection != 0 && _tapeKeyScrubDirection != direction)
-        {
-            StopTapeKeyScrub(commit: false);
-        }
-
-        if (!_player.IsScrubbing)
-        {
-            OnScrubStarted(_document.CursorFrame);
-            if (!_player.IsScrubbing)
-            {
-                return false;
-            }
-        }
-
-        _tapeKeyScrubDirection = direction;
-        NudgeTapeKeyScrubTarget();
-        return true;
-    }
-
-    private void NudgeTapeKeyScrubTarget()
-    {
-        if (_document is null || _tapeKeyScrubDirection == 0 || !_player.IsScrubbing)
-        {
-            return;
-        }
-
-        var cur = _player.CursorFrame;
-        var ahead = LibraryPlayerMode.ResolveTapeKeyScrubAheadFrames(
-            (long)Math.Round(Waveform.ViewSpanFrames),
-            _document.SampleRate,
-            cur,
-            _player.ScrubTargetFrame,
-            _tapeKeyScrubDirection);
-        if (ahead <= 0)
-        {
-            return;
-        }
-
-        var target = cur + (long)_tapeKeyScrubDirection * ahead;
-        target = Math.Clamp(target, 0, Math.Max(0, _document.FrameCount - 1));
-        if (target == cur)
-        {
-            // 端に達したらキー押し続けでも目標を動かせない。
-            return;
-        }
-
-        OnScrubPreviewed(target);
-    }
-
-    private void StopTapeKeyScrub(bool commit)
-    {
-        if (_tapeKeyScrubDirection == 0 && !_player.IsScrubbing)
-        {
-            return;
-        }
-
-        _tapeKeyScrubDirection = 0;
-        if (_player.IsScrubbing)
-        {
-            var frame = _player.CursorFrame;
-            OnScrubEnded(frame, commit);
         }
     }
 

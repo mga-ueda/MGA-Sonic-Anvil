@@ -1843,9 +1843,11 @@ public sealed class LibraryPlayerModeTests
         Assert.False(LibraryPlayerMode.IsRegionDigitJump(Key.D5, ModifierKeys.Control));
         Assert.False(LibraryPlayerMode.IsRegionDigitJump(Key.NumPad5, ModifierKeys.Shift));
         Assert.False(LibraryPlayerMode.IsDigitJumpChord(Key.NumPad5, ModifierKeys.Control));
-        // Ctrl＋テンキーはマーカー番号（Shift＋テンキーは NumLock オンで化けるため使わない）。
+        // Ctrl＋テンキーはマーカー番号（1／3 は半速シャトル。Shift＋テンキーは NumLock で化けるため使わない）。
         Assert.True(LibraryPlayerMode.IsNumpadMarkerDigitJump(Key.NumPad5, ModifierKeys.Control));
         Assert.True(LibraryPlayerMode.IsNumpadMarkerDigitJump(Key.NumPad0, ModifierKeys.Control));
+        Assert.False(LibraryPlayerMode.IsNumpadMarkerDigitJump(Key.NumPad1, ModifierKeys.Control));
+        Assert.False(LibraryPlayerMode.IsNumpadMarkerDigitJump(Key.NumPad3, ModifierKeys.Control));
         Assert.False(LibraryPlayerMode.IsNumpadMarkerDigitJump(Key.NumPad5, ModifierKeys.Shift));
         Assert.False(LibraryPlayerMode.IsNumpadMarkerDigitJump(Key.NumPad5, ModifierKeys.None));
         Assert.False(LibraryPlayerMode.IsNumpadMarkerDigitJump(Key.D5, ModifierKeys.Control));
@@ -1918,33 +1920,28 @@ public sealed class LibraryPlayerModeTests
         Assert.True(LibraryPlayerMode.IsPlayerShuttleKey(Key.OemComma, ModifierKeys.None));
         Assert.True(LibraryPlayerMode.IsPlayerShuttleKey(Key.OemPeriod, ModifierKeys.None));
         Assert.False(LibraryPlayerMode.IsPlayerShuttleKey(Key.Left, ModifierKeys.None));
-        Assert.True(LibraryPlayerMode.IsTapeKeyScrubKey(Key.NumPad1, ModifierKeys.Control));
-        Assert.True(LibraryPlayerMode.IsTapeKeyScrubKey(Key.NumPad3, ModifierKeys.Control));
-        Assert.False(LibraryPlayerMode.IsTapeKeyScrubKey(Key.NumPad1, ModifierKeys.None));
-        Assert.False(LibraryPlayerMode.IsTapeKeyScrubKey(Key.D1, ModifierKeys.Control));
-        Assert.Equal(-1, LibraryPlayerMode.TapeKeyScrubDirection(Key.NumPad1, ModifierKeys.Control));
-        Assert.Equal(1, LibraryPlayerMode.TapeKeyScrubDirection(Key.NumPad3, ModifierKeys.Control));
-        Assert.Equal(0, LibraryPlayerMode.TapeKeyScrubDirection(Key.NumPad1, ModifierKeys.None));
-        // キー／ジョグ用リードはマウス用より短く上限付き。十分遅れているときは伸ばさない。
-        Assert.True(LibraryPlayerMode.TapeKeyScrubAheadViewFraction < 0.5);
-        Assert.True(LibraryPlayerMode.TapeKeyScrubMinAheadSeconds < 0.5);
-        Assert.True(LibraryPlayerMode.TapeKeyScrubMaxAheadSeconds
-            >= LibraryPlayerMode.TapeKeyScrubMinAheadSeconds);
-        var ahead = LibraryPlayerMode.ResolveTapeKeyScrubAheadFrames(
-            viewSpanFrames: 48000, sampleRate: 48000, cursorFrame: 0, targetFrame: 0, direction: 1);
-        Assert.True(ahead > 0 && ahead <= (long)Math.Round(LibraryPlayerMode.TapeKeyScrubMaxAheadSeconds * 48000));
-        // 広い表示でも上限で頭打ち（減速帯を超えて 3x 張り付きにしない）。
-        var wideAhead = LibraryPlayerMode.ResolveTapeKeyScrubAheadFrames(
-            viewSpanFrames: 48000 * 30, sampleRate: 48000, cursorFrame: 0, targetFrame: 0, direction: 1);
-        Assert.Equal(ahead, wideAhead);
+        Assert.True(LibraryPlayerMode.IsSlowPlaybackShuttleKey(Key.NumPad1, ModifierKeys.Control));
+        Assert.True(LibraryPlayerMode.IsSlowPlaybackShuttleKey(Key.NumPad3, ModifierKeys.Control));
+        Assert.True(LibraryPlayerMode.IsSlowPlaybackShuttleKey(
+            Key.NumPad1, ModifierKeys.Control | ModifierKeys.Alt));
+        Assert.False(LibraryPlayerMode.IsSlowPlaybackShuttleKey(
+            Key.NumPad1, ModifierKeys.Control | ModifierKeys.Shift));
+        Assert.False(LibraryPlayerMode.IsSlowPlaybackShuttleKey(Key.NumPad1, ModifierKeys.None));
+        Assert.False(LibraryPlayerMode.IsSlowPlaybackShuttleKey(Key.NumPad1, ModifierKeys.Shift));
+        Assert.False(LibraryPlayerMode.IsSlowPlaybackShuttleKey(Key.NumPad1, ModifierKeys.Alt));
+        Assert.False(LibraryPlayerMode.IsSlowPlaybackShuttleKey(Key.NumPad5, ModifierKeys.Control));
+        Assert.Equal(-1, LibraryPlayerMode.SlowPlaybackShuttleDirection(Key.NumPad1, ModifierKeys.Control));
+        Assert.Equal(1, LibraryPlayerMode.SlowPlaybackShuttleDirection(Key.NumPad3, ModifierKeys.Control));
         Assert.Equal(
-            0,
-            LibraryPlayerMode.ResolveTapeKeyScrubAheadFrames(
-                viewSpanFrames: 48000,
-                sampleRate: 48000,
-                cursorFrame: 0,
-                targetFrame: ahead,
-                direction: 1));
+            PlaybackSampleProvider.HalfSpeed,
+            LibraryPlayerMode.SlowPlaybackShuttleSpeed(ModifierKeys.Control));
+        Assert.Equal(
+            PlaybackSampleProvider.QuarterSpeed,
+            LibraryPlayerMode.SlowPlaybackShuttleSpeed(ModifierKeys.Control | ModifierKeys.Alt));
+        Assert.Equal(0, LibraryPlayerMode.SlowPlaybackShuttleSpeed(ModifierKeys.Control | ModifierKeys.Shift));
+        Assert.False(LibraryPlayerMode.IsNumpadMarkerDigitJump(Key.NumPad1, ModifierKeys.Control));
+        Assert.False(LibraryPlayerMode.IsNumpadMarkerDigitJump(Key.NumPad3, ModifierKeys.Control));
+        Assert.True(LibraryPlayerMode.IsNumpadMarkerDigitJump(Key.NumPad5, ModifierKeys.Control));
         Assert.Equal(LibraryNumpadCommand.Rewind, LibraryPlayerMode.PlayerTransportCommand(Key.OemComma, ModifierKeys.None));
         Assert.Equal(LibraryNumpadCommand.FastForward, LibraryPlayerMode.PlayerTransportCommand(Key.OemPeriod, ModifierKeys.None));
         Assert.Equal(LibraryNumpadCommand.SeekBack, LibraryPlayerMode.PlayerTransportCommand(Key.J, ModifierKeys.None));

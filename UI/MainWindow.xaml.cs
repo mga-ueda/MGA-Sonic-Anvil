@@ -55,6 +55,8 @@ public partial class MainWindow : Window
     private WaveRegion[] _placeRegionsBefore = [];
     private int _markerNudgeDirection;
     private int _playbackShuttleDirection;
+    /// <summary>シャトル中の絶対速度（3／0.5／0.25）。</summary>
+    private double _playbackShuttleMagnitude = PlaybackSampleProvider.FastSpeed;
     /// <summary>Shift＋J／K の選択伸長付きシーク中。</summary>
     private bool _transportSelectionExtend;
     /// <summary>
