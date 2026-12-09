@@ -151,10 +151,10 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     /// <summary>ストリームスクラブのグレイン採取間隔。UI スレッドを塞ぎすぎない。</summary>
     internal const int StreamScrubCaptureMinIntervalMs = 50;
     /// <summary>
-    /// テープスクラブの追従上限（再生倍率）。通常の可変速再生／巻き戻しと同じ連続読み。
-    /// レスポンスより滑らかさ・音質を優先する。
+    /// テープスクラブの追従上限（再生倍率）。等速（1x）を超えない。
+    /// 通常の可変速再生／巻き戻しと同じ連続読み。レスポンスより滑らかさ・音質を優先する。
     /// </summary>
-    internal const double ScrubTapeMaxRate = 3;
+    internal const double ScrubTapeMaxRate = 1;
     /// <summary>目標レートへ寄せる時定数（秒）。大きいほどピッチ変化が滑らか。</summary>
     internal const double ScrubTapeRateSmoothSeconds = 0.08;
     /// <summary>表示幅が不明なときの減速区間（ソース秒）。</summary>

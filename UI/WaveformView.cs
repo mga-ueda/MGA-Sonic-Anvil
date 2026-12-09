@@ -8401,7 +8401,8 @@ internal sealed partial class WaveformView : Grid
             : RawFrameAt(x);
 
     private bool CanSnapPointerToMarkers =>
-        !_markerDragging
+        !_scrubbing
+        && !_markerDragging
         && _document is not null
         && (UsesPlayerScratch
             ? ScratchCues.HasMarkers || ScratchCues.HasAbPoint

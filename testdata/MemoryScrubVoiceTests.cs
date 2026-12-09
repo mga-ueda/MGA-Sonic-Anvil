@@ -316,7 +316,9 @@ public sealed class MemoryScrubVoiceTests
         Assert.True(
             Math.Abs(provider.ScrubTapeRate) <= PlaybackSampleProvider.ScrubTapeMaxRate + 0.01,
             $"rate={provider.ScrubTapeRate}");
-        Assert.True(provider.ScrubTapeRate > 1.0, $"should approach cap, rate={provider.ScrubTapeRate}");
+        Assert.True(
+            provider.ScrubTapeRate > PlaybackSampleProvider.ScrubTapeMaxRate * 0.5,
+            $"should approach cap, rate={provider.ScrubTapeRate}");
         Assert.Contains(buffer, sample => Math.Abs(sample) > 0.01f);
     }
 
