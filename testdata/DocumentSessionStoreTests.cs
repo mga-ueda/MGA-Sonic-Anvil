@@ -630,6 +630,42 @@ public sealed class DocumentSessionStoreTests
     }
 
     [Fact]
+    public void SnapshotHasAnyProcessablePlugin_IgnoresBypassedOnly()
+    {
+        Assert.False(DocumentSessionStore.SnapshotHasAnyProcessablePlugin(null));
+        Assert.False(DocumentSessionStore.SnapshotHasAnyProcessablePlugin([]));
+
+        var bypassedOnly = new[]
+        {
+            new VstInsertSlotSnapshot
+            {
+                PluginPath = @"C:\Plugins\EQ.vst3",
+                DisplayName = "EQ",
+                Bypassed = true,
+            },
+        };
+        Assert.True(DocumentSessionStore.SnapshotHasAnyPlugin(bypassedOnly));
+        Assert.False(DocumentSessionStore.SnapshotHasAnyProcessablePlugin(bypassedOnly));
+
+        var wet = new[]
+        {
+            new VstInsertSlotSnapshot
+            {
+                PluginPath = @"C:\Plugins\EQ.vst3",
+                DisplayName = "EQ",
+                Bypassed = true,
+            },
+            new VstInsertSlotSnapshot
+            {
+                PluginPath = @"C:\Plugins\Comp.vst3",
+                DisplayName = "Comp",
+                Bypassed = false,
+            },
+        };
+        Assert.True(DocumentSessionStore.SnapshotHasAnyProcessablePlugin(wet));
+    }
+
+    [Fact]
     public void DefaultInserts_ParameterChange_AppliesToAllChains()
     {
         var settings = new AppSettings();

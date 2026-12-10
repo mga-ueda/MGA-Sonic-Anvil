@@ -850,27 +850,9 @@ public partial class MainWindow
                 return;
             }
 
-            // defer 解除より先に busy を立て、隙間の fire-and-forget Sync を防ぐ。
-            _vstEditorEnterBusy = true;
-            _vstSyncQueuedDuringEditorBusy = false;
+            // defer 解除より先に busy を立てる（Load 内）。隙間の fire-and-forget Sync を防ぐ。
             _deferVstInsertSyncForEditorEnter = false;
-            RefreshTransportCommandsEnabled();
-            ShowBusyGlass(UiStrings.OverlayVstPluginStartupLoading);
-            await Dispatcher.Yield(DispatcherPriority.Render);
-            try
-            {
-                await SyncVstInsertEngineAsync(openEditorSlot: null, preferPlayback: false)
-                    .ConfigureAwait(true);
-            }
-            finally
-            {
-                _vstEditorEnterBusy = false;
-                RefreshTransportCommandsEnabled();
-                _busyGlass.BeginFadeOut();
-                // ネイティブプラグイン窓がフォーカスを奪ったままになり、Space 再生が効かなくなるのを防ぐ。
-                RestoreEditorKeyboardFocusAfterBusy();
-                FlushVstSyncQueuedDuringEditorBusy();
-            }
+            await LoadVstInsertsWithDeferredBusyGlassAsync().ConfigureAwait(true);
         }
         finally
         {
@@ -986,7 +968,10 @@ public partial class MainWindow
         await Dispatcher.Yield(DispatcherPriority.ContextIdle);
     }
 
-    /// <summary>エディタ復帰時にプラグイン実体を載せる必要があるか。</summary>
+    /// <summary>
+    /// エディタ復帰時にプラグイン実体を載せる必要があるか。
+    /// 全スロットがバイパスならエンジンも create しないのですりガラスは出さない。
+    /// </summary>
     private bool EditorEnterNeedsVstInsertLoad()
     {
         if (!IsVstInsertUiEnabled())
@@ -996,13 +981,13 @@ public partial class MainWindow
 
         foreach (var session in _sessions)
         {
-            if (DocumentSessionStore.ChainHasAnyPlugin(session.VstInserts))
+            if (session.VstInserts.HasProcessableSlot)
             {
                 return true;
             }
         }
 
-        return DocumentSessionStore.SnapshotHasAnyPlugin(AppStorage.Settings.DefaultVstInserts);
+        return DocumentSessionStore.SnapshotHasAnyProcessablePlugin(AppStorage.Settings.DefaultVstInserts);
     }
 
     /// <summary>

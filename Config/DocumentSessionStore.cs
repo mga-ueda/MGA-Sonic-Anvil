@@ -624,6 +624,31 @@ internal static class DocumentSessionStore
         return false;
     }
 
+    /// <summary>
+    /// 実体ロードが必要なスロットがあるか（パスありかつ非バイパス）。
+    /// 全バイパス時の起動／エディタ復帰すりガラス判定に使う。
+    /// </summary>
+    public static bool SnapshotHasAnyProcessablePlugin(VstInsertSlotSnapshot[]? slots)
+    {
+        if (slots is null || slots.Length == 0)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < slots.Length; i++)
+        {
+            var snap = slots[i];
+            if (snap is not null
+                && !string.IsNullOrWhiteSpace(snap.PluginPath)
+                && !snap.Bypassed)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>インサート 1–8 のスナップショットが同じ内容か（パス／ClassId／表示名／バイパス／state）。</summary>
     public static bool ChainSnapshotsEqual(
         VstInsertSlotSnapshot[]? left,

@@ -724,26 +724,9 @@ public partial class MainWindow : Window
                 return;
             }
 
-            // defer 解除より先に busy を立て、隙間の fire-and-forget Sync を防ぐ。
-            _vstEditorEnterBusy = true;
-            _vstSyncQueuedDuringEditorBusy = false;
+            // defer 解除より先に busy を立てる（Load 内）。隙間の fire-and-forget Sync を防ぐ。
             _startupDeferVstSync = false;
-            RefreshTransportCommandsEnabled();
-            ShowBusyGlass(UiStrings.OverlayVstPluginStartupLoading);
-            await Dispatcher.Yield(DispatcherPriority.Render);
-            try
-            {
-                await SyncVstInsertEngineAsync(openEditorSlot: null, preferPlayback: false)
-                    .ConfigureAwait(true);
-            }
-            finally
-            {
-                _vstEditorEnterBusy = false;
-                RefreshTransportCommandsEnabled();
-                _busyGlass.BeginFadeOut();
-                RestoreEditorKeyboardFocusAfterBusy();
-                FlushVstSyncQueuedDuringEditorBusy();
-            }
+            await LoadVstInsertsWithDeferredBusyGlassAsync().ConfigureAwait(true);
         }
         finally
         {

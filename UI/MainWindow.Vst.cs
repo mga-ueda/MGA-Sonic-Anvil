@@ -34,6 +34,12 @@ public partial class MainWindow
     /// <summary>すりガラス読み込み中に来た Sync を、完了後へ持ち越す。</summary>
     private bool _vstSyncQueuedDuringEditorBusy;
 
+    /// <summary>
+    /// 起動／エディタ復帰の実体ロードで、すりガラスを出すまでの待ち。
+    /// これより早く終われば表示しない（一瞬のフラッシュを避ける）。
+    /// </summary>
+    private static readonly TimeSpan VstEditorEnterBusyGlassDelay = TimeSpan.FromMilliseconds(300);
+
     private void SyncVstInsertEngine()
     {
         if (_deferVstInsertSyncForEditorEnter || _startupDeferVstSync)
@@ -361,6 +367,75 @@ public partial class MainWindow
         }
 
         RestoreEditorKeyboardFocusAfterBusy();
+    }
+
+    /// <summary>
+    /// 起動／エディタ復帰のプラグイン実体ロード。
+    /// 短時間で終わるときはすりガラスを出さず、遅延後も続いているときだけ出す。
+    /// </summary>
+    private async Task LoadVstInsertsWithDeferredBusyGlassAsync()
+    {
+        _vstEditorEnterBusy = true;
+        _vstSyncQueuedDuringEditorBusy = false;
+        RefreshTransportCommandsEnabled();
+
+        using var glassDelay = new CancellationTokenSource();
+        var glassTask = TryShowVstBusyGlassAfterDelayAsync(
+            UiStrings.OverlayVstPluginStartupLoading,
+            VstEditorEnterBusyGlassDelay,
+            glassDelay.Token);
+        var glassShown = false;
+        try
+        {
+            // 遅延中は再生入力を先に通す。重い create が長引いたときだけガラスで止める。
+            await SyncVstInsertEngineAsync(openEditorSlot: null, preferPlayback: true)
+                .ConfigureAwait(true);
+        }
+        finally
+        {
+            glassDelay.Cancel();
+            try
+            {
+                glassShown = await glassTask.ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
+            _vstEditorEnterBusy = false;
+            RefreshTransportCommandsEnabled();
+            if (glassShown)
+            {
+                _busyGlass.BeginFadeOut();
+                RestoreEditorKeyboardFocusAfterBusy();
+            }
+
+            FlushVstSyncQueuedDuringEditorBusy();
+        }
+    }
+
+    private async Task<bool> TryShowVstBusyGlassAfterDelayAsync(
+        string message,
+        TimeSpan delay,
+        CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(delay, token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+
+        if (token.IsCancellationRequested || !_vstEditorEnterBusy)
+        {
+            return false;
+        }
+
+        ShowBusyGlass(message);
+        await Dispatcher.Yield(DispatcherPriority.Render);
+        return true;
     }
 
     private void CloseEditorsForPendingReload(VstInsertChain? chain)
