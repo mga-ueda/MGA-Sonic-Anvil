@@ -563,7 +563,7 @@ internal sealed class ChannelConvertWindow : Window
         var raw = NextNudgePercent(current, direction, step);
         var proposed = ApplyNudgeSoftStops(current, raw);
 
-        // 押しっぱなしの Key リピートだと、70.7 / 100 に着地した直後に通過してしまう。
+        // 押しっぱなしの Key リピートだと、50 / 70.7 / 100 に着地した直後に通過してしまう。
         // 停止点からの離脱は「キーを離して再度押す」ときだけ許可する。
         if (isRepeat && IsNudgeSoftStop(current) && Math.Abs(proposed - current) > 0.05)
         {
@@ -614,8 +614,8 @@ internal sealed class ChannelConvertWindow : Window
         return Math.Clamp(raw, 0, 200);
     }
 
-    /// <summary>↑↓ / Shift+↑↓ 共通の2段階停止（−3 dB と 0 dB）。</summary>
-    internal static readonly double[] NudgeSoftStops = [70.7, 100.0];
+    /// <summary>↑↓ / Shift+↑↓ 共通の3段階停止（約 −6 dB / −3 dB / 0 dB）。</summary>
+    internal static readonly double[] NudgeSoftStops = [50.0, 70.7, 100.0];
 
     /// <summary>
     /// 停止点に差しかかれば一旦そこへ。すでに停止点にいるときだけ通過できる。
