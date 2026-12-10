@@ -1954,6 +1954,79 @@ public sealed class LibraryBrowserSelectionTests
         });
     }
 
+    /// <summary>
+    /// 末列右の余白（行帯）クリックでも、セルクリックと同じくその行へ選択が移る。
+    /// DataGrid 既定選択はセル起点のため、修正前は帯だけのヒットでは行が動かなかった。
+    /// </summary>
+    [Fact]
+    public void Playlist_ClickRowBandOutsideCells_SelectsThatRow()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var first = Session("01 a.wav");
+            var second = Session("02 b.wav");
+            var view = new LibraryBrowserView();
+            var window = new Window
+            {
+                Content = view,
+                Width = 1100,
+                Height = 480,
+                ShowInTaskbar = false,
+                WindowStyle = WindowStyle.ToolWindow,
+            };
+            window.Show();
+            view.SetGroup(LibraryFileGroup.None);
+            view.SetSessions([first, second], first, [first]);
+            Flush();
+            view.FocusList();
+            Flush();
+
+            var activations = 0;
+            view.SessionActivated += (_, session) =>
+            {
+                if (ReferenceEquals(session, second))
+                {
+                    activations++;
+                }
+            };
+
+            var grid = Assert.IsAssignableFrom<DataGrid>(view.FileGrid);
+            var targetRow = FindDescendants<DataGridRow>(grid)
+                .First(row => row.Item is LibraryFileRow file && ReferenceEquals(file.Tag, second));
+            var band = FindDescendants<Border>(targetRow)
+                .First(border => border.Name == LibraryBrowserView.PlaylistRowBandName);
+
+            // 実クリックと同じく OriginalSource を行帯（セル外）にする。
+            // 子要素への RaiseEvent ではトンネルがグリッドへ届かないことがあるため、
+            // OriginalSource だけ行帯にしてグリッドから流す。
+            var args = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
+            };
+            typeof(RoutedEventArgs)
+                .GetField(
+                    "_originalSource",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .SetValue(args, band);
+            grid.RaiseEvent(args);
+            Flush();
+
+            Assert.True(args.Handled, "セル外の行帯クリックが選択処理されていない。");
+            Assert.Same(second, view.SelectedSession);
+            Assert.Equal([second], view.SelectedSessions);
+            Assert.True(activations > 0, "行帯クリックで SessionActivated が起きていない。");
+
+            var up = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent,
+            };
+            view.RaiseEvent(up);
+            Flush();
+            window.Close();
+        });
+    }
+
     [Fact]
     public void MissingRegisteredFolders_ShowInTreeAndFavorites()
     {

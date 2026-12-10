@@ -7196,6 +7196,21 @@ internal sealed partial class LibraryBrowserView : UserControl
             {
                 e.Handled = true;
                 CaptureMouse();
+                return;
+            }
+
+            // セル外（末列右の余白＝行帯）は DataGrid 既定の SelectedItem 更新が走らない。
+            // 素のセルクリックと同じく、その行へ単一選択を移す。
+            if (FindAncestor<DataGridCell>(origin) is null)
+            {
+                e.Handled = true;
+                CaptureMouse();
+                if (!row.IsPlaylistSelected || _playlistSelectedRows.Count != 1)
+                {
+                    SelectOnlyPlaylistRow(row);
+                }
+
+                EnsureListFocused();
             }
 
             return;
