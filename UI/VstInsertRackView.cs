@@ -11,7 +11,7 @@ namespace MgaSonicAnvil.UI;
 
 /// <summary>
 /// ラウドネス左の VST インサート（最大 8・左右 4+4）。エディタ専用。
-/// Ctrl+クリックでバイパス。空スロットは認識済み一覧から選択。
+/// Ctrl+クリックでバイパス。Ctrl+Shift+クリックで全バイパス／全オン切替。空スロットは認識済み一覧から選択。
 /// 見た目はダイアログの OK／Cancel（<see cref="RoundedButton"/> + <see cref="ActionButtonLooks"/>）に揃える。
 /// </summary>
 internal sealed class VstInsertRackView : Grid
@@ -24,6 +24,7 @@ internal sealed class VstInsertRackView : Grid
     private readonly ComboBox _presetCombo;
     private readonly RoundedButton _presetSaveButton;
     private readonly RoundedButton _presetDeleteButton;
+    private readonly RoundedButton _allBypassButton;
     private DocumentSession? _session;
     private Action? _onChanged;
     private Action<int>? _openEditor;
@@ -210,13 +211,32 @@ internal sealed class VstInsertRackView : Grid
         _presetDeleteButton.HorizontalAlignment = HorizontalAlignment.Stretch;
         _presetDeleteButton.VerticalAlignment = VerticalAlignment.Stretch;
 
+        // Delete 右の小型電源（オレンジ）。全バイパス／全オン（Ctrl+Shift+クリックと同じ）。
+        _allBypassButton = CreateRackButton(
+            UiStrings.LabelVstInsertAllBypass,
+            UiStrings.TooltipVstInsertAllBypass,
+            accent: false,
+            onClick: ToggleAllBypass);
+        ApplyAllBypassButtonLook();
+        _allBypassButton.FontSize = fontSize;
+        _allBypassButton.FontWeight = FontWeights.Normal;
+        _allBypassButton.MinHeight = 0;
+        _allBypassButton.MinWidth = 0;
+        _allBypassButton.Margin = cellMargin;
+        _allBypassButton.Padding = new Thickness(2, 0, 2, 0);
+        _allBypassButton.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _allBypassButton.VerticalAlignment = VerticalAlignment.Stretch;
+
         var presetActions = new Grid();
         presetActions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         presetActions.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        presetActions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         Grid.SetColumn(_presetSaveButton, 0);
         Grid.SetColumn(_presetDeleteButton, 1);
+        Grid.SetColumn(_allBypassButton, 2);
         presetActions.Children.Add(_presetSaveButton);
         presetActions.Children.Add(_presetDeleteButton);
+        presetActions.Children.Add(_allBypassButton);
 
         Grid.SetColumn(_presetCombo, 0);
         Grid.SetColumn(presetActions, 1);
@@ -346,6 +366,14 @@ internal sealed class VstInsertRackView : Grid
         button.InvalidateVisual();
     }
 
+    /// <summary>電源ボタン。永続スロットと同系オレンジ、枠はラック他ボタンと同じ 1px。</summary>
+    private void ApplyAllBypassButtonLook()
+    {
+        ActionButtonLooks.ApplyOrange(_allBypassButton);
+        _allBypassButton.BorderSize = 1;
+        _allBypassButton.InvalidateVisual();
+    }
+
     /// <summary>
     /// 永続化中はオレンジ（空きでも番号だけ表示）。未永続の空きはグレー、通常の使用中は青。
     /// </summary>
@@ -472,6 +500,9 @@ internal sealed class VstInsertRackView : Grid
         _presetDeleteButton.Content = UiStrings.LabelVstInsertPresetDelete;
         _presetDeleteButton.ToolTip = UiStrings.TooltipVstInsertPresetDelete;
         ApplyRackLook(_presetDeleteButton, accent: false);
+        _allBypassButton.Content = UiStrings.LabelVstInsertAllBypass;
+        _allBypassButton.ToolTip = UiStrings.TooltipVstInsertAllBypass;
+        ApplyAllBypassButtonLook();
         if (_presetCombo.ContextMenu?.Items.OfType<MenuItem>().FirstOrDefault() is { } rename)
         {
             rename.Header = UiStrings.LabelVstInsertPresetRename;
@@ -572,6 +603,38 @@ internal sealed class VstInsertRackView : Grid
         }
 
         _presetSaveButton.IsEnabled = CanSavePreset(selected);
+        UpdateAllBypassButtonLook();
+    }
+
+    /// <summary>
+    /// 電源ボタン。使用中スロットが無ければ無効。全バイパス時はスロット同様に薄く。
+    /// </summary>
+    private void UpdateAllBypassButtonLook()
+    {
+        var anyFilled = false;
+        var anyOn = false;
+        if (_session is not null)
+        {
+            var slots = _session.VstInserts.Slots;
+            for (var i = 0; i < VstInsertChain.MaxSlots; i++)
+            {
+                var slot = slots[i];
+                if (slot.IsEmpty)
+                {
+                    continue;
+                }
+
+                anyFilled = true;
+                if (!slot.Bypassed)
+                {
+                    anyOn = true;
+                    break;
+                }
+            }
+        }
+
+        _allBypassButton.IsEnabled = anyFilled;
+        _allBypassButton.Opacity = anyFilled && !anyOn ? 0.55 : 1;
     }
 
     /// <summary>
@@ -933,7 +996,7 @@ internal sealed class VstInsertRackView : Grid
             return;
         }
 
-        // Ctrl+クリックはバイパス。ドラッグは開始しない。
+        // Ctrl+クリック／Ctrl+Shift+クリックはバイパス操作。ドラッグは開始しない。
         if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
             return;
@@ -1159,7 +1222,15 @@ internal sealed class VstInsertRackView : Grid
             return;
         }
 
-        if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        var mods = Keyboard.Modifiers;
+        if ((mods & (ModifierKeys.Control | ModifierKeys.Shift))
+            == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            ToggleAllBypass();
+            return;
+        }
+
+        if ((mods & ModifierKeys.Control) == ModifierKeys.Control)
         {
             ToggleBypass(index);
             return;
@@ -1209,6 +1280,57 @@ internal sealed class VstInsertRackView : Grid
 
         slot.Bypassed = !slot.Bypassed;
         SyncPersistedBypass(index, slot.Bypassed);
+        Refresh();
+        _onChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// 使用中スロットを一括切替。1 つでもオンなら全バイパス、全部バイパスなら全オン。
+    /// </summary>
+    private void ToggleAllBypass()
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        var slots = _session.VstInserts.Slots;
+        var anyFilled = false;
+        var anyOn = false;
+        for (var i = 0; i < VstInsertChain.MaxSlots; i++)
+        {
+            var slot = slots[i];
+            if (slot.IsEmpty)
+            {
+                continue;
+            }
+
+            anyFilled = true;
+            if (!slot.Bypassed)
+            {
+                anyOn = true;
+                break;
+            }
+        }
+
+        if (!anyFilled)
+        {
+            return;
+        }
+
+        var bypass = anyOn;
+        for (var i = 0; i < VstInsertChain.MaxSlots; i++)
+        {
+            var slot = slots[i];
+            if (slot.IsEmpty || slot.Bypassed == bypass)
+            {
+                continue;
+            }
+
+            slot.Bypassed = bypass;
+            SyncPersistedBypass(i, bypass);
+        }
+
         Refresh();
         _onChanged?.Invoke();
     }

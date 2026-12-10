@@ -316,6 +316,11 @@ internal static partial class UiStrings
         "Delete the selected preset");
     public static string LabelVstInsertPresetSave => Get("Save", "Save");
     public static string LabelVstInsertPresetDelete => Get("Delete", "Delete");
+    /// <summary>電源記号（U+23FB）。全バイパス／全オン切替ボタン用。</summary>
+    public static string LabelVstInsertAllBypass => "\u23FB";
+    public static string TooltipVstInsertAllBypass => Get(
+        "全バイパス／全オン切替（Ctrl+Shift+クリックと同じ）",
+        "Bypass all / enable all (same as Ctrl+Shift+click)");
     public static string LabelVstInsertPresetRename => Get("名前を変更(_R)", "_Rename");
     public static string TitleVstInsertPresetSave => Get("プリセットを保存", "Save Preset");
     public static string TitleVstInsertPresetRename => Get("プリセット名を変更", "Rename Preset");
@@ -360,11 +365,11 @@ internal static partial class UiStrings
     public static string LabelVstInsertVendorUnknown => Get("（メーカー不明）", "(Unknown vendor)");
     public static string LabelVstInsertCategoryUnknown => Get("Other", "Other");
     public static string TooltipVstInsertSlot => Get(
-        "クリックでインサート／全てのタブにインサート / Ctrl+Shift+1–8 でも操作",
-        "Click for Insert / Insert to All Tabs / also Ctrl+Shift+1–8");
+        "クリックでインサート／全てのタブにインサート / Ctrl+Shift+クリックで全バイパス・全オン / Ctrl+Shift+1–8 でも操作",
+        "Click for Insert / Insert to All Tabs / Ctrl+Shift+click to bypass all / enable all / also Ctrl+Shift+1–8");
     public static string TooltipVstInsertSlotFilled => Get(
-        "クリックで UI / 空きスロットへドラッグで移動（使用中どうしは入れ替え） / 右クリックでメニュー / Ctrl+クリックでバイパス / Ctrl+Shift+1–8 でも操作",
-        "Click for UI / drag to an empty slot to move (swap if occupied) / right-click for menu / Ctrl+click to bypass / also Ctrl+Shift+1–8");
+        "クリックで UI / 空きスロットへドラッグで移動（使用中どうしは入れ替え） / 右クリックでメニュー / Ctrl+クリックでバイパス / Ctrl+Shift+クリックで全バイパス・全オン / Ctrl+Shift+1–8 でも操作",
+        "Click for UI / drag to an empty slot to move (swap if occupied) / right-click for menu / Ctrl+click to bypass / Ctrl+Shift+click to bypass all / enable all / also Ctrl+Shift+1–8");
     public static string ErrorVstInsertLoadFailed => Get(
         "プラグインを読み込めませんでした。",
         "Could not load the plug-in.");
