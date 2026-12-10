@@ -2965,7 +2965,55 @@ public partial class MainWindow
             return true;
         }
 
+        if (key == Key.Q && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            MinimizeAfterClearingWorkspace();
+            return true;
+        }
+
         return true;
+    }
+
+    /// <summary>
+    /// Ctrl+Shift+Q。プレイヤーならプレイリストを空に、エディタなら全タブを閉じたあと最小化。
+    /// 未保存があれば確認し、キャンセル時は最小化しない。アプリは終了しない。
+    /// プレイヤーで空にしたあとはライブラリツリーへフォーカスを戻す
+    /// （最小化直後の遅延 Focus は失敗するので、同期 Focus と復元時の再要求を併用する）。
+    /// </summary>
+    private void MinimizeAfterClearingWorkspace()
+    {
+        var player = IsLibraryMaximized;
+        var cleared = player
+            ? TryClearLibrarySessions()
+            : TryCloseAllTabs();
+        if (!cleared)
+        {
+            return;
+        }
+
+        if (player && _sessions.Count == 0)
+        {
+            // RequestExplorerFocus は BeginInvoke のため、直後の最小化で Focus が落ちる。
+            LibraryBrowser.FocusExplorer();
+            _focusLibraryExplorerOnRestore = true;
+        }
+
+        WindowState = WindowState.Minimized;
+    }
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        if (!_focusLibraryExplorerOnRestore || WindowState == WindowState.Minimized)
+        {
+            return;
+        }
+
+        _focusLibraryExplorerOnRestore = false;
+        if (IsLibraryMaximized && _sessions.Count == 0)
+        {
+            LibraryBrowser.RequestExplorerFocus();
+        }
     }
 
     private bool TryProcessEscapeShortcut(Key key, ModifierKeys modifiers)
@@ -3214,6 +3262,12 @@ public partial class MainWindow
         if (key == Key.Q && modifiers == ModifierKeys.Control)
         {
             Close();
+            return true;
+        }
+
+        if (key == Key.Q && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            MinimizeAfterClearingWorkspace();
             return true;
         }
 

@@ -303,6 +303,30 @@ public partial class MainWindow
 
     private void CloseAllTabs() => CloseTabs(_sessions.ToArray());
 
+    /// <summary>すべて閉じたら true。保存確認でキャンセルされたら false。</summary>
+    private bool TryCloseAllTabs()
+    {
+        if (_sessions.Count == 0)
+        {
+            return true;
+        }
+
+        var drop = _sessions.ToArray();
+        var cancelled = false;
+        RunCloseBatch(drop, () =>
+        {
+            foreach (var session in drop)
+            {
+                if (!CloseSession(session))
+                {
+                    cancelled = true;
+                    return;
+                }
+            }
+        });
+        return !cancelled;
+    }
+
     /// <summary>全タブを選択する。タイル検索フィルター中は検索でヒットしたタブだけ選ぶ。</summary>
     private void SelectAllTabs()
     {

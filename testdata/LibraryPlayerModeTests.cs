@@ -437,6 +437,7 @@ public sealed class LibraryPlayerModeTests
         Assert.True(LibraryPlayerMode.AllowsKey(Key.F4, ModifierKeys.Alt));
         Assert.True(LibraryPlayerMode.AllowsKey(Key.Space, ModifierKeys.Alt));
         Assert.True(LibraryPlayerMode.AllowsKey(Key.Q, ModifierKeys.Control));
+        Assert.True(LibraryPlayerMode.AllowsKey(Key.Q, ModifierKeys.Control | ModifierKeys.Shift));
         Assert.True(LibraryPlayerMode.AllowsKey(Key.O, ModifierKeys.Control));
         Assert.True(LibraryPlayerMode.AllowsKey(Key.O, ModifierKeys.Control | ModifierKeys.Shift));
         Assert.True(LibraryPlayerMode.AllowsKey(Key.C, ModifierKeys.Control | ModifierKeys.Shift));
@@ -740,6 +741,7 @@ public sealed class LibraryPlayerModeTests
         Assert.False(LibraryPlayerMode.BlocksExplorerKey(Key.Tab, ModifierKeys.Shift));
         Assert.False(LibraryPlayerMode.BlocksExplorerKey(Key.F10, ModifierKeys.None));
         Assert.False(LibraryPlayerMode.BlocksExplorerKey(Key.Q, ModifierKeys.Control));
+        Assert.False(LibraryPlayerMode.BlocksExplorerKey(Key.Q, ModifierKeys.Control | ModifierKeys.Shift));
         Assert.False(LibraryPlayerMode.BlocksExplorerKey(Key.O, ModifierKeys.Control));
         Assert.False(LibraryPlayerMode.BlocksExplorerKey(Key.O, ModifierKeys.Control | ModifierKeys.Shift));
         Assert.False(LibraryPlayerMode.BlocksExplorerKey(Key.C, ModifierKeys.Control | ModifierKeys.Shift));

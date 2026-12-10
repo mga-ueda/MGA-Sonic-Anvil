@@ -290,6 +290,8 @@ internal static class LibraryPlayerMode
             (Key.O, ModifierKeys.Control) => true,
             (Key.O, ModifierKeys.Control | ModifierKeys.Shift) => true,
             (Key.Q, ModifierKeys.Control) => true,
+            // プレイリストを空にして最小化（終了しない）。
+            (Key.Q, ModifierKeys.Control | ModifierKeys.Shift) => true,
             (Key.C, ModifierKeys.Control) => true,
             (Key.C, ModifierKeys.Control | ModifierKeys.Shift) => true,
             (Key.Z, ModifierKeys.Control) => true,
@@ -801,7 +803,8 @@ internal static class LibraryPlayerMode
             return true;
         }
 
-        if ((key == Key.Q && modifiers == ModifierKeys.Control)
+        if ((key == Key.Q && modifiers is ModifierKeys.Control
+                or (ModifierKeys.Control | ModifierKeys.Shift))
             || (key == Key.S && modifiers == AltShift))
         {
             return false;

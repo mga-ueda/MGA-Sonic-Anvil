@@ -44,6 +44,8 @@ public partial class MainWindow
     private DocumentSession? _libraryFolderPlaySession;
     /// <summary>プレイリスト置換中は空セッションで既定ウォッシュへ落とさない。</summary>
     private bool _libraryHoldJacketWash;
+    /// <summary>Ctrl+Shift+Q で空にして最小化したあと、復元時にツリーへフォーカスする。</summary>
+    private bool _focusLibraryExplorerOnRestore;
     /// <summary>追加バッチ中に要求された背景色替え。完了時に 1 回だけ Apply する。</summary>
     private DocumentSession? _pendingLibraryWashSession;
     private Task<LibraryBrowserView.PreparedArtworkPresentation>? _pendingLibraryWashPrepare;
