@@ -6210,7 +6210,13 @@ internal sealed partial class LibraryBrowserView : UserControl
                 }
 
                 _appendActivateDeferDepth = 0;
-                _deferActivate = _appendActivateDeferRestore;
+                var restore = _appendActivateDeferRestore;
+                _appendActivateDeferRestore = false;
+                // 追加前から defer だったときも、そのあいだに Complete が先に走って
+                // false になっているなら復活させない。旧実装の `_deferActivate = restore`
+                // は解除コールバック消失後に true を戻し、起動直後のラウドネス差し替え＋
+                // Append 競合で選択／クリックを固めていた。
+                _deferActivate = restore && _deferActivate;
             },
             DispatcherPriority.ContextIdle);
     }

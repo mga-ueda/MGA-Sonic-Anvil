@@ -1688,6 +1688,22 @@ public sealed class LibraryPlayerModeTests
     }
 
     [Fact]
+    public void FadeElementOpacity_SetsHitTestEvenWhenOpacityAlreadyMatches()
+    {
+        RunSta(() =>
+        {
+            var box = new Rectangle { Opacity = 1, IsHitTestVisible = false };
+            // 不透明度が目標値でも hitTestVisible は先に反映する（早期 return で飛ばさない）。
+            LibraryPlayerMode.FadeElementOpacity(box, 1, instant: true, hitTestVisible: true);
+            Assert.True(box.IsHitTestVisible);
+            Assert.Equal(1, box.Opacity);
+
+            LibraryPlayerMode.FadeElementOpacity(box, 1, instant: true, hitTestVisible: false);
+            Assert.False(box.IsHitTestVisible);
+        });
+    }
+
+    [Fact]
     public void NeedsInstantOpaqueSnap_OnlyWhenFadingOrBelowOne()
     {
         RunSta(() =>

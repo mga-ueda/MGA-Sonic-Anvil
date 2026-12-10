@@ -18,6 +18,21 @@ namespace MgaSonicAnvil.UI;
 
 public partial class MainWindow
 {
+    /// <summary>
+    /// 前面クローム隠れ中のプレイリスト破壊操作ブロック。
+    /// フラグが古いまま残っているときは一度同期してから判定する（起動直後の固着対策）。
+    /// </summary>
+    private bool BlocksPlaylistMutationWhileChromeHidden()
+    {
+        if (!LibraryPlayerMode.BlocksPlaylistMutationWhileChromeHidden(_playlistVideoChromeVisible))
+        {
+            return false;
+        }
+
+        SyncPlaylistVideoChromeFade();
+        return LibraryPlayerMode.BlocksPlaylistMutationWhileChromeHidden(_playlistVideoChromeVisible);
+    }
+
     private void SyncPlaylistVideoChromeFade()
     {
         SyncPlayerScratchEnabled();
@@ -81,6 +96,13 @@ public partial class MainWindow
             // 状態フラグは見えるのに Opacity が固まったまま、を起こさない。
             // フェードイン中の再 Sync（DimPreview の StateChanged ＋直後の Sync など）では触らない。
             EnsurePlaylistVideoChromeOpaque();
+        }
+
+        // 前面 UI を出す判定のときは、フェード中でもヒットだけは通す。
+        // Opacity 修復を HasAnimatedProperties で見送っても、選択不能のまま残さない。
+        if (visible)
+        {
+            EnsurePlaylistVideoChromeHitTestVisible();
         }
 
         ApplyVideoOverlayBottomFlush(hide);
@@ -245,10 +267,35 @@ public partial class MainWindow
             {
                 LibraryPlayerMode.FadeElementOpacity(target, 1, instant: true, hitTestVisible: true);
             }
+            else if (!target.IsHitTestVisible)
+            {
+                // 不透明度アニメは触らず、ヒットだけ戻す。
+                target.IsHitTestVisible = true;
+            }
         }
 
         RestoreStatusBarAfterVideoOverlay();
         ApplyMainMenuBarVisibility();
+    }
+
+    /// <summary>
+    /// 前面クロームを出す状態なのに IsHitTestVisible=false のまま残ると、
+    /// プレイリストの行選択／全選択が再起動まで効かなくなる。
+    /// </summary>
+    private void EnsurePlaylistVideoChromeHitTestVisible()
+    {
+        foreach (var target in PlaylistVideoChromeTargets())
+        {
+            if (ReferenceEquals(target, StatusBarHost))
+            {
+                continue;
+            }
+
+            if (!target.IsHitTestVisible)
+            {
+                target.IsHitTestVisible = true;
+            }
+        }
     }
 
     /// <summary>

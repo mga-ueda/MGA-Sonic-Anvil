@@ -260,6 +260,45 @@ public sealed class LibraryBrowserSelectionTests
     }
 
     [Fact]
+    public void RefreshLoudnessRows_ThenAppendBeforeIdle_ClearsDeferActivate()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var first = Session("aaa.wav");
+            var second = Session("bbb.wav");
+            var third = Session("ccc.wav");
+            var view = new LibraryBrowserView();
+            view.SetSessions([first], first, [first]);
+            Flush();
+            Assert.False(view.IsActivateDeferred);
+
+            // 起動直後と同じく、ラウドネス差し替えの Stabilize と複数 Append が
+            // Idle 前に重なると、旧実装では _deferActivate が true のまま残った。
+            first.Document.ApplyTags(
+                first.Document.Tags.WithFileLoudness(
+                    new FileLoudness(-12f, -16f, -9f, 4f, -1f)));
+            view.RefreshLoudnessRows([first]);
+            view.AppendSessions([second, third], select: null);
+            // ApplicationIdle まで待つと Loudness 計測待ちで長くなり得るので、
+            // defer 解除に使う ContextIdle だけ回す。
+            for (var i = 0; i < 8; i++)
+            {
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            }
+
+            view.FlushPlaylistMoveDefer();
+            Assert.False(view.IsActivateDeferred);
+            DocumentSession? activated = null;
+            view.SessionActivated += (_, session) => activated = session;
+            view.SimulatePlaylistGridSelectForTests(third);
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            Assert.Same(third, activated);
+            Assert.Same(third, view.SelectedSession);
+        });
+    }
+
+    [Fact]
     public void UpdateSessionRow_Artwork_KeepsSelectionAndItemsSource()
     {
         RunSta(() =>

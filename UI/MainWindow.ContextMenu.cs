@@ -999,7 +999,7 @@ public partial class MainWindow
 
         // 前面 UI 隠れ中でもツリー／お気に入りのメニューは出す。
         // リストの「プレイリストからクリア」だけは、見えない選択を消す事故になるので出さない。
-        if (LibraryPlayerMode.BlocksPlaylistMutationWhileChromeHidden(_playlistVideoChromeVisible)
+        if (BlocksPlaylistMutationWhileChromeHidden()
             && LibraryBrowser.IsListKeyboardFocused)
         {
             return true;

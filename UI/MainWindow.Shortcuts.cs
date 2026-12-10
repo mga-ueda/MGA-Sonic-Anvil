@@ -2688,8 +2688,7 @@ public partial class MainWindow
             {
                 if (!isRepeat)
                 {
-                    if (LibraryPlayerMode.BlocksPlaylistMutationWhileChromeHidden(
-                            _playlistVideoChromeVisible))
+                    if (BlocksPlaylistMutationWhileChromeHidden())
                     {
                         return true;
                     }
@@ -2836,8 +2835,7 @@ public partial class MainWindow
             if (key == Key.A && modifiers is ModifierKeys.Control or (ModifierKeys.Control | ModifierKeys.Shift))
             {
                 // 動画本再生など前面 UI 隠れ中は全選択しない（続けて Delete で空にする事故を防ぐ）。
-                if (LibraryPlayerMode.BlocksPlaylistMutationWhileChromeHidden(
-                        _playlistVideoChromeVisible))
+                if (BlocksPlaylistMutationWhileChromeHidden())
                 {
                     return true;
                 }
@@ -2848,8 +2846,7 @@ public partial class MainWindow
 
             if (LibraryPlayerMode.IsSelectSameColor(key, modifiers))
             {
-                if (LibraryPlayerMode.BlocksPlaylistMutationWhileChromeHidden(
-                        _playlistVideoChromeVisible))
+                if (BlocksPlaylistMutationWhileChromeHidden())
                 {
                     return true;
                 }
@@ -2869,8 +2866,7 @@ public partial class MainWindow
             // リストから外すだけ（ディスクは消さない）。選択中マーカーの Delete は上で処理済み。
             if (key == Key.Delete && modifiers == ModifierKeys.None)
             {
-                if (LibraryPlayerMode.BlocksPlaylistMutationWhileChromeHidden(
-                        _playlistVideoChromeVisible))
+                if (BlocksPlaylistMutationWhileChromeHidden())
                 {
                     return true;
                 }

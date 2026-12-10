@@ -270,8 +270,7 @@ public partial class MainWindow
                 LibraryBrowser.ToggleCheckSelectMode();
                 break;
             case WaveMenuCommand.InvertPlaylistSelection:
-                if (!LibraryPlayerMode.BlocksPlaylistMutationWhileChromeHidden(
-                        _playlistVideoChromeVisible))
+                if (!BlocksPlaylistMutationWhileChromeHidden())
                 {
                     LibraryBrowser.InvertPlaylistSelection();
                 }

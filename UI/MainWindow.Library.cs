@@ -2170,7 +2170,7 @@ public partial class MainWindow
     private void RemoveLibrarySelectedFromList()
     {
         // 前面 UI 隠れ中は Delete／メニューの「プレイリストからクリア」も効かせない。
-        if (LibraryPlayerMode.BlocksPlaylistMutationWhileChromeHidden(_playlistVideoChromeVisible))
+        if (BlocksPlaylistMutationWhileChromeHidden())
         {
             return;
         }
@@ -2530,6 +2530,11 @@ public partial class MainWindow
         }
 
         await PlayLibrarySessionAsync(first, keepAmbientGlow: keepGlow).ConfigureAwait(true);
+
+        // 起動直後のラウドネス差し替え／Append 競合で _deferActivate やヒットテストが
+        // 固まることがある。再生開始後にもう一度前面 UI と選択 defer を整える。
+        SyncPlaylistVideoChromeFade();
+        LibraryBrowser.FlushPlaylistMoveDefer();
     }
 
     private bool LibraryEnterPlaybackStillPending(int generation) =>
