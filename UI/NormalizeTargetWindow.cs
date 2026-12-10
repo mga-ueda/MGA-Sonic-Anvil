@@ -140,6 +140,7 @@ internal sealed class NormalizeTargetWindow : Window
             DisplayMemberPath = nameof(PresetItem.Name),
             SelectedValuePath = nameof(PresetItem.Id),
         };
+        ImeComposition.Disable(_presetCombo);
         _presetCombo.SetResourceReference(StyleProperty, "LibraryComboBoxStyle");
         _presetCombo.SetResourceReference(ItemsControl.ItemContainerStyleProperty, "DarkComboBoxItemStyle");
         _presetCombo.SelectionChanged += (_, _) =>
@@ -277,6 +278,12 @@ internal sealed class NormalizeTargetWindow : Window
 
         // Owner が SetForegroundWindow 済みだと Activate だけでは足りないことがある。
         // 起動時の初期フォーカスはプリセット。モード切替（Alt+K 等）は FocusActiveTarget。
+        // ユーザーが既にラジオ／ターゲットを触っているときは奪い返さない。
+        if (AnyTargetFocused() || AnyModeRadioFocused())
+        {
+            return;
+        }
+
         ForegroundActivation.BringToFront(this);
         FocusPresetCombo();
         if (!IsKeyboardFocusWithin)
@@ -414,11 +421,24 @@ internal sealed class NormalizeTargetWindow : Window
         var radio = ModeRadio(mode);
         if (radio.IsChecked == true)
         {
-            OnModeRadioActivated(mode);
-            return;
+            ApplyMode(mode, syncRadios: true);
+        }
+        else
+        {
+            // Checked → OnModeRadioActivated（遅延 ApplyMode）。
+            radio.IsChecked = true;
         }
 
-        radio.IsChecked = true;
+        // キー切替だけターゲット欄へ。Checked／マウス処理の外へ遅らせる。
+        Dispatcher.BeginInvoke(
+            () =>
+            {
+                if (IsVisible && ModeRadio(mode).IsChecked == true)
+                {
+                    FocusActiveTarget();
+                }
+            },
+            DispatcherPriority.Input);
     }
 
     private void OnModeRadioActivated(NormalizeMode mode)
@@ -428,11 +448,20 @@ internal sealed class NormalizeTargetWindow : Window
             return;
         }
 
-        SetMode(mode);
-        // ラジオ選択直後から ↑↓ でそのターゲットを触れるよう、対応する欄へフォーカスする。
-        // プリセット Combo の SelectionChanged→SyncRadios ではフォーカスを動かさない。
-        // EnsureDialogFocus は起動用（プリセット）なので、ここではターゲット欄へ直接移す。
-        FocusActiveTarget();
+        // Checked／マウスクリック再入中に SyncRadios・Combo・Focus しない。
+        // WPF が既にラジオ状態を更新済みなので syncRadios: false。
+        var selected = mode;
+        Dispatcher.BeginInvoke(
+            () =>
+            {
+                if (!IsVisible || ModeRadio(selected).IsChecked != true)
+                {
+                    return;
+                }
+
+                ApplyMode(selected, syncRadios: false);
+            },
+            DispatcherPriority.Input);
     }
 
     private RadioButton ModeRadio(NormalizeMode mode) =>
@@ -663,11 +692,17 @@ internal sealed class NormalizeTargetWindow : Window
         return shift ? 1 : 0.1;
     }
 
-    private void SetMode(NormalizeMode mode)
+    private void SetMode(NormalizeMode mode) => ApplyMode(mode, syncRadios: true);
+
+    private void ApplyMode(NormalizeMode mode, bool syncRadios)
     {
         if (_mode == mode)
         {
-            SyncRadios();
+            if (syncRadios)
+            {
+                SyncRadios();
+            }
+
             PaintReadings();
             return;
         }
@@ -675,7 +710,11 @@ internal sealed class NormalizeTargetWindow : Window
         _mode = mode;
         _activePresetId = PresetBlankId;
         ClearPresetSelection();
-        SyncRadios();
+        if (syncRadios)
+        {
+            SyncRadios();
+        }
+
         PaintReadings();
         PersistSettings(saveToDisk: false);
     }
@@ -1212,9 +1251,14 @@ internal sealed class NormalizeTargetWindow : Window
 
     private static RadioButton CreateRadio(string content, bool isChecked)
     {
+        // 文字列 Content の _ は AccessText／AccessKey になる。
+        // マウスクリックと AccessKey が重なると IME 環境で落ちることがあるので TextBlock にする。
+        // Alt+K／R／L は OnWindowPreviewKeyDown → ActivateMode で処理する。
+        var caption = new TextBlock { Text = FormatRadioCaption(content) };
+        caption.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryForeBrush");
         var radio = new RadioButton
         {
-            Content = content,
+            Content = caption,
             IsChecked = isChecked,
             GroupName = "NormalizeMode",
             VerticalContentAlignment = VerticalAlignment.Center,
@@ -1222,10 +1266,27 @@ internal sealed class NormalizeTargetWindow : Window
             IsTabStop = true,
         };
         radio.SetResourceReference(ForegroundProperty, "PrimaryForeBrush");
-        var access = new Style(typeof(AccessText));
-        access.Setters.Add(new Setter(TextElement.ForegroundProperty, new DynamicResourceExtension("PrimaryForeBrush")));
-        radio.Resources.Add(typeof(AccessText), access);
         return radio;
+    }
+
+    /// <summary>AccessKey 用の <c>_</c> だけ外し、日本語の <c>(K)</c> 表記は残す。</summary>
+    private static string FormatRadioCaption(string label)
+    {
+        if (string.IsNullOrEmpty(label))
+        {
+            return label;
+        }
+
+        if (label.Length >= 4
+            && label[^1] == ')'
+            && label[^3] == '_'
+            && label[^4] == '('
+            && char.IsLetterOrDigit(label[^2]))
+        {
+            return string.Concat(label.AsSpan(0, label.Length - 3), label.AsSpan(label.Length - 2));
+        }
+
+        return label.Replace("_", string.Empty, StringComparison.Ordinal);
     }
 
     private static Label CreateAccessLabel(string text, UIElement target, double minWidth)
