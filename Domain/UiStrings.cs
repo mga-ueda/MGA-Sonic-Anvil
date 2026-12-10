@@ -2685,6 +2685,17 @@ internal static partial class UiStrings
 
     public static string FormatChannels(int channels) => $"{Math.Max(0, channels)}ch";
 
+    /// <summary>ステータスバー用。挿入プラグインの getLatencySamples 合計を ms 表示。</summary>
+    public static string FormatPluginLatency(int frames, int sampleRate)
+    {
+        var rate = Math.Max(1, sampleRate);
+        var ms = Math.Max(0, frames) * 1000.0 / rate;
+        var rounded = Math.Round(ms, 1, MidpointRounding.AwayFromZero);
+        var value = rounded.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+            + LabelMs;
+        return "Latency " + value;
+    }
+
     public static string FormatFileBytes(long bytes)
     {
         if (bytes < 0)

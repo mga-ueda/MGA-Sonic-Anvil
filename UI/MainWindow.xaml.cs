@@ -1070,6 +1070,7 @@ public partial class MainWindow : Window
             });
             StatusOpenProgress.Visibility = Visibility.Visible;
             StatusOpenProgress.Value = _openStatusRatio;
+            RefreshStatusPluginLatency();
             RefreshExportEnabled();
             RefreshTitle();
             return;
@@ -1079,6 +1080,7 @@ public partial class MainWindow : Window
         StatusOpenProgress.Value = 0;
         if (_document is null)
         {
+            RefreshStatusPluginLatency();
             RefreshExportEnabled();
             SyncTransportPosition(0);
             RefreshTitle();
@@ -1124,9 +1126,38 @@ public partial class MainWindow : Window
             AppendStatusActiveDocument(normal, edited);
         }
 
+        RefreshStatusPluginLatency();
+
         RefreshExportEnabled();
         SyncTransportPosition();
         RefreshTitle();
+    }
+
+    /// <summary>
+    /// センターロック左。エディタで処理中の挿入プラグインがあるとき PDC を ms 表示。
+    /// プレイヤー／バイパス中は隠す。
+    /// </summary>
+    private void RefreshStatusPluginLatency()
+    {
+        if (!IsVstInsertUiEnabled()
+            || _player.VstInserts.PlayerBypass
+            || _activeSession is null
+            || !_activeSession.VstInserts.HasProcessableSlot)
+        {
+            StatusPluginLatency.Visibility = Visibility.Collapsed;
+            StatusPluginLatency.Text = string.Empty;
+            return;
+        }
+
+        var frames = _player.VstInserts.RefreshActiveLatency();
+        var rate = _player.OutputSampleRate;
+        if (rate < 1000)
+        {
+            rate = _document?.SampleRate ?? 48000;
+        }
+
+        StatusPluginLatency.Text = UiStrings.FormatPluginLatency(frames, rate);
+        StatusPluginLatency.Visibility = Visibility.Visible;
     }
 
     /// <summary>

@@ -107,6 +107,14 @@ public sealed class DurationFormatTests
     }
 
     [Fact]
+    public void FormatPluginLatency_ShowsMilliseconds()
+    {
+        Assert.Equal("Latency 12.5ms", UiStrings.FormatPluginLatency(600, 48000));
+        Assert.Equal("Latency 0.0ms", UiStrings.FormatPluginLatency(0, 48000));
+        Assert.Equal("Latency 1.0ms", UiStrings.FormatPluginLatency(44, 44100));
+    }
+
+    [Fact]
     public void FormatFileBytes_ShowsMegaMebiAndBytes()
     {
         Assert.Equal("1.00 MB (0.95 MiB / 1,000,000 B)", UiStrings.FormatFileBytes(1_000_000));

@@ -75,6 +75,7 @@ public partial class MainWindow
 
             CloseAllVstEditors(resumeAudioOnClose: false);
             SyncVstInsertRackUi();
+            RefreshStatus();
             return;
         }
 
@@ -148,6 +149,7 @@ public partial class MainWindow
         SyncVstInsertRackUi();
         CloseEditorsForEmptySlots(session?.VstInserts);
         SweepOrphanedVstEditors();
+        RefreshStatus();
         if (openEditorSlot is int slot && !player)
         {
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
