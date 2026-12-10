@@ -841,10 +841,6 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     internal Visibility ListFocusLineVisibility => _listFocusLine.Visibility;
 
-    internal Visibility StructureFocusLineVisibility => _structureFocusLine.Visibility;
-
-    internal Visibility StructureDetailFocusLineVisibility => _structureDetailFocusLine.Visibility;
-
     internal string ExplorerPaneTitle => _explorerLabel.Text;
 
     internal string FavoritesPaneTitle => _favoritesLabel.Text;
@@ -854,8 +850,6 @@ internal sealed partial class LibraryBrowserView : UserControl
     internal string HeaderStructurePaneTitle => _structureLabel.Text;
 
     internal TreeView HeaderStructureTree => _structureTree;
-
-    internal TextBox HeaderStructureDetail => _structureDetailBox;
 
     internal Dock PlaylistGroupDock => DockPanel.GetDock(_playlistGroupHost);
 
@@ -2703,9 +2697,6 @@ internal sealed partial class LibraryBrowserView : UserControl
 
         return false;
     }
-
-    internal string? OpenContextMenuHeader =>
-        OpenContextMenuItems.FirstOrDefault()?.Header as string;
 
     internal MenuItem[] OpenContextMenuItems
     {

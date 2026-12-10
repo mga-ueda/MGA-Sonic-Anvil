@@ -2695,22 +2695,6 @@ internal sealed partial class WaveformView : Grid
         SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void SelectRegion(WaveSelection range)
-    {
-        if (_document is null || range.IsEmpty)
-        {
-            return;
-        }
-
-        _keyboardSelectAnchor = range.StartFrame;
-        _document.Selection = range;
-        _document.CursorFrame = range.StartFrame;
-        _playheadFrame = range.StartFrame;
-        EnsureFrameVisible(range.StartFrame);
-        InvalidatePlayheadLayer();
-        SelectionChanged?.Invoke(this, EventArgs.Empty);
-    }
-
     public void BeginScrubAtFrame(long frame)
     {
         if (_document is null || _scrubbing)
@@ -5690,19 +5674,6 @@ internal sealed partial class WaveformView : Grid
         startHandle = new Rect(bar.X, bar.Y, handle, bar.Height);
         endHandle = new Rect(bar.Right - handle, bar.Y, handle, bar.Height);
         return true;
-    }
-
-    private bool TryHitRangeBar(WaveSelection range, Point pos)
-    {
-        if (_document is null || range.IsEmpty || ViewSpanFrames <= 0)
-        {
-            return false;
-        }
-
-        var bounds = new Rect(0, 0, ActualWidth, ActualHeight);
-        var lane = TimeLaneBounds(bounds);
-        return MarkerRolePaint.TryGetVisibleRangeRect(range, lane, _viewStart, ViewSpanFrames, out var bar)
-            && bar.Contains(pos);
     }
 
     internal static double ChannelScaleLeft(Rect bounds, bool showScaleLane) =>

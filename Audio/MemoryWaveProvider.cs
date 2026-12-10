@@ -291,8 +291,6 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     internal const double MaxMonitorDimDb = 0;
     internal static readonly float DefaultMonitorDimLinear =
         (float)Math.Pow(10, DefaultMonitorDimDb / 20.0);
-    /// <summary>互換用。規定 DIM の線形ゲイン。</summary>
-    internal static readonly float MonitorDimLinear = DefaultMonitorDimLinear;
     /// <summary>モニターローカット（ローシェルフ）の規定カットオフ（Hz）。RME Lo Cut と同様 20〜500。</summary>
     internal const double DefaultMonitorLowCutHz = 120;
     internal const double MinMonitorLowCutHz = 20;

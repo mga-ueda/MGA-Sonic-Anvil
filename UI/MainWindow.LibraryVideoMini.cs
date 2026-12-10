@@ -156,66 +156,6 @@ public partial class MainWindow
     private void ToggleLibraryMinimalChrome() =>
         ApplyLayoutPreset(WindowLayoutSlot.F9, fromUserShortcut: true);
 
-    /// <summary>ミニマム中の F9。通常のエディタへ戻す。F9 のウィンドウ位置は残す。</summary>
-    private void LeaveMinimalToEditor()
-    {
-        if (!IsLibraryMaximized || !_libraryMinimalChrome)
-        {
-            return;
-        }
-
-        SetWaveformMaximizeMode(WaveformMaximizeMode.Off);
-        if (IsLibraryMaximized)
-        {
-            return;
-        }
-
-        _libraryMinimalChrome = false;
-    }
-
-    /// <summary>ミニマム解除 → 通常の F10。F10 から。</summary>
-    private void LeaveLibraryMinimalChrome()
-    {
-        if (!IsLibraryMaximized || !_libraryMinimalChrome)
-        {
-            return;
-        }
-
-        PersistCurrentWindowPlacement();
-        _libraryMinimalChrome = false;
-        ApplyWaveformMaximizeChrome();
-        TryApplyCurrentModePlacement();
-        AppStorage.Save();
-        FocusLibraryPaneForPlaylist();
-    }
-
-    private void EnterLibraryMinimalChrome()
-    {
-        if (IsLibraryMaximized)
-        {
-            if (_libraryMinimalChrome)
-            {
-                return;
-            }
-
-            PersistCurrentWindowPlacement();
-            _libraryMinimalChrome = true;
-            ApplyWaveformMaximizeChrome();
-            TryApplyCurrentModePlacement();
-            AppStorage.Save();
-            LibraryBrowser.FocusList();
-            return;
-        }
-
-        var preservePlayback = IsPlaybackActive();
-        _libraryMinimalChrome = true;
-        SetWaveformMaximizeMode(
-            WaveformMaximizeMode.Library,
-            playFirstOnLibrary: !preservePlayback,
-            retainMinimalChrome: true);
-        LibraryBrowser.FocusList();
-    }
-
     /// <summary>動画ミニへ入る（F8／拡張子連動／引数）。プロキシは作らない。</summary>
     /// <param name="playFirstOnLibrary">
     /// プレイヤー突入時に先頭曲を自動再生するか。引数起動は false（後続の Open が対象を再生）。

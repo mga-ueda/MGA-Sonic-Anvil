@@ -1449,8 +1449,6 @@ public partial class MainWindow : Window
         PlaylistVideoSelText.Visibility = Visibility.Visible;
     }
 
-    private long VisibleCenterFrame() => VisibleCenterFrameAt(Overview.ViewStart);
-
     private long VisibleCenterFrameAt(double viewStart) =>
         (long)Math.Round(viewStart + Waveform.ViewSpanFrames * 0.5);
 

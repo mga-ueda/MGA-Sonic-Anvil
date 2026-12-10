@@ -100,8 +100,6 @@ public partial class MainWindow
         RestoreDefaultContentFocusAfterOverlay();
     }
 
-    private void OpenPath(string path) => OpenPaths([path]);
-
     private void OpenLaunchPaths(IReadOnlyList<string> paths)
     {
         if (paths.Count == 0)
