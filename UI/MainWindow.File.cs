@@ -126,7 +126,8 @@ public partial class MainWindow
         if (LaunchFiles.ContainsVideo(paths))
         {
             // 拡張子連動はプロキシ抑止つきの動画ミニ（F8 相当）で起動する。
-            EnterVideoMiniPlayer();
+            // 再生開始は続く OpenLaunchPathsAsync に任せ、退避プレイリスト先頭の誤再生を防ぐ。
+            EnterVideoMiniPlayer(playFirstOnLibrary: false);
             return;
         }
 
@@ -318,12 +319,38 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>プレイヤーで開ける音声（動画／PDF 以外）が含まれるか。</summary>
+    private static bool HasNonVisualPlayerOpenable(
+        IReadOnlyList<string> paths,
+        bool folderRecursive)
+    {
+        foreach (var path in AudioCodec.CollectPlayerOpenable(paths, folderRecursive))
+        {
+            if (!LibraryPlaylistDocuments.IsDocument(path))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private async Task OpenPathsAsync(
         IReadOnlyList<string> paths,
         bool launchDocuments = false,
         bool folderRecursive = true,
         bool libraryPlay = true)
     {
+        // 動画ミニ（引数／F8）中に音声だけを開くときは、ミニ窓 HUD のまま再生せず、
+        // アプリ起動時の規定モード（F9–F12）で波形を開く。
+        if (LibraryPlayerMode.ShouldLeaveVideoMiniForStartupModeOpen(
+                IsVideoMiniPlayerActive(),
+                hasAudioOpenable: HasNonVisualPlayerOpenable(paths, folderRecursive),
+                openIncludesVideo: LaunchFiles.ContainsVideo(paths)))
+        {
+            ApplyLayoutPreset(AppStorage.Settings.ResolvedLaunchMode(), forceReapply: true);
+        }
+
         var targets = (IsLibraryMaximized
                 ? (launchDocuments
                     ? AudioCodec.CollectLaunchOpenable(paths)

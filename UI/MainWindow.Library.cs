@@ -3886,20 +3886,32 @@ public partial class MainWindow
         }
 
         _libraryStopAfterTrack = stopAfterTrack;
-        var startFrame = fromStart
-            ? 0L
-            : LibraryPlayerMode.HoverResumeFrame(
-                LibraryBrowser.PlaylistVisualShown && LibraryBrowser.PlaylistVisualIsVideo,
-                LibraryBrowser.PlaylistVisualPlaying,
-                LibraryBrowser.IsPlaylistVisualSameSource(session.Document.SourcePath),
-                LibraryBrowser.PlaylistVisualPosition.TotalSeconds,
-                session.Document.SampleRate,
-                session.Document.FrameCount);
+        var sameClip = LibraryBrowser.IsPlaylistVisualSameSource(session.Document.SourcePath);
+        var visualShown = LibraryBrowser.PlaylistVisualShown && LibraryBrowser.PlaylistVisualIsVideo;
+        var visualPlaying = LibraryBrowser.PlaylistVisualPlaying;
+        var startFrame = LibraryPlayerMode.VisualPlaybackStartFrame(
+            fromStart,
+            visualShown,
+            visualPlaying,
+            sameClip,
+            LibraryBrowser.PlaylistVisualPosition.TotalSeconds,
+            session.Document.SampleRate,
+            session.Document.FrameCount);
         session.Document.CursorFrame = startFrame;
         Waveform.PlayheadFrame = startFrame;
         LibraryBrowser.ShowPlaylistVisual(session, play: true);
         _lastPlaybackStart = startFrame;
-        StartPlayback(startFrame, prerollSeconds: 0);
+        // 同クリップ本再生中の再オープンは映像クロックを維持しているので、先頭から StartPlayback しない。
+        if (!(visualShown && sameClip && visualPlaying && IsPlaybackActive()))
+        {
+            StartPlayback(startFrame, prerollSeconds: 0);
+        }
+
+        if (_videoLaunchPlacement)
+        {
+            ScheduleVideoMiniLaunchLayoutApply();
+        }
+
         _ = FillLibraryPeaksAsync(session);
     }
 
@@ -4015,8 +4027,8 @@ public partial class MainWindow
             && IsLibraryMaximized
             && (LibraryBrowser.PlaylistVisualIsVideo || LibraryBrowser.PlaylistVisualIsPdf))
         {
-            TryApplyVideoLaunchPlacement();
-            SignalVideoLaunchShowReady();
+            // エディタ全画面／同ソース再オープン後も、シーク余白などを原寸窓でやり直す。
+            ApplyVideoMiniLaunchLayoutIfReady();
             ScheduleLibraryWaveformPaint();
         }
 

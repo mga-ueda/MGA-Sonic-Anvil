@@ -102,7 +102,11 @@ public partial class MainWindow
                 return;
             }
 
-            if (playFirst)
+            // 動画ミニ引数起動では退避プレイリスト先頭ではなく、今回開いた／指定パスを再生する。
+            var launchPreferred = _videoLaunchPlacement
+                ? LaunchFiles.PreferOpened(opened, existingFirst)
+                : null;
+            if (playFirst && launchPreferred is null)
             {
                 SelectAndPlayFirstLibraryTrack(deferAmbientWash: deferWash);
                 _libraryPlayFirstPending = false;
@@ -110,7 +114,7 @@ public partial class MainWindow
                 return;
             }
 
-            var active = LaunchFiles.PreferOpened(opened, existingFirst);
+            var active = launchPreferred ?? LaunchFiles.PreferOpened(opened, existingFirst);
             if (IsLibraryMaximized && active is not null)
             {
                 LibraryBrowser.SetSessions(_sessions, active, [active]);
@@ -118,6 +122,7 @@ public partial class MainWindow
 
             if (active is not null)
             {
+                _libraryPlayFirstPending = false;
                 if (deferWash)
                 {
                     QueuePendingLibraryWash(active);

@@ -231,6 +231,31 @@ public sealed class LibraryPlayerModeTests
             hoverVideoShown: true, visualPlaying: false, sameClip: true, 1, 48000, 96000));
         Assert.Equal(48000, LibraryPlayerMode.HoverResumeFrame(
             hoverVideoShown: true, visualPlaying: false, sameClip: true, 1, 48000, 0));
+        // 本再生中の同クリップ再オープンは映像位置を維持（Hover は Playing で 0）。
+        Assert.Equal(48000, LibraryPlayerMode.VisualPlaybackStartFrame(
+            fromStart: false,
+            hoverVideoShown: true,
+            visualPlaying: true,
+            sameClip: true,
+            positionSeconds: 1,
+            sampleRate: 48000,
+            frameCount: 96000));
+        Assert.Equal(0, LibraryPlayerMode.VisualPlaybackStartFrame(
+            fromStart: true,
+            hoverVideoShown: true,
+            visualPlaying: true,
+            sameClip: true,
+            positionSeconds: 1,
+            sampleRate: 48000,
+            frameCount: 96000));
+        Assert.Equal(48000, LibraryPlayerMode.VisualPlaybackStartFrame(
+            fromStart: false,
+            hoverVideoShown: true,
+            visualPlaying: false,
+            sameClip: true,
+            positionSeconds: 1,
+            sampleRate: 48000,
+            frameCount: 96000));
         Assert.Equal(TimeSpan.FromSeconds(2.5), LibraryPlayerMode.VisualPlayPosition(
             TimeSpan.FromSeconds(1),
             elapsedSeconds: 1.5,
@@ -1030,6 +1055,15 @@ public sealed class LibraryPlayerModeTests
             videoMiniPlayer: true, player: false));
         Assert.False(LibraryPlayerMode.HidesChromeForVideoFileLaunch(
             videoMiniPlayer: false, player: true));
+        // 動画ミニ中に音声だけ開く → 規定起動モードへ。動画を含む起動はミニ維持。
+        Assert.True(LibraryPlayerMode.ShouldLeaveVideoMiniForStartupModeOpen(
+            videoMiniActive: true, hasAudioOpenable: true, openIncludesVideo: false));
+        Assert.False(LibraryPlayerMode.ShouldLeaveVideoMiniForStartupModeOpen(
+            videoMiniActive: true, hasAudioOpenable: true, openIncludesVideo: true));
+        Assert.False(LibraryPlayerMode.ShouldLeaveVideoMiniForStartupModeOpen(
+            videoMiniActive: true, hasAudioOpenable: false, openIncludesVideo: false));
+        Assert.False(LibraryPlayerMode.ShouldLeaveVideoMiniForStartupModeOpen(
+            videoMiniActive: false, hasAudioOpenable: true, openIncludesVideo: false));
         Assert.True(LibraryPlayerMode.CanToggleVideoMiniPlayer(
             alreadyActive: false, visualShown: true, hasPlayableSession: true));
         Assert.True(LibraryPlayerMode.CanToggleVideoMiniPlayer(
@@ -1200,6 +1234,8 @@ public sealed class LibraryPlayerModeTests
             playlistVideoFullscreen: true, alreadyVideoMini: true));
         Assert.False(LibraryPlayerMode.ExitsVideoFullscreenBeforeEnterMini(
             playlistVideoFullscreen: false, alreadyVideoMini: false));
+        Assert.True(LibraryPlayerMode.NeedsClearLayoutFullscreenForVideoMini(layoutFullscreenOn: true));
+        Assert.False(LibraryPlayerMode.NeedsClearLayoutFullscreenForVideoMini(layoutFullscreenOn: false));
         // F10（動画ミニではない）は常に 1。
         Assert.Equal(
             1,

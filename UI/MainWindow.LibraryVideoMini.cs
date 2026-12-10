@@ -217,17 +217,24 @@ public partial class MainWindow
     }
 
     /// <summary>動画ミニへ入る（F8／拡張子連動／引数）。プロキシは作らない。</summary>
-    private void EnterVideoMiniPlayer()
+    /// <param name="playFirstOnLibrary">
+    /// プレイヤー突入時に先頭曲を自動再生するか。引数起動は false（後続の Open が対象を再生）。
+    /// </param>
+    private void EnterVideoMiniPlayer(bool? playFirstOnLibrary = null)
     {
-        // F 全画面中の F8 は全画面を抜けてから原寸ミニへ（遅延配置のままだと変化が分からない）。
+        // 映像 F 全画面中の F8 は全画面を抜けてから原寸ミニへ（遅延配置のままだと変化が分からない）。
+        // 引数起動は BeginVideoLaunchSession が先なので、判定はミニ UI 成立（Library＋フラグ）で見る。
         if (LibraryPlayerMode.ExitsVideoFullscreenBeforeEnterMini(
                 _playlistVideoFullscreen,
-                alreadyVideoMini: _videoLaunchPlacement))
+                alreadyVideoMini: IsVideoMiniPlayerActive()))
         {
             SetPlaylistVideoFullscreen(false);
         }
 
-        if (IsLibraryMaximized && !_videoLaunchPlacement)
+        // エディタ／プレイヤーのレイアウト全画面ラッチが残ると、原寸ミニを SyncShellFullscreen が覆う。
+        ClearLayoutFullscreenBeforeVideoMini();
+
+        if (IsLibraryMaximized && !IsVideoMiniPlayerActive())
         {
             PersistCurrentWindowPlacement();
         }
@@ -236,10 +243,23 @@ public partial class MainWindow
         ApplyVideoMiniPlayerUi();
         if (!IsLibraryMaximized)
         {
+            // エディタからの引数／F8 は MP3 起動と同様、プレイヤースロットへ寄せる。
+            if (_activeLayoutSlot is { } slot
+                && !WindowLayoutPreset.IsPlayerLayoutSlot(slot))
+            {
+                _activeLayoutSlot = WindowLayoutSlot.F10;
+            }
+
             SetWaveformMaximizeMode(
                 WaveformMaximizeMode.Library,
-                playFirstOnLibrary: !IsPlaybackActive(),
+                playFirstOnLibrary: playFirstOnLibrary ?? !IsPlaybackActive(),
                 retainMinimalChrome: true);
+            if (!IsLibraryMaximized)
+            {
+                // 保存確認キャンセルなど。ミニフラグだけ残さない。
+                EndVideoLaunchSession();
+                return;
+            }
         }
         else
         {
@@ -247,9 +267,74 @@ public partial class MainWindow
             TryApplyCurrentModePlacement();
         }
 
+        // 同ソース再オープンで Opened が飛ばないときも、原寸配置を後追いで当てる。
+        ScheduleVideoMiniLaunchLayoutApply();
         SyncPlaylistVideoChromeFade();
         ScheduleLibraryWaveformPaint();
         AppStorage.Save();
+    }
+
+    /// <summary>動画ミニ原寸配置とオーバーレイ倍率。自然寸法が揃ってから適用する。</summary>
+    private void ApplyVideoMiniLaunchLayoutIfReady()
+    {
+        if (!_videoLaunchPlacement || !IsLibraryMaximized)
+        {
+            return;
+        }
+
+        if (!LibraryBrowser.PlaylistVisualIsVideo && !LibraryBrowser.PlaylistVisualIsPdf)
+        {
+            return;
+        }
+
+        if (!TryApplyVideoLaunchPlacement())
+        {
+            return;
+        }
+
+        SyncWindowProportionalOverlayScale();
+        SyncPlaylistVideoChromeFade();
+        SignalVideoLaunchShowReady();
+    }
+
+    private void ScheduleVideoMiniLaunchLayoutApply()
+    {
+        if (!_videoLaunchPlacement || !IsLibraryMaximized)
+        {
+            return;
+        }
+
+        Dispatcher.BeginInvoke(
+            ApplyVideoMiniLaunchLayoutIfReady,
+            DispatcherPriority.Loaded);
+    }
+
+    /// <summary>
+    /// レイアウト全画面（F9–F12 の F）と枠無しシェルを外し、動画原寸ミニを載せられる状態にする。
+    /// </summary>
+    private void ClearLayoutFullscreenBeforeVideoMini()
+    {
+        var clearLatch = LibraryPlayerMode.NeedsClearLayoutFullscreenForVideoMini(_layoutFullscreenOn);
+        var borderless = WindowStyle == WindowStyle.None;
+        if (!clearLatch && !borderless)
+        {
+            return;
+        }
+
+        if (clearLatch)
+        {
+            RememberLayoutToggleFullscreen(_activeLayoutSlot, fullscreenOn: false);
+            _layoutFullscreenOn = false;
+        }
+
+        if (borderless)
+        {
+            RestoreWaveformWindowChrome();
+        }
+        else
+        {
+            SyncShellFullscreen();
+        }
     }
 
     /// <summary>動画ミニセッション開始。F9／F10 本再生以外ではプロキシを作らない。</summary>

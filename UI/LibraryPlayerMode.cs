@@ -1192,6 +1192,16 @@ internal static class LibraryPlayerMode
         videoMiniPlayer && player;
 
     /// <summary>
+    /// 動画ミニ（引数／F8）中に音声だけを開くときは、ミニ窓のまま再生せず起動時の規定モードへ戻す。
+    /// 同じバッチに動画が含まれる起動はミニを維持する。
+    /// </summary>
+    public static bool ShouldLeaveVideoMiniForStartupModeOpen(
+        bool videoMiniActive,
+        bool hasAudioOpenable,
+        bool openIncludesVideo) =>
+        videoMiniActive && hasAudioOpenable && !openIncludesVideo;
+
+    /// <summary>
     /// F8 で動画／PDF ミニへ入れるか。背面に動画または PDF が出ていてプレイリストに再生対象があるとき
     /// （本再生中または暗いバックグラウンドプレビュー）、またはすでにミニ中（解除用）。
     /// 拡張子連動起動の自動突入は別経路。
@@ -1342,6 +1352,44 @@ internal static class LibraryPlayerMode
         }
 
         return Math.Clamp(frame, 0, frameCount);
+    }
+
+    /// <summary>
+    /// 動画の本再生開始フレーム。同クリップ本再生中の再オープンは映像位置に合わせる
+    /// （<see cref="HoverResumeFrame"/> は Playing で 0 のため）。
+    /// </summary>
+    public static long VisualPlaybackStartFrame(
+        bool fromStart,
+        bool hoverVideoShown,
+        bool visualPlaying,
+        bool sameClip,
+        double positionSeconds,
+        int sampleRate,
+        long frameCount)
+    {
+        if (fromStart)
+        {
+            return 0;
+        }
+
+        if (hoverVideoShown && sameClip && visualPlaying)
+        {
+            return HoverResumeFrame(
+                hoverVideoShown: true,
+                visualPlaying: false,
+                sameClip: true,
+                positionSeconds,
+                sampleRate,
+                frameCount);
+        }
+
+        return HoverResumeFrame(
+            hoverVideoShown,
+            visualPlaying,
+            sameClip,
+            positionSeconds,
+            sampleRate,
+            frameCount);
     }
 
     public static long FrameFromSeconds(double seconds, int sampleRate, long frameCount)
@@ -1521,6 +1569,13 @@ internal static class LibraryPlayerMode
         bool playlistVideoFullscreen,
         bool alreadyVideoMini) =>
         playlistVideoFullscreen && !alreadyVideoMini;
+
+    /// <summary>
+    /// レイアウト全画面（F9–F12 の F）のまま動画ミニへ入ると、
+    /// 原寸配置を SyncShellFullscreen がモニター被覆で潰す。
+    /// </summary>
+    public static bool NeedsClearLayoutFullscreenForVideoMini(bool layoutFullscreenOn) =>
+        layoutFullscreenOn;
 
     /// <summary>
     /// 動画専用ミニプレイヤーだけで、アナライザ／タイムコードを窓に比例させる倍率。
