@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using MgaSonicAnvil.Domain;
 
@@ -19,6 +20,8 @@ internal sealed class ConfirmSaveWindow : Window
 {
     public ConfirmSaveChoice Choice { get; private set; } = ConfirmSaveChoice.Cancel;
 
+    private readonly Dictionary<ConfirmSaveChoice, RoundedButton> _choiceButtons = new();
+
     public static ConfirmSaveChoice Show(Window owner, string displayName, int remainingDirty) =>
         Show(owner, displayName, remainingDirty, closing: true);
 
@@ -30,6 +33,21 @@ internal sealed class ConfirmSaveWindow : Window
         AcrylicDialogChrome.ShowDialog(dialog);
         return dialog.Choice;
     }
+
+    /// <summary>
+    /// Alt+O／N／C／S／D の割当。
+    /// OK は O、No は N、Cancel は C、まとめて保存は S、まとめて破棄は D。
+    /// </summary>
+    internal static ConfirmSaveChoice? ChoiceForAltKey(Key key) =>
+        key switch
+        {
+            Key.O => ConfirmSaveChoice.Save,
+            Key.N => ConfirmSaveChoice.Discard,
+            Key.C => ConfirmSaveChoice.Cancel,
+            Key.S => ConfirmSaveChoice.SaveAll,
+            Key.D => ConfirmSaveChoice.DiscardAll,
+            _ => null,
+        };
 
     private ConfirmSaveWindow(string displayName, int remainingDirty, bool closing)
     {
@@ -50,7 +68,7 @@ internal sealed class ConfirmSaveWindow : Window
         };
 
         var yes = CreateButton(UiStrings.ButtonOkMnemonic, ConfirmSaveChoice.Save, accent: true, isDefault: true);
-        var no = CreateButton(UiStrings.ButtonNo, ConfirmSaveChoice.Discard);
+        var no = CreateButton(UiStrings.ButtonNoMnemonic, ConfirmSaveChoice.Discard);
         var saveAll = CreateButton(
             closing ? UiStrings.ButtonSaveAllAndClose : UiStrings.ButtonSaveAll,
             ConfirmSaveChoice.SaveAll);
@@ -88,7 +106,44 @@ internal sealed class ConfirmSaveWindow : Window
             Choice = ConfirmSaveChoice.Cancel;
             Close();
         });
+        // RoundedButton は AccessKeyManager に載らないので、N／S／D を明示で拾う（O／C は AppDialogKeys）。
+        PreviewKeyDown += OnChoicePreviewKeyDown;
         OwnerCenteredMessageBox.PlayFor(MessageBoxImage.Question);
+    }
+
+    private void OnChoicePreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var modifiers = Keyboard.Modifiers;
+        if (key is not (Key.N or Key.S or Key.D)
+            || !AppDialogKeys.IsAltLetter(key, modifiers, key))
+        {
+            return;
+        }
+
+        if (e.Handled)
+        {
+            return;
+        }
+
+        var choice = ChoiceForAltKey(key);
+        if (choice is null || !TryClickChoice(choice.Value))
+        {
+            return;
+        }
+
+        e.Handled = true;
+    }
+
+    private bool TryClickChoice(ConfirmSaveChoice choice)
+    {
+        if (!_choiceButtons.TryGetValue(choice, out var button) || !button.IsEnabled)
+        {
+            return false;
+        }
+
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        return true;
     }
 
     private RoundedButton CreateButton(
@@ -123,6 +178,7 @@ internal sealed class ConfirmSaveWindow : Window
             DialogResult = choice != ConfirmSaveChoice.Cancel;
             Close();
         };
+        _choiceButtons[choice] = button;
         return button;
     }
 }

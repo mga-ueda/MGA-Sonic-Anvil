@@ -781,10 +781,14 @@ internal static partial class UiStrings
     /// <summary>Yes。Y にアンダーバー（Alt+Y）。</summary>
     public static string ButtonYesMnemonic => Get("_Yes", "_Yes");
     public static string ButtonYesNoCancel => ButtonCancelMnemonic;
-    public static string ButtonSaveAllAndClose => Get("すべて保存して閉じる", "Save all and close");
-    public static string ButtonDiscardAllAndClose => Get("すべて保存せずに閉じる", "Close without saving any");
-    public static string ButtonSaveAll => Get("すべて保存", "Save all");
-    public static string ButtonDiscardAll => Get("すべて破棄", "Discard all");
+    /// <summary>まとめて保存して閉じる。S にアンダーバー（Alt+S）。</summary>
+    public static string ButtonSaveAllAndClose => Get("すべて保存して閉じる(_S)", "_Save all and close");
+    /// <summary>まとめて破棄して閉じる。D にアンダーバー（Alt+D）。</summary>
+    public static string ButtonDiscardAllAndClose => Get("すべて保存せずに閉じる(_D)", "Close without saving any (_D)");
+    /// <summary>まとめて保存。S にアンダーバー（Alt+S）。</summary>
+    public static string ButtonSaveAll => Get("すべて保存(_S)", "_Save all");
+    /// <summary>まとめて破棄。D にアンダーバー（Alt+D）。</summary>
+    public static string ButtonDiscardAll => Get("すべて破棄(_D)", "_Discard all");
     public static string ConfirmRecord => Get("録音を開始します。", "Start recording.");
     public static string ConfirmRecordSilentSkip(double thresholdDb, int padMs) => Format(
         "Silent Skip をオンにすると、ピークが {0} dB を超えたときだけ録音します。しきい値を下回るとすぐ無音を挟み、{1} ms で止めます。しきい値と無音の尺は設定から変えられます。",
