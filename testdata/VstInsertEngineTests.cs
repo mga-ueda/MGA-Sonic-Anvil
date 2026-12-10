@@ -746,6 +746,40 @@ public sealed class VstInsertEngineTests
     }
 
     [Fact]
+    public async Task ProcessOffline_ReportsProgressThroughPrepareAndBody()
+    {
+        var factory = new CountingFactory { Gain = 1f };
+        using var engine = new VstInsertEngine(factory);
+        var chain = new VstInsertChain();
+        chain.Slots[0].PluginPath = @"C:\Progress.vst3";
+        engine.Apply(new object(), chain, playerBypass: false);
+
+        // 本体が複数ブロックになる長さ。準備フラッシュ分も含めて中間値が必ず出る。
+        var buffer = new float[4096];
+        buffer[0] = 0.5f;
+        var values = new List<double>();
+        // System.Progress は SyncContext 経由で順序が入れ替わることがあるので同期収集する。
+        var progress = new CollectOfflineProgress(values);
+
+        await engine.ProcessOfflineAsync(buffer, channels: 1, progress, includeTail: false);
+
+        Assert.True(values.Count >= 3, $"expected multiple progress reports, got {values.Count}");
+        Assert.Contains(values, p => p > 0 && p < 1);
+        Assert.Contains(values, p => p <= VstInsertEngine.OfflinePrepareProgressEnd);
+        Assert.Contains(values, p => p > VstInsertEngine.OfflinePrepareProgressEnd && p < 1);
+        Assert.Equal(1, values[^1]);
+        for (var i = 1; i < values.Count; i++)
+        {
+            Assert.True(values[i] + 1e-9 >= values[i - 1], $"progress went backwards at {i}");
+        }
+    }
+
+    private sealed class CollectOfflineProgress(List<double> values) : IProgress<double>
+    {
+        public void Report(double value) => values.Add(value);
+    }
+
+    [Fact]
     public void Forget_UnloadsWhenOwnerMatches()
     {
         var factory = new CountingFactory();

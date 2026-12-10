@@ -668,6 +668,11 @@ internal sealed class VstInsertEngine : IDisposable
     public const double OfflineStartupMaxSeconds = 5;
 
     /// <summary>
+    /// オフライン直前の残留フラッシュが占める進捗割合。本体処理の前にバーを動かす。
+    /// </summary>
+    public const double OfflinePrepareProgressEnd = 0.08;
+
+    /// <summary>
     /// 再生コールバックを止めつつ、現在のライブチェーンで interleaved を処理する。
     /// バイパス／fault スロットは通さない。呼び出し側で再生停止と CaptureState を済ませること。
     /// 直前タブの wet 残留を落とすため、処理前に DSP リセット＋短い無音フラッシュを行う
@@ -695,6 +700,12 @@ internal sealed class VstInsertEngine : IDisposable
             await WaitForProcessUsersAsync(2000).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
 
+            // Wait が即完了すると呼び出しスレッド（UI）のまま同期続行し、
+            // Progress の Post が描画キューに積まれたまま処理完了まで動かない（0%→100% に見える）。
+            // 書き出しと同様、重いオフラインはスレッドプールへ移してすりガラスを進める。
+            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+            cancellationToken.ThrowIfCancellationRequested();
+
             int maxBlock;
             double sampleRate;
             lock (_gate)
@@ -711,7 +722,13 @@ internal sealed class VstInsertEngine : IDisposable
             }
 
             // 共有ライブのまま直列バウンスするため、ファイルごとに残留を捨てる。
-            PrepareLiveSlotsForOffline(channels, maxBlock);
+            PrepareLiveSlotsForOffline(
+                channels,
+                maxBlock,
+                progress,
+                progressStart: 0,
+                progressEnd: OfflinePrepareProgressEnd,
+                cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             var latency = QueryActiveLatencyFrames(sampleRate);
             var totalFrames = interleaved.Length / channels;
@@ -733,7 +750,7 @@ internal sealed class VstInsertEngine : IDisposable
                     channels,
                     maxBlock,
                     progress,
-                    progressStart: 0,
+                    progressStart: OfflinePrepareProgressEnd,
                     progressEnd: 1,
                     cancellationToken);
                 latency = Math.Max(latency, QueryActiveLatencyFrames(sampleRate));
@@ -769,7 +786,7 @@ internal sealed class VstInsertEngine : IDisposable
                 channels,
                 maxBlock,
                 progress,
-                progressStart: 0,
+                progressStart: OfflinePrepareProgressEnd,
                 progressEnd: 0.85,
                 cancellationToken);
             latency = Math.Max(latency, QueryActiveLatencyFrames(sampleRate));
@@ -929,10 +946,17 @@ internal sealed class VstInsertEngine : IDisposable
     /// オフライン直前専用。ライブ Process は呼ばない。
     /// setProcessing トグル後、約 0.5 秒の無音を捨てバッファへ通して残響を吐き切る。
     /// </summary>
-    private void PrepareLiveSlotsForOffline(int channels, int maxBlock)
+    private void PrepareLiveSlotsForOffline(
+        int channels,
+        int maxBlock,
+        IProgress<double>? progress,
+        double progressStart,
+        double progressEnd,
+        CancellationToken cancellationToken)
     {
         channels = Math.Max(1, channels);
         maxBlock = Math.Max(16, maxBlock);
+        var span = Math.Max(1e-9, progressEnd - progressStart);
 
         var toReset = new List<IVstSlotProcessor>(VstInsertChain.MaxSlots);
         int flushFrames;
@@ -940,6 +964,7 @@ internal sealed class VstInsertEngine : IDisposable
         {
             if (_disposed || _playerBypass)
             {
+                progress?.Report(progressEnd);
                 return;
             }
 
@@ -955,11 +980,14 @@ internal sealed class VstInsertEngine : IDisposable
 
             if (toReset.Count == 0)
             {
+                progress?.Report(progressEnd);
                 return;
             }
 
             flushFrames = Math.Max(maxBlock * 2, (int)Math.Ceiling(_sampleRate * 0.5));
         }
+
+        progress?.Report(progressStart);
 
         foreach (var live in toReset)
         {
@@ -974,8 +1002,10 @@ internal sealed class VstInsertEngine : IDisposable
 
         var silence = new float[maxBlock * channels];
         var remaining = flushFrames;
+        var done = 0;
         while (remaining > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var n = Math.Min(maxBlock, remaining);
             Array.Clear(silence, 0, n * channels);
             Interlocked.Increment(ref _processUsers);
@@ -989,9 +1019,13 @@ internal sealed class VstInsertEngine : IDisposable
             }
 
             remaining -= n;
+            done += n;
+            var ratio = done / (double)flushFrames;
+            progress?.Report(progressStart + (span * Math.Clamp(ratio, 0, 1)));
         }
 
         ResetActiveTransportClocks();
+        progress?.Report(progressEnd);
     }
 
     /// <summary>残留フラッシュは無音なので、プロジェクト時刻を進めずファイル頭の 0 に留める。</summary>

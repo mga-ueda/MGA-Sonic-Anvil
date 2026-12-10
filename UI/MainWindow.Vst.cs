@@ -1188,10 +1188,18 @@ public partial class MainWindow
                 await Dispatcher.Yield(DispatcherPriority.Render);
 
                 var index = t;
-                var progress = new Progress<double>(p =>
+                // System.Progress の SyncContext 経由だとブロック単位で Post が溢れ、
+                // 表示％が変わったときだけ BeginInvoke する（一括編集と同じ）。
+                var progress = new BounceBusyProgress(Dispatcher, p =>
                 {
-                    jobProgress[index] = Math.Clamp(p, 0, 1);
-                    ReportBounceGlassProgress(targets, jobProgress, index, jobProgress[index]);
+                    // 遅延 BeginInvoke が完了後の 100% を古い値で戻さない。
+                    if (p < jobProgress[index])
+                    {
+                        return;
+                    }
+
+                    jobProgress[index] = p;
+                    ReportBounceGlassProgress(targets, jobProgress, index, p);
                 });
 
                 if (!await BounceOneSessionAsync(session, progress, includeTail).ConfigureAwait(true))
@@ -1265,6 +1273,78 @@ public partial class MainWindow
         if (IsLoaded)
         {
             ShowEditAppliedToast("Bounce");
+        }
+    }
+
+    /// <summary>
+    /// バウンス進捗。ワーカーから直接呼び、表示％が変わったときだけ UI へ送る。
+    /// </summary>
+    private sealed class BounceBusyProgress(Dispatcher dispatcher, Action<double> apply) : IProgress<double>
+    {
+        private readonly object _gate = new();
+        private double _latest;
+        private int _lastPaint = -1;
+        private bool _flushQueued;
+
+        public void Report(double value)
+        {
+            var clamped = Math.Clamp(value, 0, 1);
+            var queueFlush = false;
+            lock (_gate)
+            {
+                _latest = clamped;
+                var paint = BusyGlassOverlay.PaintPercent(clamped);
+                if (paint == _lastPaint)
+                {
+                    return;
+                }
+
+                _lastPaint = paint;
+                if (_flushQueued)
+                {
+                    return;
+                }
+
+                _flushQueued = true;
+                queueFlush = true;
+            }
+
+            if (!queueFlush)
+            {
+                return;
+            }
+
+            try
+            {
+                dispatcher.BeginInvoke(FlushToUi);
+            }
+            catch
+            {
+                lock (_gate)
+                {
+                    _flushQueued = false;
+                }
+            }
+        }
+
+        private void FlushToUi()
+        {
+            double value;
+            lock (_gate)
+            {
+                _flushQueued = false;
+                value = _latest;
+                _lastPaint = BusyGlassOverlay.PaintPercent(value);
+            }
+
+            try
+            {
+                apply(value);
+            }
+            catch
+            {
+                // すりガラス更新失敗でバウンス本体を止めない。
+            }
         }
     }
 
