@@ -183,8 +183,8 @@ internal static class AcrylicBackdrop
         ApplyTint(hwnd, ResolveTintColor(tintBrushKey), roundCorners: true);
 
     /// <param name="roundCorners">
-    /// false なら DWM 角丸なし。true は通常の Round（トースト等）。
-    /// タイムコードは <see cref="ApplyTint(IntPtr, Color, AcrylicCornerStyle)"/> で設定値に近いサイズを選ぶ。
+    /// false なら DWM 角丸／システム影なし（タイムコード専用。Border の CornerRadius は呼び出し側で維持）。
+    /// true は通常の Round（トースト等。システム影あり）。
     /// </param>
     public static void ApplyTint(IntPtr hwnd, Color tint, bool roundCorners) =>
         ApplyTint(hwnd, tint, roundCorners ? AcrylicCornerStyle.Round : AcrylicCornerStyle.None);

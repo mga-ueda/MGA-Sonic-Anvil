@@ -1735,7 +1735,7 @@ public partial class MainWindow
                 !_playlistVideoChromeVisible,
                 _playlistVideoTimecode,
                 isVideo: true));
-        // タイムコードはトーストと同じ Acrylic（DWM Round）。要素 Effect は付けない。
+        // タイムコードは Acrylic 影なし（DWM 角丸なし）。要素 Effect も付けない。
         SyncPlaylistVideoHudLabelColors();
     }
 

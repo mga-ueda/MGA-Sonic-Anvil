@@ -14,15 +14,17 @@ internal enum AcrylicOverlayKind
     Toast,
 
     /// <summary>
-    /// タイムコード。角丸はトーストと同じ DWM Round（枠は設定の CornerRadius）。
-    /// TOPMOST だけ外す（常時表示のため他アプリの下に回れるようにする）。
+    /// タイムコード専用。DWM 角丸／システム影なし（Border の CornerRadius のみ）。
+    /// TOPMOST は外す（常時表示のため他アプリの下に回れるようにする）。
     /// </summary>
     Timecode,
 }
 
 /// <summary>
 /// DWM Acrylic のオーバーレイ（Popup）。
-/// トースト／タイムコードとも DWM Round 角丸。枠の <see cref="Border.CornerRadius"/> は設定へバインド。
+/// <see cref="AcrylicOverlayKind.Toast"/> は角丸＋システム影あり。
+/// <see cref="AcrylicOverlayKind.Timecode"/> は影なし（タイムコード専用）。
+/// 枠の <see cref="Border.CornerRadius"/> は設定へバインド。
 /// </summary>
 internal sealed class AcrylicGlassPopup
 {
@@ -31,6 +33,7 @@ internal sealed class AcrylicGlassPopup
 
     private readonly Popup _popup;
     private readonly Border _plate;
+    private readonly bool _roundCorners;
 
     /// <summary>色のライブ更新時にティントを加工する（フェード中は現在のαを保つ）。</summary>
     public Func<Color, Color>? LiveTint { get; set; }
@@ -42,7 +45,8 @@ internal sealed class AcrylicGlassPopup
 
     public AcrylicGlassPopup(AcrylicOverlayKind kind)
     {
-        _ = kind;
+        // Win11 では DWM Round とシステム影が一体。タイムコードは影を出さない。
+        _roundCorners = kind != AcrylicOverlayKind.Timecode;
         _plate = new Border
         {
             Background = Brushes.Transparent,
@@ -64,11 +68,10 @@ internal sealed class AcrylicGlassPopup
             IsHitTestVisible = false,
             Child = _plate,
         };
-        // トースト／タイムコードとも DWM Round。Acrylic 塗りは OS 固定半径。
         AcrylicPopup.Attach(
             _popup,
             AcrylicBackdrop.ToastTintBrushKey,
-            roundCorners: true,
+            roundCorners: _roundCorners,
             paintChildBackground: false);
         _popup.Opened += (_, _) =>
             _popup.Dispatcher.BeginInvoke(ApplyWindowChrome, DispatcherPriority.Loaded);
@@ -139,7 +142,7 @@ internal sealed class AcrylicGlassPopup
         }
     }
 
-    /// <summary>タイムコード専用ホスト（角丸はトーストと同じ DWM Round）。</summary>
+    /// <summary>タイムコード専用ホスト（DWM 角丸／システム影なし）。</summary>
     public static AcrylicGlassPopup CreateTimecode() => new(AcrylicOverlayKind.Timecode);
 
     public UIElement? Content
@@ -202,7 +205,7 @@ internal sealed class AcrylicGlassPopup
 
     /// <summary>開いているときだけティント色を載せ直す（αフェード用）。</summary>
     public bool TryApplyTint(Color tint) =>
-        IsOpen && AcrylicBackdrop.TryApplyTintToVisual(_plate, tint, AcrylicCornerStyle.Round);
+        IsOpen && AcrylicBackdrop.TryApplyTintToVisual(_plate, tint, _roundCorners);
 
     private void ApplyLiveTint(Color tint)
     {
