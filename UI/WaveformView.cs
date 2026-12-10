@@ -374,6 +374,8 @@ internal sealed partial class WaveformView : Grid
     private bool _showScaleLane = true;
     /// <summary>false のとき左レーン幅は残しつつ dB 目盛り描画だけ抑止（ピッチ鍵盤と重ねない）。</summary>
     private bool _paintDbScale = true;
+    /// <summary>時間レーン目盛りをサンプル数で出す（ステータスのサンプル表示と連動）。</summary>
+    private bool _showSamples;
     private long _playheadFrame;
     private double? _pointerX;
     private double? _mouseGuideX;
@@ -940,6 +942,25 @@ internal sealed partial class WaveformView : Grid
             }
 
             _paintDbScale = value;
+            InvalidateStaticLayer();
+        }
+    }
+
+    /// <summary>
+    /// 時間レーンの目盛りをサンプル数で表示する。ステータスバー／エディタ位置のサンプル表示と揃える。
+    /// </summary>
+    public bool ShowSamples
+    {
+        get => _showSamples;
+        set
+        {
+            if (_showSamples == value)
+            {
+                return;
+            }
+
+            _showSamples = value;
+            _timeLabelCache.Clear();
             InvalidateStaticLayer();
         }
     }
@@ -5876,10 +5897,6 @@ internal sealed partial class WaveformView : Grid
             return;
         }
 
-        var seconds = span / _document.SampleRate;
-        var step = NiceTimeStep(seconds);
-        var startSec = start / _document.SampleRate;
-        var first = Math.Floor(startSec / step) * step;
         var pixelsPerDip = UiDpi.Get(this).PixelsPerDip;
         SyncChromeLabelCache(pixelsPerDip);
 
@@ -5890,11 +5907,35 @@ internal sealed partial class WaveformView : Grid
         var minGap = 72 * ChromeScale;
         var loopX0 = hasLoop ? FrameToViewX(loop.StartFrame, start, span, bounds) : 0;
         var loopX1 = hasLoop ? FrameToViewX(loop.EndFrame, start, span, bounds) : 0;
+        var contentWidth = ScaleContentWidth(bounds);
+
+        if (_showSamples)
+        {
+            DrawSampleTimeLane(
+                dc,
+                bounds,
+                lane,
+                start,
+                span,
+                contentWidth,
+                minGap,
+                pixelsPerDip,
+                tick,
+                hasLoop,
+                loopX0,
+                loopX1);
+            return;
+        }
+
+        var seconds = span / _document.SampleRate;
+        var step = NiceTimeStep(seconds);
+        var startSec = start / _document.SampleRate;
+        var first = Math.Floor(startSec / step) * step;
 
         // ラベルが混み合う場合の間引きは「前のラベルとの距離」ではなく
         // 絶対時刻に固定した N 目盛りごとに行う。相対判定だとスクロールで
         // 先頭目盛りが変わるたびに描かれる組がずれ、ラベルが跳んで見える。
-        var spacingPx = seconds <= 0 ? 0 : step / seconds * ScaleContentWidth(bounds);
+        var spacingPx = seconds <= 0 ? 0 : step / seconds * contentWidth;
         if (spacingPx > 0)
         {
             var sampleLabel = GetTimeLabel(
@@ -5921,39 +5962,122 @@ internal sealed partial class WaveformView : Grid
 
                 var x = FrameToViewX(t * _document.SampleRate, start, span, bounds);
                 var label = UiStrings.FormatDuration(Math.Max(0, t));
-                var muted = GetTimeLabel(label, pixelsPerDip, accent: TimeLabelAccent.None);
-                var origin = new Point(x + 3, lane.Y + Math.Max(1, (lane.Height - muted.Height) * 0.5));
-                if (origin.X >= lane.Right || origin.X + muted.Width <= lane.X)
-                {
-                    continue;
-                }
-
-                if (x >= lane.X && x <= lane.Right)
-                {
-                    var tickInset = 5 * ChromeScale;
-                    dc.DrawLine(tick, new Point(x, lane.Bottom - tickInset), new Point(x, lane.Bottom - Math.Min(1, tickInset)));
-                }
-
-                if (hasLoop)
-                {
-                    DrawTimeLabelAcrossBands(
-                        dc,
-                        muted,
-                        GetTimeLabel(label, pixelsPerDip, accent: TimeLabelAccent.Loop),
-                        GetTimeLabel(label, pixelsPerDip, accent: TimeLabelAccent.Region),
-                        origin,
-                        hasLoop ? (loopX0, loopX1) : null,
-                        []);
-                }
-                else
-                {
-                    dc.DrawText(muted, origin);
-                }
+                DrawTimeLaneTickAndLabel(
+                    dc,
+                    lane,
+                    x,
+                    label,
+                    pixelsPerDip,
+                    tick,
+                    hasLoop,
+                    loopX0,
+                    loopX1);
             }
         }
         finally
         {
             dc.Pop();
+        }
+    }
+
+    private void DrawSampleTimeLane(
+        DrawingContext dc,
+        Rect bounds,
+        Rect lane,
+        double start,
+        double span,
+        double contentWidth,
+        double minGap,
+        double pixelsPerDip,
+        Pen tick,
+        bool hasLoop,
+        double loopX0,
+        double loopX1)
+    {
+        var step = NiceSampleStep(span);
+
+        // 時間表示と同じく、絶対サンプル位置に固定した N 目盛りごとの間引き。
+        var spacingPx = span <= 0 ? 0 : step / span * contentWidth;
+        if (spacingPx > 0)
+        {
+            var endFrame = (long)Math.Max(0, Math.Ceiling(start + span));
+            var sampleLabel = GetTimeLabel(
+                UiStrings.FormatStatusTime(endFrame, _document!.SampleRate, asSamples: true),
+                pixelsPerDip,
+                accent: TimeLabelAccent.None);
+            var required = sampleLabel.Width + 3 + minGap;
+            if (spacingPx < required)
+            {
+                step *= NiceMultiplier((int)Math.Ceiling(required / spacingPx));
+            }
+        }
+
+        var first = (long)(Math.Floor(Math.Max(0, start) / step) * step);
+        var last = (long)Math.Ceiling(start + span);
+
+        dc.PushClip(new RectangleGeometry(lane));
+        try
+        {
+            for (var frame = first; frame <= last; frame += step)
+            {
+                var x = FrameToViewX(frame, start, span, bounds);
+                var label = UiStrings.FormatStatusTime(frame, _document!.SampleRate, asSamples: true);
+                DrawTimeLaneTickAndLabel(
+                    dc,
+                    lane,
+                    x,
+                    label,
+                    pixelsPerDip,
+                    tick,
+                    hasLoop,
+                    loopX0,
+                    loopX1);
+            }
+        }
+        finally
+        {
+            dc.Pop();
+        }
+    }
+
+    private void DrawTimeLaneTickAndLabel(
+        DrawingContext dc,
+        Rect lane,
+        double x,
+        string label,
+        double pixelsPerDip,
+        Pen tick,
+        bool hasLoop,
+        double loopX0,
+        double loopX1)
+    {
+        var muted = GetTimeLabel(label, pixelsPerDip, accent: TimeLabelAccent.None);
+        var origin = new Point(x + 3, lane.Y + Math.Max(1, (lane.Height - muted.Height) * 0.5));
+        if (origin.X >= lane.Right || origin.X + muted.Width <= lane.X)
+        {
+            return;
+        }
+
+        if (x >= lane.X && x <= lane.Right)
+        {
+            var tickInset = 5 * ChromeScale;
+            dc.DrawLine(tick, new Point(x, lane.Bottom - tickInset), new Point(x, lane.Bottom - Math.Min(1, tickInset)));
+        }
+
+        if (hasLoop)
+        {
+            DrawTimeLabelAcrossBands(
+                dc,
+                muted,
+                GetTimeLabel(label, pixelsPerDip, accent: TimeLabelAccent.Loop),
+                GetTimeLabel(label, pixelsPerDip, accent: TimeLabelAccent.Region),
+                origin,
+                (loopX0, loopX1),
+                []);
+        }
+        else
+        {
+            dc.DrawText(muted, origin);
         }
     }
 
@@ -8178,6 +8302,16 @@ internal sealed partial class WaveformView : Grid
         var mantissa = raw / pow;
         var nice = mantissa < 2 ? 1d : mantissa < 5 ? 2d : 5d;
         return nice * pow;
+    }
+
+    /// <summary>表示フレーム数に対する、きれいなサンプル目盛り間隔（1,2,5,10,…）。</summary>
+    internal static long NiceSampleStep(double visibleFrames)
+    {
+        var raw = Math.Max(visibleFrames, 1d) / 8d;
+        var pow = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(raw, 1d))));
+        var mantissa = raw / pow;
+        var nice = mantissa < 2 ? 1d : mantissa < 5 ? 2d : 5d;
+        return Math.Max(1L, (long)Math.Round(nice * pow));
     }
 
     private void SetTimeZoom(double zoom, double anchorFrame)

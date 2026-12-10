@@ -325,7 +325,12 @@ public partial class MainWindow : Window
             return (SelectionClipboardText.CanCopy(items), HasTabSelection);
         };
         StatusTimes.CopySelectionTimeRequested += (_, pathKind) => CopySelectionTimes(pathKind);
-        StatusTimes.ShowSamplesChanged += (_, _) => SyncTransportPosition();
+        StatusTimes.ShowSamplesChanged += (_, _) =>
+        {
+            ApplyWaveformShowSamples(StatusTimes.ShowSamples);
+            SyncTransportPosition();
+        };
+        ApplyWaveformShowSamples(StatusTimes.ShowSamples);
         ApplyEditorPositionTimecodeWidth();
         BindEditorPositionTimecodeMenu();
         UiStrings.LanguageChanged += (_, _) => Dispatcher.BeginInvoke(RefreshLocalizedText);
@@ -1328,6 +1333,12 @@ public partial class MainWindow : Window
         {
             Foreground = edited ? highlight : normal,
         });
+    }
+
+    private void ApplyWaveformShowSamples(bool showSamples)
+    {
+        PrimaryWaveform.ShowSamples = showSamples;
+        ForEachWaveform(view => view.ShowSamples = showSamples);
     }
 
     private void SyncTransportPosition(long? frame = null)

@@ -976,6 +976,7 @@ public partial class MainWindow
         view.RestoreSelectedMarkers(session.SelectedMarkerFrames);
         view.LoopEnabled = session.LoopEnabled;
         view.ShowScaleLane = ShowWaveformScaleLane;
+        view.ShowSamples = StatusTimes.ShowSamples;
         view.SetSoloMask(session.SoloMask);
         view.ApplySpeakerLayout(
             AppStorage.Settings.ResolvedPlaybackLayout(),
