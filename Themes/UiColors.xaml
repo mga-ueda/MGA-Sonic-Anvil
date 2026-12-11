@@ -56,7 +56,7 @@
     <SolidColorBrush x:Key="SilenceDetectWaveFillBrush" Color="#FF919FBB" />
     <SolidColorBrush x:Key="SilenceDetectSelectionBackBrush" Color="#FF919FBB" />
     <SolidColorBrush x:Key="SilenceDetectSelectionWaveFillBrush" Color="#FF262626" />
-    <SolidColorBrush x:Key="WaveFillOverlayBrush" Color="#FF3AB8E8" />
+    <SolidColorBrush x:Key="WaveFillOverlayBrush" Color="#C8FF7D00" />
     <SolidColorBrush x:Key="WaveZeroLineBrush" Color="#5ACCCCCC" />
     <SolidColorBrush x:Key="TimelineWellBackBrush" Color="#FF17171A" />
     <!-- タブ／タイル帯の選択・アクティブ。背景は半透明。 -->
