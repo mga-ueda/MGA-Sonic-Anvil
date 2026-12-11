@@ -371,7 +371,7 @@ internal sealed partial class LibraryBrowserView
     /// <summary>ツリーで選ばれているフォルダ（複数可）の直下を合体して軽量表示する。</summary>
     public void ShowSelectedExplorerBrowsePreview()
     {
-        var folders = LibraryShellFiles.ExistingPaths(SelectedExplorerFolders);
+        var folders = LibraryShellFiles.ExistingPaths(SelectedNavFolders);
         ShowFoldersBrowsePreview(folders);
     }
 

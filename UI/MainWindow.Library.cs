@@ -3522,9 +3522,25 @@ public partial class MainWindow
         }
     }
 
-    private void LibraryBrowser_FavoritesChanged(object? sender, IReadOnlyList<string> paths)
+    private void LibraryBrowser_ThisPcExpandedChanged(object? sender, IReadOnlyList<string> paths)
     {
-        AppStorage.Settings.ApplyLibraryFavoritePaths(paths);
+        AppStorage.Settings.ApplyLibraryThisPcExpanded(paths);
+        AppStorage.Save();
+    }
+
+    /// <summary>旧お気に入りをライブラリールートへマージしてから空にする（一度きり）。</summary>
+    private static void MigrateLibraryFavoritesIntoRoots()
+    {
+        var favorites = AppStorage.Settings.ResolvedLibraryFavoritePaths();
+        if (favorites.Length == 0)
+        {
+            return;
+        }
+
+        var merged = LibraryExplorerPaths.ResolveRoots(
+            [.. AppStorage.Settings.ResolvedLibraryExplorerRoots(), .. favorites]);
+        AppStorage.Settings.ApplyLibraryExplorerRoots(merged);
+        AppStorage.Settings.ApplyLibraryFavoritePaths([]);
         AppStorage.Save();
     }
 
@@ -3554,61 +3570,24 @@ public partial class MainWindow
     private void LibraryBrowser_ClearPlaylistRequested(object? sender, EventArgs e) =>
         RemoveLibrarySelectedFromList();
 
-    private void LibraryBrowser_FavoritesActivated(object? sender, LibraryFavoritesActivateEventArgs e)
-    {
-        if (e.Paths.Count == 0)
-        {
-            return;
-        }
-
-        // 欠損（赤字）だけの Enter はスルー。空クリアでメーターだけ出さない。
-        var paths = LibraryShellFiles.ExistingPaths(e.Paths);
-        if (paths.Length == 0)
-        {
-            return;
-        }
-
-        if (e.ClearPlaylist)
-        {
-            // Enter。読み込み中でも中断して差し替える（TryClear → CancelLibraryFolderShow）。
-            _libraryHoldJacketWash = true;
-            if (!TryClearLibrarySessions())
-            {
-                _libraryHoldJacketWash = false;
-                return;
-            }
-
-            _ = OpenLibraryFoldersRecursiveAsync(
-                paths,
-                LibraryExplorerPlaylistWalk.Inactive,
-                playFirst: LibraryBrowser.AutoPlayEnabled,
-                recursive: e.Recursive);
-            return;
-        }
-
-        // Shift+Enter の追加は進行中の再帰追加に重ねない。
-        if (_libraryFolderShowInProgress)
-        {
-            return;
-        }
-
-        _ = OpenLibraryFoldersRecursiveAsync(
-            paths,
-            LibraryExplorerPlaylistWalk.Inactive,
-            playFirst: false,
-            recursive: e.Recursive);
-    }
-
 
     /// <summary>F5。フォルダツリーとプレイリスト行を読み直す。索引の再構築はしない。</summary>
     private void RefreshLibraryTree()
     {
         var playlistFocused = LibraryBrowser.IsListKeyboardFocused;
+        var thisPcFocused = LibraryBrowser.IsThisPcFocused;
         LibraryBrowser.RefreshExplorer();
+        LibraryBrowser.RefreshThisPc();
         RefreshPlaylistList();
         if (playlistFocused)
         {
             LibraryBrowser.FocusList();
+            return;
+        }
+
+        if (thisPcFocused)
+        {
+            LibraryBrowser.FocusThisPc();
             return;
         }
 
@@ -3819,7 +3798,7 @@ public partial class MainWindow
             return;
         }
 
-        if (LibraryShellFiles.ExistingPaths(LibraryBrowser.SelectedExplorerFolders).Length == 0)
+        if (LibraryShellFiles.ExistingPaths(LibraryBrowser.SelectedNavFolders).Length == 0)
         {
             return;
         }

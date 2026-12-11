@@ -792,11 +792,6 @@ internal sealed partial class LibraryBrowserView
             Value = true,
         };
         showBrowseIcon.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible, "BrowseFileIcon"));
-        showBrowseIcon.Setters.Add(new Setter(UIElement.OpacityProperty, 0.72, "BrowseFileIcon"));
-        showBrowseIcon.Setters.Add(new Setter(
-            TextBlock.ForegroundProperty,
-            new DynamicResourceExtension("BrowsePreviewForeBrush"),
-            "NameText"));
         cellTemplate.Triggers.Add(showBrowseIcon);
         var showMarker = new DataTrigger
         {
@@ -847,15 +842,6 @@ internal sealed partial class LibraryBrowserView
         text.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(LibraryColumnCellPadX, 0, LibraryColumnCellPadX, 0)));
         text.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center));
         text.Setters.Add(new Setter(TextBlock.ForegroundProperty, new DynamicResourceExtension("PrimaryForeBrush")));
-        var browseDim = new DataTrigger
-        {
-            Binding = new Binding(nameof(LibraryFileRow.IsBrowsePreview)),
-            Value = true,
-        };
-        browseDim.Setters.Add(new Setter(
-            TextBlock.ForegroundProperty,
-            new DynamicResourceExtension("BrowsePreviewForeBrush")));
-        text.Triggers.Add(browseDim);
         var cutDim = new DataTrigger
         {
             Binding = new Binding(nameof(LibraryFileRow.CutPending)),

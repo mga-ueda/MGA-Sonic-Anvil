@@ -150,9 +150,12 @@ internal sealed partial class LibraryBrowserView : UserControl
     /// <summary>ヘッダ情報（構造＋詳細）列の表示。既定オフ。設定に覚える。</summary>
     private bool _headerStructureVisible;
     private readonly TreeView _folderTree = new();
+    private readonly TreeView _thisPcTree = new();
     private readonly TextBlock _explorerLabel = new();
     private readonly TextBlock _favoritesLabel = new();
-    private readonly ListBox _favoritesList = new();
+    private readonly MonitorLatchButton _thisPcPaneToggleButton =
+        MonitorLatchButton.CreateOption(UiStrings.LibraryThisPcPaneCollapseButton);
+    private readonly Grid _thisPcHeader = new();
     private readonly Border _treeFocusLine = CreatePaneFocusLine();
     private readonly Border _favoritesFocusLine = CreatePaneFocusLine();
     private readonly Border _listFocusLine = CreatePaneFocusLine();
@@ -228,7 +231,6 @@ internal sealed partial class LibraryBrowserView : UserControl
     private int _structureChunkApplyTicket;
     /// <summary>フォルダツリー＋見出し。ルート登録ドロップの当たり判定用。</summary>
     private FrameworkElement? _explorerDropHost;
-    private readonly ObservableCollection<LibraryFavoriteRow> _favorites = [];
     private readonly HashSet<TreeViewItem> _treeMultiSelected = [];
     private readonly HashSet<string> _cutPaths = new(StringComparer.OrdinalIgnoreCase);
     private TreeViewItem? _treeSelectionAnchor;
@@ -284,6 +286,12 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     /// <summary>行の組み直しでツリーへ戻されても、この回数まではプレイリストへ戻す。</summary>
     private const int PlaylistFocusReclaimLimit = 48;
+
+    /// <summary>
+    /// 左カラム（ライブラリツリー／このPC）で最後にアクティブだったペイン。
+    /// プレイリストからの Ctrl+← で戻す先。既定はツリー。
+    /// </summary>
+    private LibraryPane _lastSideNavPane = LibraryPane.Explorer;
     private HashSet<string>? _explorerVisibleFolders;
     private Dictionary<string, string[]>? _explorerTagTexts;
     /// <summary>トーストに出す打ち込み中の文字。トースト消去と同時に捨てる。</summary>
@@ -553,10 +561,6 @@ internal sealed partial class LibraryBrowserView : UserControl
     private string[] _explorerRootReorderDrag = [];
     private TreeViewItem? _treePendingSingleSelect;
     private bool _treeRangeBusy;
-    private Point? _favoritesDragStart;
-    private int _favoritesAnchorIndex = -1;
-    private int _favoritesCaretIndex = -1;
-    private bool _favoritesRangeBusy;
     private Point? _playlistDragStart;
     private string[] _playlistDragPaths = [];
     private bool _playlistDragBusy;
@@ -622,15 +626,13 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     public event EventHandler<double>? ExplorerWidthChanged;
 
-    /// <summary>お気に入りペインの高さ比（0–1）。</summary>
+    /// <summary>このPCペインの高さ比（0–1）。設定キーは互換のため LibraryFavoritesSplit。</summary>
     public event EventHandler<double>? FavoritesSplitChanged;
-
-    public event EventHandler<IReadOnlyList<string>>? FavoritesChanged;
 
     public event EventHandler<IReadOnlyList<string>>? ExplorerRootsChanged;
 
-    /// <summary>お気に入りをプレイリストへ。ClearPlaylist ならクリアして追加（再生は Auto Play）。</summary>
-    public event EventHandler<LibraryFavoritesActivateEventArgs>? FavoritesActivated;
+    /// <summary>このPCツリーの展開セットが変わった。</summary>
+    public event EventHandler<IReadOnlyList<string>>? ThisPcExpandedChanged;
 
     /// <summary>ツリーの Enter と同じ。プレイリストを空にしてから選んだフォルダ直下を載せる。</summary>
     public event EventHandler? ExplorerReplacePlaylistRequested;
@@ -695,7 +697,7 @@ internal sealed partial class LibraryBrowserView : UserControl
                 ClearExplorerTypeahead();
             }
         };
-        _favoritesList.IsKeyboardFocusWithinChanged += (_, _) => SyncPaneFocusChrome();
+        _thisPcTree.IsKeyboardFocusWithinChanged += (_, _) => SyncPaneFocusChrome();
         _grid.IsKeyboardFocusWithinChanged += Grid_IsKeyboardFocusWithinChanged;
         // Window が Page を握らなかったとき DataGrid 既定のページ送りへ落ちるのを防ぎ、経路をログする。
         _grid.PreviewKeyDown += Grid_PreviewKeyDownPageNav;
@@ -836,7 +838,10 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     public bool IsPlaylistGridFocused => _grid.IsKeyboardFocusWithin;
 
-    public bool IsFavoritesFocused => _favoritesList.IsKeyboardFocusWithin;
+    public bool IsThisPcFocused => _thisPcTree.IsKeyboardFocusWithin;
+
+    /// <summary>互換。旧お気に入りフォーカス。</summary>
+    public bool IsFavoritesFocused => IsThisPcFocused;
 
     internal Visibility TreeFocusLineVisibility => _treeFocusLine.Visibility;
 
@@ -847,6 +852,8 @@ internal sealed partial class LibraryBrowserView : UserControl
     internal string ExplorerPaneTitle => _explorerLabel.Text;
 
     internal string FavoritesPaneTitle => _favoritesLabel.Text;
+
+    internal string ThisPcPaneTitle => _favoritesLabel.Text;
 
     internal string PlaylistPaneTitle => _playlistLabel.Text;
 
@@ -901,9 +908,13 @@ internal sealed partial class LibraryBrowserView : UserControl
     public bool IsScreenPointOverExplorer(Point screenPoint) =>
         IsScreenPointOver(_explorerDropHost ?? (FrameworkElement)_folderTree, screenPoint);
 
-    /// <summary>WM_DROPFILES 用。スクリーン座標がお気に入り帯か。</summary>
+    /// <summary>WM_DROPFILES 用。スクリーン座標がこのPC帯か（ルート登録はツリー側へ）。</summary>
+    public bool IsScreenPointOverThisPc(Point screenPoint) =>
+        IsScreenPointOver(_thisPcTree, screenPoint);
+
+    /// <summary>互換。</summary>
     public bool IsScreenPointOverFavorites(Point screenPoint) =>
-        IsScreenPointOver(_favoritesList, screenPoint);
+        IsScreenPointOverThisPc(screenPoint);
 
     private static bool IsScreenPointOver(FrameworkElement host, Point screenPoint)
     {
@@ -923,11 +934,14 @@ internal sealed partial class LibraryBrowserView : UserControl
         && local.X <= host.ActualWidth
         && local.Y <= host.ActualHeight;
 
-    public bool IsFavoritesOrigin(System.Windows.DependencyObject? origin)
+    public bool IsThisPcOrigin(System.Windows.DependencyObject? origin)
     {
         while (origin is not null)
         {
-            if (ReferenceEquals(origin, _favoritesList) || ReferenceEquals(origin, _favoritesLabel))
+            if (ReferenceEquals(origin, _thisPcTree)
+                || ReferenceEquals(origin, _favoritesLabel)
+                || ReferenceEquals(origin, _thisPcHeader)
+                || ReferenceEquals(origin, _thisPcPaneToggleButton))
             {
                 return true;
             }
@@ -937,6 +951,10 @@ internal sealed partial class LibraryBrowserView : UserControl
 
         return false;
     }
+
+    /// <summary>互換。</summary>
+    public bool IsFavoritesOrigin(System.Windows.DependencyObject? origin) =>
+        IsThisPcOrigin(origin);
 
     public bool IsListOrigin(System.Windows.DependencyObject? origin)
     {
@@ -958,7 +976,7 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     public bool HasOpenContextMenu =>
         _folderTree.ContextMenu is { IsOpen: true }
-        || _favoritesList.ContextMenu is { IsOpen: true }
+        || _thisPcTree.ContextMenu is { IsOpen: true }
         || HeaderStructureContextMenu is { IsOpen: true }
         || _grid.ContextMenu is { IsOpen: true }
         || _columnHeaderMenu is { IsOpen: true };
@@ -1001,6 +1019,21 @@ internal sealed partial class LibraryBrowserView : UserControl
     internal int RootColumnCount => _root.ColumnDefinitions.Count;
 
     internal GridSplitter FavoritesSplitter => _favoritesSplitter;
+
+    /// <summary>畳み込み時も見出しが残っているか（テスト用）。</summary>
+    internal bool ThisPcCollapsedChromeVisible =>
+        IsThisPcCollapsed
+        && _favoritesLabel.IsVisible
+        && _thisPcTree.Visibility == Visibility.Collapsed;
+
+    /// <summary>このPC見出し右端の開閉ボタン文言。テスト用。</summary>
+    internal string ThisPcPaneToggleButtonContent =>
+        _thisPcPaneToggleButton.LatchLabel ?? string.Empty;
+
+    /// <summary>このPC行のレイアウト高さ（テスト用）。</summary>
+    internal double ThisPcRowHeight => _favoritesRow.Height.IsAbsolute
+        ? _favoritesRow.Height.Value
+        : _favoritesRow.ActualHeight;
 
     internal GridSplitter ExplorerSplitter => _explorerSplitter;
 
@@ -2539,8 +2572,8 @@ internal sealed partial class LibraryBrowserView : UserControl
             case LibraryPane.Explorer:
                 FocusExplorer();
                 break;
-            case LibraryPane.Favorites:
-                FocusFavorites();
+            case LibraryPane.ThisPc:
+                FocusThisPc();
                 break;
             case LibraryPane.HeaderStructure:
                 if (HeaderStructureVisible)
@@ -2560,32 +2593,42 @@ internal sealed partial class LibraryBrowserView : UserControl
     }
 
 
-    public void FocusFavorites()
+    public void FocusThisPc()
     {
         ClearExplorerTypeahead();
         CancelPlaylistFocusRestore();
         // 遅延の RequestListFocus でプレイリストへ吸い戻されないようにする。
         ReleasePlaylistFocusHold();
         _listFocusTicket++;
-        if (_favoritesList.SelectedItem is { } selected
-            && _favoritesList.ItemContainerGenerator.ContainerFromItem(selected) is UIElement row)
+        if (IsThisPcCollapsed)
         {
-            row.Focus();
-            return;
+            SetThisPcCollapsed(false);
         }
 
-        if (_favoritesList.Items.Count > 0)
+        if (_thisPcTree.SelectedItem is TreeViewItem selected)
         {
-            _favoritesList.SelectedIndex = 0;
-            if (_favoritesList.ItemContainerGenerator.ContainerFromIndex(0) is UIElement first)
+            selected.BringIntoView();
+            if (selected.Focus())
             {
-                first.Focus();
                 return;
             }
         }
 
-        _favoritesList.Focus();
+        if (_thisPcTree.Items.Count > 0
+            && _thisPcTree.Items[0] is TreeViewItem first)
+        {
+            first.IsSelected = true;
+            if (first.Focus())
+            {
+                return;
+            }
+        }
+
+        _thisPcTree.Focus();
     }
+
+    /// <summary>互換。旧お気に入りフォーカス。</summary>
+    public void FocusFavorites() => FocusThisPc();
 
     /// <summary>
     /// 余白・見出しクリックでツリーをアクティブにする。
@@ -2610,24 +2653,36 @@ internal sealed partial class LibraryBrowserView : UserControl
     }
 
     /// <summary>
-    /// 余白・見出しクリックでお気に入りをアクティブにする。
-    /// 未選択のとき先頭を勝手に選ばない（<see cref="FocusFavorites"/> とは別）。
+    /// 余白・見出しクリックでこのPCをアクティブにする。
+    /// 未選択のとき先頭を勝手に選ばない（<see cref="FocusThisPc"/> とは別）。
+    /// 開閉は見出し右端ボタン／ショートカットのみ（ここで展開しない）。
     /// </summary>
-    internal void ActivateFavoritesPaneFromClick()
+    internal void ActivateThisPcPaneFromClick()
     {
         ClearExplorerTypeahead();
         CancelPlaylistFocusRestore();
         ReleasePlaylistFocusHold();
         _listFocusTicket++;
-        if (_favoritesList.SelectedItem is { } selected
-            && _favoritesList.ItemContainerGenerator.ContainerFromItem(selected) is UIElement row)
+        if (IsThisPcCollapsed)
         {
-            row.Focus();
+            // 畳み中はツリーへフォーカスできない。開閉はボタン側のみ。
             return;
         }
 
-        _favoritesList.Focus();
+        if (_thisPcTree.SelectedItem is TreeViewItem selected)
+        {
+            selected.BringIntoView();
+            if (selected.Focus())
+            {
+                return;
+            }
+        }
+
+        _thisPcTree.Focus();
     }
+
+    /// <summary>互換。</summary>
+    internal void ActivateFavoritesPaneFromClick() => ActivateThisPcPaneFromClick();
 
     /// <summary>余白・見出し・列ヘッダクリックでプレイリストをアクティブにする。</summary>
     internal void ActivatePlaylistPaneFromClick()
@@ -2644,8 +2699,8 @@ internal sealed partial class LibraryBrowserView : UserControl
             case LibraryPane.Explorer:
                 FocusExplorer();
                 break;
-            case LibraryPane.Favorites:
-                FocusFavorites();
+            case LibraryPane.ThisPc:
+                FocusThisPc();
                 break;
             case LibraryPane.HeaderStructure:
                 if (HeaderStructureVisible)
@@ -2666,8 +2721,17 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     private void SyncPaneFocusChrome()
     {
+        if (IsExplorerFocused)
+        {
+            _lastSideNavPane = LibraryPane.Explorer;
+        }
+        else if (IsThisPcFocused)
+        {
+            _lastSideNavPane = LibraryPane.ThisPc;
+        }
+
         _treeFocusLine.Visibility = IsExplorerFocused ? Visibility.Visible : Visibility.Collapsed;
-        _favoritesFocusLine.Visibility = IsFavoritesFocused ? Visibility.Visible : Visibility.Collapsed;
+        _favoritesFocusLine.Visibility = IsThisPcFocused ? Visibility.Visible : Visibility.Collapsed;
         _listFocusLine.Visibility = IsListKeyboardFocused || IsGroupComboFocused
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -2680,6 +2744,21 @@ internal sealed partial class LibraryBrowserView : UserControl
             : Visibility.Collapsed;
     }
 
+    /// <summary>プレイリストからの Ctrl+← 用。直前の左ペイン（ツリー／このPC）。</summary>
+    internal LibraryPane LastSideNavPane => _lastSideNavPane;
+
+    /// <summary>直前にアクティブだった左カラム（ツリーまたはこのPC）へフォーカスを戻す。</summary>
+    public void FocusLastSideNav()
+    {
+        if (_lastSideNavPane == LibraryPane.ThisPc && !IsThisPcCollapsed)
+        {
+            FocusThisPc();
+            return;
+        }
+
+        FocusExplorer();
+    }
+
     internal LibraryPane ActivePane
     {
         get
@@ -2689,9 +2768,9 @@ internal sealed partial class LibraryBrowserView : UserControl
                 return LibraryPane.Explorer;
             }
 
-            if (IsFavoritesFocused)
+            if (IsThisPcFocused)
             {
-                return LibraryPane.Favorites;
+                return LibraryPane.ThisPc;
             }
 
             if (IsHeaderStructureFocused)
@@ -2711,9 +2790,9 @@ internal sealed partial class LibraryBrowserView : UserControl
             return OpenOwnedContextMenu(_folderTree);
         }
 
-        if (IsFavoritesFocused)
+        if (IsThisPcFocused)
         {
-            return OpenOwnedContextMenu(_favoritesList);
+            return OpenOwnedContextMenu(_thisPcTree);
         }
 
         // プレイリストより先。ここを落とすと Apps がリストメニューへ落ちる。
@@ -2739,7 +2818,7 @@ internal sealed partial class LibraryBrowserView : UserControl
             foreach (var menu in new[]
                      {
                          _folderTree.ContextMenu,
-                         _favoritesList.ContextMenu,
+                         _thisPcTree.ContextMenu,
                          HeaderStructureContextMenu,
                          _grid.ContextMenu,
                          _columnHeaderMenu,
@@ -2762,9 +2841,9 @@ internal sealed partial class LibraryBrowserView : UserControl
             explorer.IsOpen = false;
         }
 
-        if (_favoritesList.ContextMenu is { IsOpen: true } favorites)
+        if (_thisPcTree.ContextMenu is { IsOpen: true } thisPc)
         {
-            favorites.IsOpen = false;
+            thisPc.IsOpen = false;
         }
 
         if (HeaderStructureContextMenu is { IsOpen: true } structure)
@@ -2788,7 +2867,7 @@ internal sealed partial class LibraryBrowserView : UserControl
     /// <summary>選択中の実ファイル／フォルダをクリップボードへコピー（移動ではない）。</summary>
     public void CopySelected()
     {
-        if (ActivePane == LibraryPane.Favorites)
+        if (ActivePane == LibraryPane.ThisPc)
         {
             return;
         }
@@ -2819,7 +2898,7 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     private void CutPaths(LibraryPane pane)
     {
-        if (pane == LibraryPane.Favorites)
+        if (pane == LibraryPane.ThisPc)
         {
             return;
         }
@@ -2974,27 +3053,20 @@ internal sealed partial class LibraryBrowserView : UserControl
     {
         RemapBrowsePreviewFolders(oldPrefix, newPrefix);
 
-        var favorites = FavoritePaths;
-        var nextFavorites = new string[favorites.Length];
-        var favoritesChanged = false;
-        for (var i = 0; i < favorites.Length; i++)
+        var thisPcExpanded = _thisPcExpanded.ToArray();
+        _thisPcExpanded.Clear();
+        foreach (var path in thisPcExpanded)
         {
-            if (LibraryFileTransfer.TryMapPath(favorites[i], oldPrefix, newPrefix, out var mapped)
-                && !string.Equals(mapped, favorites[i], StringComparison.Ordinal))
+            if (LibraryThisPcPaths.IsGroupTag(path))
             {
-                nextFavorites[i] = mapped;
-                favoritesChanged = true;
+                _thisPcExpanded.Add(path);
+                continue;
             }
-            else
-            {
-                nextFavorites[i] = favorites[i];
-            }
-        }
 
-        if (favoritesChanged)
-        {
-            SetFavorites(nextFavorites);
-            FavoritesChanged?.Invoke(this, FavoritePaths);
+            _thisPcExpanded.Add(
+                LibraryFileTransfer.TryMapPath(path, oldPrefix, newPrefix, out var mappedThisPc)
+                    ? NormalizeFolderPath(mappedThisPc)
+                    : path);
         }
 
         var expanded = _explorerExpanded.ToArray();
@@ -3027,10 +3099,12 @@ internal sealed partial class LibraryBrowserView : UserControl
         {
             SetExplorerRoots(nextRoots);
             ExplorerRootsChanged?.Invoke(this, _explorerRoots);
+            RefreshThisPc();
         }
         else if (refreshTree)
         {
             RefreshExplorer();
+            RefreshThisPc();
         }
 
         if (!string.IsNullOrWhiteSpace(selectFolder))
@@ -3053,11 +3127,22 @@ internal sealed partial class LibraryBrowserView : UserControl
         FocusExplorer();
     }
 
+    /// <summary>このPCツリーで指定フォルダを選び、フォーカスも移す。</summary>
+    public void FocusThisPcFolder(string path)
+    {
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            RevealThisPcFolder(path);
+        }
+
+        FocusThisPc();
+    }
+
     private string[] CopyPathsFor(LibraryPane pane) =>
         pane switch
         {
             LibraryPane.Explorer => SelectedExplorerTransferPaths(),
-            LibraryPane.Favorites => LibraryShellFiles.ExistingPaths(SelectedFavoritePaths),
+            LibraryPane.ThisPc => LibraryShellFiles.ExistingPaths(SelectedThisPcFolders),
             _ => SelectedPlaylistCopyPaths(),
         };
 
@@ -3071,7 +3156,7 @@ internal sealed partial class LibraryBrowserView : UserControl
         pane switch
         {
             LibraryPane.Explorer => LibraryShellFiles.ExistingPaths(SelectedExplorerFolders),
-            LibraryPane.Favorites => LibraryShellFiles.ExistingPaths(SelectedFavoritePaths),
+            LibraryPane.ThisPc => LibraryShellFiles.ExistingPaths(SelectedThisPcFolders),
             _ => _browsePreviewActive
                 ? LibraryShellFiles.ExistingPaths(SelectedBrowsePreviewDiskPaths())
                 : SelectedPlaylistCopyPaths(),
@@ -5462,7 +5547,8 @@ internal sealed partial class LibraryBrowserView : UserControl
 
         FillGroupOptions();
         _explorerLabel.Text = UiStrings.LibraryExplorerLabel;
-        _favoritesLabel.Text = UiStrings.LibraryFavoritesLabel;
+        _favoritesLabel.Text = UiStrings.LibraryThisPcLabel;
+        SyncThisPcPaneToggleButton();
         RefreshPlaylistPaneTitle();
         ApplyPlaylistBusyBadgeLabels();
         _structureLabel.Text = UiStrings.LibraryHeaderStructureLabel;
@@ -5484,7 +5570,7 @@ internal sealed partial class LibraryBrowserView : UserControl
         _explorerSearchHint.Text = UiStrings.LibrarySearchHint;
         _playlistSearchHint.Text = UiStrings.LibrarySearchHint;
         RebuildExplorerContextMenu();
-        RebuildFavoritesContextMenu();
+        RebuildThisPcContextMenu();
         RebuildListContextMenu();
         RebuildColumnHeaderContextMenu();
         RelabelExplorerRoots();
@@ -5499,7 +5585,7 @@ internal sealed partial class LibraryBrowserView : UserControl
         ApplyGlowVeil();
         ApplyGridStyles();
         ApplyExplorerStyle();
-        ApplyFavoritesStyle();
+        ApplyThisPcStyle();
         ApplyHeaderStructureTreeStyle();
         ApplyHeaderStructureXmlTreeStyle();
         ApplyPaneFocusLineBrush();
@@ -5513,6 +5599,7 @@ internal sealed partial class LibraryBrowserView : UserControl
         _autoPlayLatch.RefreshAppearance();
         _autoPlayNextLatch.RefreshAppearance();
         _checkSelectLatch.RefreshAppearance();
+        _thisPcPaneToggleButton.RefreshAppearance();
         var color = Theme.Get("PlaylistBusyBadgeBackBrush");
         if (_playlistBusyEnumerateBack is not null)
         {
@@ -5532,11 +5619,22 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     internal void SetOptionLatchWashThrough(bool wash)
     {
-        foreach (var latch in new[] { _shuffleLatch, _autoPlayLatch, _autoPlayNextLatch, _checkSelectLatch })
+        foreach (var latch in new[]
+                 {
+                     _shuffleLatch,
+                     _autoPlayLatch,
+                     _autoPlayNextLatch,
+                     _checkSelectLatch,
+                 })
         {
             latch.WashThrough = wash;
             latch.RefreshAppearance();
         }
+
+        // このPC開閉は常に白文字の通常面（ウォッシュでグレー化しない）。
+        _thisPcPaneToggleButton.WashThrough = false;
+        _thisPcPaneToggleButton.UseBrightFore = true;
+        _thisPcPaneToggleButton.RefreshAppearance();
     }
 
     internal static double GlowVeilOpacityFor(UiTheme theme) =>
@@ -7908,7 +8006,7 @@ internal sealed partial class LibraryBrowserView : UserControl
             },
             (_, e) =>
             {
-                e.CanExecute = pane != LibraryPane.Favorites && CopyPathsFor(pane).Length > 0;
+                e.CanExecute = pane != LibraryPane.ThisPc && CopyPathsFor(pane).Length > 0;
                 e.Handled = true;
             }));
     }
@@ -8077,42 +8175,6 @@ internal sealed class LibrarySortHeader : StackPanel
             Margin = new Thickness(MarkMargin, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false,
-        };
-}
-
-internal sealed class LibraryFavoritesActivateEventArgs : EventArgs
-{
-    public LibraryFavoritesActivateEventArgs(
-        IReadOnlyList<string> paths,
-        bool clearPlaylist,
-        bool recursive = true)
-    {
-        Paths = paths;
-        ClearPlaylist = clearPlaylist;
-        Recursive = recursive;
-    }
-
-    public IReadOnlyList<string> Paths { get; }
-
-    public bool ClearPlaylist { get; }
-
-    public bool Recursive { get; }
-}
-
-internal sealed class LibraryFavoriteRow
-{
-    public required string Path { get; init; }
-
-    public required string Name { get; init; }
-
-    public bool IsMissing { get; init; }
-
-    public static LibraryFavoriteRow FromPath(string path) =>
-        new()
-        {
-            Path = path,
-            Name = LibraryFavoritePaths.DisplayName(path),
-            IsMissing = LibraryFavoritePaths.IsMissing(path),
         };
 }
 

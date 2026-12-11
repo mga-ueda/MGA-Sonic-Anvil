@@ -289,48 +289,26 @@ internal sealed partial class LibraryBrowserView
         }
     }
 
-    private void ApplyFavoritesStyle()
+    private void ApplyThisPcStyle()
     {
+        // 上段ライブラリーツリーと同じ見た目・インデント。
+        _thisPcTree.Background = Brushes.Transparent;
+        _thisPcTree.BorderThickness = new Thickness(0);
+        _thisPcTree.Padding = new Thickness(4, 2, 4, 6);
+        _thisPcTree.FontSize = LibraryListFontSize;
+        ScrollViewer.SetHorizontalScrollBarVisibility(_thisPcTree, ScrollBarVisibility.Auto);
+        ScrollViewer.SetVerticalScrollBarVisibility(_thisPcTree, ScrollBarVisibility.Auto);
+        ScrollViewer.SetCanContentScroll(_thisPcTree, false);
+        VirtualizingPanel.SetIsVirtualizing(_thisPcTree, true);
+        VirtualizingPanel.SetVirtualizationMode(_thisPcTree, VirtualizationMode.Recycling);
+        VirtualizingPanel.SetScrollUnit(_thisPcTree, ScrollUnit.Pixel);
+
         var hover = GrayHoverBrush();
         var selected = CyanSelectionBrush();
         var fore = ResolveThemeBrush("PrimaryForeBrush");
-        ApplyNavSelectionResources(_favoritesList, selected, fore);
-
-        var itemStyle = new Style(typeof(ListBoxItem));
-        itemStyle.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("PrimaryForeBrush")));
-        itemStyle.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
-        itemStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(4, 2, 6, 2)));
-        itemStyle.Setters.Add(new Setter(Control.FocusVisualStyleProperty, null));
-        itemStyle.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
-        itemStyle.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty, VerticalAlignment.Center));
-        itemStyle.Setters.Add(new Setter(Control.TemplateProperty, ListNavTemplate(hover, selected)));
-        _favoritesList.ItemContainerStyle = itemStyle;
-        _favoritesList.ItemTemplate = FavoriteRowTemplate();
-    }
-
-    /// <summary>
-    /// 名前の TextBlock に色を載せる。ListBoxItem.Foreground だと ContentPresenter 経由で上書きされやすい。
-    /// </summary>
-    private static DataTemplate FavoriteRowTemplate()
-    {
-        var text = new FrameworkElementFactory(typeof(TextBlock));
-        text.Name = "FavoriteName";
-        text.SetBinding(TextBlock.TextProperty, new Binding(nameof(LibraryFavoriteRow.Name)));
-        text.SetValue(TextBlock.ForegroundProperty, new DynamicResourceExtension("PrimaryForeBrush"));
-        text.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
-
-        var template = new DataTemplate(typeof(LibraryFavoriteRow)) { VisualTree = text };
-        var missing = new DataTrigger
-        {
-            Binding = new Binding(nameof(LibraryFavoriteRow.IsMissing)),
-            Value = true,
-        };
-        missing.Setters.Add(new Setter(
-            TextBlock.ForegroundProperty,
-            new DynamicResourceExtension(MissingRegisteredPathForeBrushKey),
-            "FavoriteName"));
-        template.Triggers.Add(missing);
-        return template;
+        ApplyNavSelectionResources(_thisPcTree, selected, fore);
+        _thisPcTree.ItemContainerStyle = _folderTree.ItemContainerStyle;
+        ApplyTreeItemStyle(_thisPcTree.Items, _thisPcTree.ItemContainerStyle);
     }
 
     internal static void ApplyNavSelectionResources(FrameworkElement host, Brush selected, Brush fore)

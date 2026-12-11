@@ -2010,7 +2010,21 @@ internal static partial class UiStrings
     public static string LibraryExplorerMusic => Get("ミュージック", "Music");
     public static string LibraryExplorerPictures => Get("ピクチャ", "Pictures");
     public static string LibraryExplorerVideos => Get("ビデオ", "Videos");
-    public static string LibraryFavoritesLabel => Get("お気に入り", "Favorites");
+    public static string LibraryFavoritesLabel => LibraryThisPcLabel;
+
+    public static string LibraryThisPcLabel => Get("このPC", "This PC");
+
+    public static string LibraryThisPcNetwork => Get("ネットワーク", "Network");
+
+    public static string LibraryMenuCollapseThisPcPane => Get("このPCを畳む", "Collapse This PC");
+
+    public static string LibraryMenuExpandThisPcPane => Get("このPCを展開", "Expand This PC");
+
+    /// <summary>このPC見出し右端の畳みボタン。</summary>
+    public static string LibraryThisPcPaneCollapseButton => Get("閉じる", "Close");
+
+    /// <summary>このPC見出し右端の展開ボタン。</summary>
+    public static string LibraryThisPcPaneExpandButton => Get("開く", "Open");
     // 見出し（白いフェード側）と構造診断メッセージは UI 言語。
     public static string LibraryHeaderStructureLabel => Get("ヘッダ構造", "Header Structure");
     public static string LibraryHeaderStructureDetailLabel => Get("情報", "Info");

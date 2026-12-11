@@ -46,6 +46,7 @@ public sealed class SettingsTransferTests : IDisposable
             new OpenDocumentSnapshot { SourcePath = @"C:\a.wav", SessionFileName = "doc-0.wav" },
         ];
         settings.LibraryExplorerExpanded = [Path.Combine(_dir, "expanded-local")];
+        settings.LibraryThisPcExpanded = [Path.Combine(_dir, "thispc-local")];
         settings.EnsureSpeakerPresets();
         var stereo = settings.FindSpeaker(SpeakerPreset.DefaultId)!;
         stereo.AudioDeviceId = "device-that-may-not-exist";
@@ -54,6 +55,7 @@ public sealed class SettingsTransferTests : IDisposable
         var bundle = SettingsTransfer.CreateExport(settings);
         Assert.Empty(bundle.Settings!.OpenDocuments);
         Assert.Empty(bundle.Settings.LibraryExplorerExpanded);
+        Assert.Empty(bundle.Settings.LibraryThisPcExpanded);
         Assert.Equal(125, bundle.Settings.UiScalePercent);
         Assert.True(bundle.Settings.AlwaysOnTop);
 
@@ -63,6 +65,7 @@ public sealed class SettingsTransferTests : IDisposable
         Assert.Equal("en", parsed.Settings.UiLanguage);
         Assert.Empty(parsed.Settings.OpenDocuments);
         Assert.Empty(parsed.Settings.LibraryExplorerExpanded);
+        Assert.Empty(parsed.Settings.LibraryThisPcExpanded);
     }
 
     [Fact]
@@ -72,13 +75,19 @@ public sealed class SettingsTransferTests : IDisposable
         Directory.CreateDirectory(localExpanded);
         var foreignExpanded = Path.Combine(_dir, "foreign-expanded");
         Directory.CreateDirectory(foreignExpanded);
+        var localThisPc = Path.Combine(_dir, "keep-thispc");
+        Directory.CreateDirectory(localThisPc);
+        var foreignThisPc = Path.Combine(_dir, "foreign-thispc");
+        Directory.CreateDirectory(foreignThisPc);
 
         var current = AppSettings.CreateDefault();
         current.LibraryExplorerExpanded = [localExpanded];
+        current.LibraryThisPcExpanded = [localThisPc];
 
         var imported = AppSettings.CreateDefault();
         imported.UiScalePercent = 150;
         imported.LibraryExplorerExpanded = [foreignExpanded];
+        imported.LibraryThisPcExpanded = [foreignThisPc];
 
         var result = SettingsTransfer.Apply(
             current,
@@ -89,6 +98,9 @@ public sealed class SettingsTransferTests : IDisposable
         Assert.Equal(
             [Path.GetFullPath(localExpanded)],
             result.Settings.LibraryExplorerExpanded.Select(Path.GetFullPath).ToArray());
+        Assert.Equal(
+            [Path.GetFullPath(localThisPc)],
+            result.Settings.LibraryThisPcExpanded.Select(Path.GetFullPath).ToArray());
         Assert.DoesNotContain(
             result.Skipped,
             s => s.Contains("foreign-expanded", StringComparison.OrdinalIgnoreCase));

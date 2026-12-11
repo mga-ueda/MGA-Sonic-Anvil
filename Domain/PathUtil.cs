@@ -48,6 +48,17 @@ internal static class PathUtil
     public static bool TryNormalizePrefix(string? path, out string fullPath)
     {
         fullPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        if (TryGetBareDriveRoot(path.Trim(), out var letter))
+        {
+            fullPath = letter + @":\";
+            return true;
+        }
+
         if (!TryGetFullPath(path, out var full))
         {
             return false;
@@ -77,10 +88,25 @@ internal static class PathUtil
     /// <summary>
     /// フルパス化し末尾区切りだけ除く（ドライブ根は <c>C:</c> のままにしうる）。
     /// エクスプローラールート登録など、従来 <c>GetFullPath</c>＋<c>TrimEnd</c> だけだった経路向け。
+    /// <para>
+    /// <c>D:</c> を <see cref="Path.GetFullPath"/> するとそのドライブのカレントへ化けるため、
+    /// 裸のドライブルートは展開せず <c>D:</c> のまま返す。
+    /// </para>
     /// </summary>
     public static bool TryGetFullPathTrimmedSeparators(string? path, out string fullPath)
     {
         fullPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        if (TryGetBareDriveRoot(path.Trim(), out var letter))
+        {
+            fullPath = letter + ":";
+            return true;
+        }
+
         if (!TryGetFullPathTrimmed(path, out var full))
         {
             return false;
@@ -88,6 +114,48 @@ internal static class PathUtil
 
         fullPath = TrimDirectorySeparators(full);
         return true;
+    }
+
+    /// <summary>
+    /// <c>C:</c>／<c>C:\</c> 形式ならドライブ文字を返す。<see cref="Path.GetFullPath"/> 前の判定用。
+    /// </summary>
+    public static bool TryGetBareDriveRoot(string? path, out char driveLetter)
+    {
+        driveLetter = '\0';
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        var text = path.Trim();
+        if (text.Length is < 2 or > 3
+            || !char.IsAsciiLetter(text[0])
+            || text[1] != ':')
+        {
+            return false;
+        }
+
+        if (text.Length == 3
+            && text[2] is not ('\\' or '/'))
+        {
+            return false;
+        }
+
+        driveLetter = char.ToUpperInvariant(text[0]);
+        return true;
+    }
+
+    /// <summary>
+    /// <see cref="Directory"/> API 向け。<c>D:</c> は <c>D:\</c> にする（カレント展開を避ける）。
+    /// </summary>
+    public static string ForDirectoryApi(string path)
+    {
+        if (TryGetBareDriveRoot(path, out var letter))
+        {
+            return letter + @":\";
+        }
+
+        return path;
     }
 
     public static string TrimDirectorySeparators(string path) =>

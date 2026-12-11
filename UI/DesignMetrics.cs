@@ -476,24 +476,43 @@ internal static class DesignMetrics
     /// <summary>ツリー区切りを出す距離。掴みより広く、中身のクリックは奪わない。</summary>
     public static double LibrarySplitterRevealDistance => From96(240);
 
-    /// <summary>ツリーとお気に入りの区切りの当たり。</summary>
+    /// <summary>ツリーとこのPCの区切りの当たり。</summary>
     public static double LibraryFavoritesSplitterHitHeight => LibrarySplitterHitThickness;
 
-    /// <summary>F10 お気に入りペインの最低高さ。</summary>
+    /// <summary>F10 ライブラリーツリー側の最低高さ。</summary>
     public static double LibraryFavoritesMinHeight => From96(80);
 
-    /// <summary>未保存のときのお気に入り高さ比。ツリーと折半。</summary>
+    /// <summary>未保存のときのこのPC高さ比。ツリーと折半。</summary>
     public const double LibraryFavoritesSplitDefault = 0.5;
 
+    /// <summary>畳み込み（高さ 0）とみなす閾値。</summary>
+    public const double LibraryFavoritesSplitCollapsedEpsilon = 0.02;
+
+    /// <summary>
+    /// このPCを畳んだときに残す見出しバーの高さ（タイトル行＋余白）。
+    /// 完全に消さず「畳まれている」と分かるようにする。
+    /// </summary>
+    public static double LibraryThisPcCollapsedChromeHeight => From96(26);
+
+    /// <summary>このPCペインの展開／畳み込みアニメ秒数。</summary>
+    public const double LibraryThisPcPaneAnimSeconds = 0.22;
+
+    /// <summary>ドラッグ中の通常下限（完全畳みはダブルクリック）。</summary>
     public const double LibraryFavoritesSplitMin = 0.12;
 
     public const double LibraryFavoritesSplitMax = 0.88;
 
     public static double ClampLibraryFavoritesSplit(double ratio)
     {
-        if (double.IsNaN(ratio) || ratio <= 0d || ratio >= 1d)
+        if (double.IsNaN(ratio) || ratio < 0d || ratio >= 1d)
         {
             return LibraryFavoritesSplitDefault;
+        }
+
+        // 0 は畳み込み。それ以外は従来の下限〜上限。
+        if (ratio <= LibraryFavoritesSplitCollapsedEpsilon)
+        {
+            return 0;
         }
 
         return Math.Clamp(ratio, LibraryFavoritesSplitMin, LibraryFavoritesSplitMax);

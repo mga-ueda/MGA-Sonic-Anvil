@@ -36,7 +36,8 @@ internal sealed class SettingsTransferApplyResult
 /// <see cref="AppSettings.FileNameColorRules"/>）はマシン非依存のため丸ごと移す（スキップしない）。
 /// ファイル直付け色（<see cref="AppSettings.FileNameColorAssignments"/>）だけパス依存で選別する。
 /// VST 一覧・検索フォルダ・既定インサート／プリセットも明示的に対象（死んだパスはスキップ通知）。
-/// ライブラリツリーの展開状態（<see cref="AppSettings.LibraryExplorerExpanded"/>）はバックアップに含めない
+/// ライブラリ／このPCツリーの展開状態（<see cref="AppSettings.LibraryExplorerExpanded"/> /
+/// <see cref="AppSettings.LibraryThisPcExpanded"/>）はバックアップに含めない
 /// （ローカルの settings.json では従来どおり復元する）。
 /// ファイル関連付け（<see cref="FileAssociations"/>）もバックアップ対象外。AppSettings ではなく
 /// この PC の Windows レジストリ（シェル ProgId／UserChoice）で管理するため、ここでは触らない。
@@ -59,8 +60,9 @@ internal static class SettingsTransfer
         // セッション／未保存タブは設定バックアップに含めない。
         clone.OpenDocuments = [];
         clone.ClosedDocuments = [];
-        // ライブラリツリー展開はローカル復元専用。バックアップには含めない。
+        // ライブラリ／このPCツリー展開はローカル復元専用。バックアップには含めない。
         clone.LibraryExplorerExpanded = [];
+        clone.LibraryThisPcExpanded = [];
         // ファイル関連付けは AppSettings 外（Windows レジストリ・マシン依存）のため、
         // エクスポート対象に含まれず、ここで扱う処理もない。
         clone.SettingsGeneration = AppSettings.CurrentGeneration;
@@ -157,6 +159,7 @@ internal static class SettingsTransfer
         incoming.ClosedDocuments = [];
         // 展開状態はバックアップ対象外。古いファイルに入っていても移設先の現行値を残す。
         incoming.LibraryExplorerExpanded = [..(current.LibraryExplorerExpanded ?? [])];
+        incoming.LibraryThisPcExpanded = [..(current.LibraryThisPcExpanded ?? [])];
 
         // 【保守注意】AppSettings は JSON 丸ごとコピーでエクスポートされる。
         // 新しいパス・デバイス・マシン固有の値を AppSettings に足したら、下の Sanitize* にも必ず追加すること。
@@ -337,8 +340,8 @@ internal static class SettingsTransfer
         KeepOrSkipPath(nameof(AppSettings.WaapiOutputDirectory), () => incoming.WaapiOutputDirectory, v => incoming.WaapiOutputDirectory = v, current.WaapiOutputDirectory, SkipLabel.WaapiOutput, skips, allowDirectory: true);
     }
 
-    // 【スキップ一覧・パス配列】Vst3SearchPaths / LibraryExplorerRoots / Favorites。
-    // LibraryExplorerExpanded は Apply で現行値を残す（バックアップ対象外）。
+    // 【スキップ一覧・パス配列】Vst3SearchPaths / LibraryExplorerRoots / 旧 Favorites。
+    // LibraryExplorerExpanded / LibraryThisPcExpanded は Apply で現行値を残す（バックアップ対象外）。
     // 新しいパス配列を AppSettings に追加したら、この FilterExistingPaths 一覧にも足すこと。
     // JSON 丸ごとコピーのため、対象外にしたい項目をここに書かないと自動でエクスポート／インポートされる。
     private static void SanitizePathArrays(
@@ -357,6 +360,7 @@ internal static class SettingsTransfer
             SkipLabel.LibraryRoot,
             skips,
             directories: true);
+        // 旧お気に入りはインポート後にルートへマージされる想定で、存在するパスだけ残す。
         incoming.LibraryFavorites = FilterExistingPaths(
             incoming.LibraryFavorites,
             SkipLabel.LibraryFavorite,

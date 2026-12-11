@@ -4,6 +4,7 @@ using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -18,7 +19,7 @@ namespace MgaSonicAnvil.Tests;
 public sealed class LibraryBrowserSelectionTests
 {
     [Fact]
-    public void ShowFolderBrowsePreview_ListsNameSortedGrayRows_ClearedBySetSessions()
+    public void ShowFolderBrowsePreview_ListsNameSortedRows_ClearedBySetSessions()
     {
         RunSta(() =>
         {
@@ -783,11 +784,12 @@ public sealed class LibraryBrowserSelectionTests
             var view = new LibraryBrowserView();
             Assert.Equal(5, view.RootColumnCount);
             Assert.Equal(UiStrings.LibraryExplorerLabel, view.ExplorerPaneTitle);
-            Assert.Equal(UiStrings.LibraryFavoritesLabel, view.FavoritesPaneTitle);
+            Assert.Equal(UiStrings.LibraryThisPcLabel, view.FavoritesPaneTitle);
             Assert.Equal(UiStrings.LibraryPlaylistLabel, view.PlaylistPaneTitle);
             Assert.Equal(UiStrings.LibraryHeaderStructureLabel, view.HeaderStructurePaneTitle);
             Assert.Equal(Dock.Right, view.PlaylistGroupDock);
             Assert.Equal(DesignMetrics.LibraryFavoritesSplitterHitHeight, view.FavoritesSplitter.Height);
+            // Top のまま（隙間なし）。このPC側は ZIndex で前面化しボタンをクリック可能にする。
             Assert.Equal(VerticalAlignment.Top, view.FavoritesSplitter.VerticalAlignment);
             Assert.Equal(Cursors.SizeNS, view.FavoritesSplitter.Cursor);
             Assert.Equal(DesignMetrics.LibrarySplitterHitThickness, view.ExplorerSplitter.Width);
@@ -1616,6 +1618,60 @@ public sealed class LibraryBrowserSelectionTests
     }
 
     [Fact]
+    public void FocusLastSideNav_ReturnsToThisPcAfterPlaylist()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+            if (string.IsNullOrWhiteSpace(music) || !Directory.Exists(music))
+            {
+                music = Path.GetTempPath();
+            }
+
+            var view = new LibraryBrowserView();
+            view.SetExplorerRoots([music]);
+            var window = new Window
+            {
+                Content = view,
+                Width = 900,
+                Height = 480,
+                ShowInTaskbar = false,
+                WindowStyle = WindowStyle.ToolWindow,
+            };
+            window.Show();
+            Flush();
+            view.UpdateLayout();
+            Flush();
+
+            view.FocusThisPc();
+            Flush();
+            Assert.True(view.IsThisPcFocused);
+            Assert.Equal(LibraryPane.ThisPc, view.LastSideNavPane);
+
+            view.FocusList();
+            Flush();
+            Assert.True(view.IsListKeyboardFocused);
+            Assert.Equal(LibraryPane.ThisPc, view.LastSideNavPane);
+
+            view.FocusLastSideNav();
+            Flush();
+            Assert.True(view.IsThisPcFocused);
+
+            view.FocusExplorer();
+            Flush();
+            view.FocusList();
+            Flush();
+            view.FocusLastSideNav();
+            Flush();
+            Assert.True(view.IsExplorerFocused);
+            Assert.Equal(LibraryPane.Explorer, view.LastSideNavPane);
+
+            window.Close();
+        });
+    }
+
+    [Fact]
     public void FocusPaneShortcuts_SelectTreeFavoritesAndList()
     {
         RunSta(() =>
@@ -1629,7 +1685,6 @@ public sealed class LibraryBrowserSelectionTests
 
             var view = new LibraryBrowserView();
             view.SetExplorerRoots([music]);
-            view.SetFavorites([music]);
             var window = new Window
             {
                 Content = view,
@@ -1648,9 +1703,9 @@ public sealed class LibraryBrowserSelectionTests
             view.FocusExplorer();
             Flush();
             Assert.True(view.IsExplorerFocused);
-            view.FocusFavorites();
+            view.FocusThisPc();
             Flush();
-            Assert.True(view.IsFavoritesFocused);
+            Assert.True(view.IsThisPcFocused);
             view.FocusList();
             Flush();
             Assert.True(view.IsListKeyboardFocused);
@@ -1664,14 +1719,14 @@ public sealed class LibraryBrowserSelectionTests
             Assert.Equal(Visibility.Collapsed, view.ListFocusLineVisibility);
             view.CyclePaneFocus(reverse: false);
             Flush();
-            Assert.True(view.IsFavoritesFocused);
+            Assert.True(view.IsThisPcFocused);
             Assert.Equal(Visibility.Visible, view.FavoritesFocusLineVisibility);
             view.CyclePaneFocus(reverse: false);
             Flush();
             Assert.True(view.IsListKeyboardFocused);
             view.CyclePaneFocus(reverse: true);
             Flush();
-            Assert.True(view.IsFavoritesFocused);
+            Assert.True(view.IsThisPcFocused);
             Assert.Equal(36, LibraryBrowserView.PaneFocusLineHeight);
             window.Close();
         });
@@ -1691,7 +1746,6 @@ public sealed class LibraryBrowserSelectionTests
 
             var view = new LibraryBrowserView();
             view.SetExplorerRoots([music]);
-            view.SetFavorites([music]);
             var window = new Window
             {
                 Content = view,
@@ -1715,9 +1769,9 @@ public sealed class LibraryBrowserSelectionTests
             Assert.Equal(Visibility.Visible, view.TreeFocusLineVisibility);
             Assert.Equal(Visibility.Collapsed, view.ListFocusLineVisibility);
 
-            view.ActivateFavoritesPaneFromClick();
+            view.ActivateThisPcPaneFromClick();
             Flush();
-            Assert.True(view.IsFavoritesFocused);
+            Assert.True(view.IsThisPcFocused);
             Assert.Equal(Visibility.Visible, view.FavoritesFocusLineVisibility);
 
             view.ActivatePlaylistPaneFromClick();
@@ -1742,7 +1796,6 @@ public sealed class LibraryBrowserSelectionTests
 
             var view = new LibraryBrowserView();
             view.SetExplorerRoots([music]);
-            view.SetFavorites([music]);
             view.SetSessions([Session("01 a.mp3")], null, []);
             var window = new Window
             {
@@ -1788,8 +1841,8 @@ public sealed class LibraryBrowserSelectionTests
             Assert.Equal("Ctrl+Delete", ((MenuItem)edit.Items[5]).InputGestureText);
             Assert.Equal(MenuGestures.ExplorerExpand, ((MenuItem)tree.Items[0]).InputGestureText);
             Assert.Equal(MenuGestures.ExplorerCollapse, ((MenuItem)tree.Items[1]).InputGestureText);
-            Assert.Equal("Alt+Up", ((MenuItem)tree.Items[4]).InputGestureText);
-            Assert.Equal("Alt+Down", ((MenuItem)tree.Items[5]).InputGestureText);
+            Assert.Equal("Alt+Up", ((MenuItem)tree.Items[3]).InputGestureText);
+            Assert.Equal("Alt+Down", ((MenuItem)tree.Items[4]).InputGestureText);
             Assert.Equal("F5", ((MenuItem)other.Items[0]).InputGestureText);
             Assert.Equal("Ctrl+F5", ((MenuItem)other.Items[1]).InputGestureText);
             var rebuilt = 0;
@@ -1802,30 +1855,25 @@ public sealed class LibraryBrowserSelectionTests
             Assert.Equal(1, appended);
             view.CloseKeyboardContextMenu();
 
-            view.FocusFavorites();
+            view.FocusThisPc();
             Flush();
-            LibraryFavoritesActivateEventArgs? favoritesArgs = null;
-            view.FavoritesActivated += (_, e) => favoritesArgs = e;
+            var thisPcReplaced = 0;
+            var thisPcAppended = 0;
+            view.ExplorerReplacePlaylistRequested += (_, _) => thisPcReplaced++;
+            view.ExplorerFolderOpened += (_, _) => thisPcAppended++;
             Assert.True(view.TryOpenKeyboardContextMenu());
             Assert.Equal(
             [
                 UiStrings.LibraryMenuCatPlaylist,
-                UiStrings.LibraryMenuCatEdit,
+                UiStrings.LibraryMenuCatTree,
                 UiStrings.LibraryMenuCatOther,
             ],
             view.OpenContextMenuItems.Select(item => (string)item.Header).ToArray());
-            var favoritePlaylist = view.OpenContextMenuItems[0];
-            var favoriteEdit = view.OpenContextMenuItems[1];
-            Assert.Equal("Enter", ((MenuItem)favoritePlaylist.Items[0]).InputGestureText);
-            Assert.Equal("Shift+Enter", ((MenuItem)favoritePlaylist.Items[1]).InputGestureText);
-            Assert.Equal("Ctrl+Enter", ((MenuItem)favoritePlaylist.Items[2]).InputGestureText);
-            Assert.Equal("Ctrl+Shift+Enter", ((MenuItem)favoritePlaylist.Items[3]).InputGestureText);
-            Assert.Equal("F2", ((MenuItem)favoriteEdit.Items[0]).InputGestureText);
-            ((MenuItem)favoritePlaylist.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Assert.True(favoritesArgs is { ClearPlaylist: true });
-            favoritesArgs = null;
-            ((MenuItem)favoritePlaylist.Items[1]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Assert.True(favoritesArgs is { ClearPlaylist: false });
+            var thisPcPlaylist = view.OpenContextMenuItems[0];
+            Assert.Equal("Enter", ((MenuItem)thisPcPlaylist.Items[0]).InputGestureText);
+            Assert.Equal("Shift+Enter", ((MenuItem)thisPcPlaylist.Items[1]).InputGestureText);
+            Assert.Equal("Ctrl+Enter", ((MenuItem)thisPcPlaylist.Items[2]).InputGestureText);
+            Assert.Equal("Ctrl+Shift+Enter", ((MenuItem)thisPcPlaylist.Items[3]).InputGestureText);
             Assert.True(view.HasOpenContextMenu);
             view.CloseKeyboardContextMenu();
             Assert.False(view.HasOpenContextMenu);
@@ -2379,7 +2427,7 @@ public sealed class LibraryBrowserSelectionTests
     }
 
     [Fact]
-    public void MissingRegisteredFolders_ShowInTreeAndFavorites()
+    public void MissingRegisteredFolders_ShowInTree()
     {
         RunSta(() =>
         {
@@ -2394,7 +2442,6 @@ public sealed class LibraryBrowserSelectionTests
             {
                 var view = new LibraryBrowserView();
                 view.SetExplorerRoots([existing, missing]);
-                view.SetFavorites([existing, missing]);
                 window = new Window
                 {
                     Content = view,
@@ -2418,15 +2465,11 @@ public sealed class LibraryBrowserSelectionTests
                     item => item.Tag is string tag
                         && Path.GetFullPath(tag).TrimEnd('\\', '/')
                             .Equals(missingFull, StringComparison.OrdinalIgnoreCase));
-                var missingHeader = Assert.IsType<TextBlock>(missingItem.Header);
+                var missingPanel = Assert.IsType<StackPanel>(missingItem.Header);
+                var missingHeader = Assert.IsType<TextBlock>(missingPanel.Children[1]);
+                Assert.IsType<Image>(missingPanel.Children[0]);
                 var missingFore = Assert.IsType<SolidColorBrush>(missingHeader.Foreground);
                 Assert.Equal(Color.FromRgb(0xFF, 0x6E, 0x6E), missingFore.Color);
-
-                Assert.Equal(
-                    [Path.GetFullPath(existing), Path.GetFullPath(missing)],
-                    view.FavoritePaths.Select(Path.GetFullPath).ToArray());
-                Assert.False(LibraryFavoriteRow.FromPath(existing).IsMissing);
-                Assert.True(LibraryFavoriteRow.FromPath(missing).IsMissing);
 
                 var nested = Path.Combine(existing, "Nested");
                 Directory.CreateDirectory(nested);
@@ -2464,15 +2507,6 @@ public sealed class LibraryBrowserSelectionTests
                 view.ReplacePlaylistFromSelection();
                 Assert.Equal(0, opened);
                 Assert.Equal(0, replaced);
-
-                view.SetFavorites([missing]);
-                Flush();
-                view.FocusFavorites();
-                Flush();
-                LibraryFavoritesActivateEventArgs? favArgs = null;
-                view.FavoritesActivated += (_, e) => favArgs = e;
-                view.ActivateSelectedFavorites(clearPlaylist: true);
-                Assert.Null(favArgs);
             }
             finally
             {
@@ -2571,19 +2605,12 @@ public sealed class LibraryBrowserSelectionTests
     }
 
     [Fact]
-    public void Favorites_DoubleClick_AppendsWithoutClearing()
+    public void ThisPc_Activate_UsesExplorerOpenEvents()
     {
         RunSta(() =>
         {
             EnsureTheme();
-            var music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
-            if (string.IsNullOrWhiteSpace(music) || !Directory.Exists(music))
-            {
-                music = Path.GetTempPath();
-            }
-
             var view = new LibraryBrowserView();
-            view.SetFavorites([music]);
             var window = new Window
             {
                 Content = view,
@@ -2594,20 +2621,116 @@ public sealed class LibraryBrowserSelectionTests
             };
             window.Show();
             Flush();
-            view.FocusFavorites();
+            view.FocusThisPc();
             Flush();
 
-            LibraryFavoritesActivateEventArgs? args = null;
-            view.FavoritesActivated += (_, e) => args = e;
-            view.ActivateSelectedFavorites(clearPlaylist: false);
-            Assert.NotNull(args);
-            Assert.False(args!.ClearPlaylist);
-            Assert.Contains(Path.GetFullPath(music), args.Paths.Select(Path.GetFullPath));
+            var replaced = 0;
+            var appended = 0;
+            view.ExplorerReplacePlaylistRequested += (_, _) => replaced++;
+            view.ExplorerFolderOpened += (_, _) => appended++;
+            view.ExplorerFoldersOpened += (_, _) => appended++;
 
-            args = null;
-            view.ActivateSelectedFavorites(clearPlaylist: true);
-            Assert.NotNull(args);
-            Assert.True(args!.ClearPlaylist);
+            // ドライブが無い環境でも例外にしない。選択があればイベントを出す。
+            view.ActivateSelectedThisPc(clearPlaylist: false);
+            view.ActivateSelectedThisPc(clearPlaylist: true);
+            if (view.SelectedThisPcFolders.Length > 0)
+            {
+                Assert.True(replaced + appended > 0);
+            }
+
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void ThisPc_CollapseSplit_CanRoundTrip()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var view = new LibraryBrowserView();
+            var window = new Window
+            {
+                Content = view,
+                Width = 900,
+                Height = 480,
+                ShowInTaskbar = false,
+                WindowStyle = WindowStyle.ToolWindow,
+            };
+            window.Show();
+            Flush();
+            view.ThisPcPaneAnimate = false;
+            view.SetFavoritesSplit(0.4);
+            Flush();
+            Assert.False(view.IsThisPcCollapsed);
+            Assert.Equal(UiStrings.LibraryThisPcPaneCollapseButton, view.ThisPcPaneToggleButtonContent);
+            view.SetThisPcCollapsed(true);
+            Flush();
+            Assert.True(view.IsThisPcCollapsed);
+            Assert.Equal(UiStrings.LibraryThisPcPaneExpandButton, view.ThisPcPaneToggleButtonContent);
+            // 完全消滅ではなく見出しバー分の高さが残る。
+            Assert.True(view.ThisPcCollapsedChromeVisible);
+            Assert.InRange(
+                view.ThisPcRowHeight,
+                DesignMetrics.LibraryThisPcCollapsedChromeHeight - 1,
+                DesignMetrics.LibraryThisPcCollapsedChromeHeight + 1);
+            view.SetThisPcCollapsed(false);
+            Flush();
+            Assert.False(view.IsThisPcCollapsed);
+            Assert.Equal(UiStrings.LibraryThisPcPaneCollapseButton, view.ThisPcPaneToggleButtonContent);
+            Assert.InRange(view.ReadFavoritesSplit(), 0.3, 0.5);
+
+            // Ctrl+Shift+↑／↓ 相当の API（ショートカット本体は MainWindow）。
+            view.FocusThisPc();
+            Flush();
+            view.SetThisPcCollapsed(true, moveFocus: true);
+            Flush();
+            Assert.True(view.IsThisPcCollapsed);
+            Assert.True(view.IsExplorerTreeFocused);
+            Assert.False(view.IsThisPcFocused);
+            view.SetThisPcCollapsed(false, moveFocus: true);
+            Flush();
+            Assert.False(view.IsThisPcCollapsed);
+            Assert.True(view.IsThisPcFocused);
+
+            // 見出しバー Activate では畳み中に展開しない（開閉はボタン／ショートカットのみ）。
+            view.SetThisPcCollapsed(true);
+            Flush();
+            Assert.True(view.IsThisPcCollapsed);
+            view.ActivateThisPcPaneFromClick();
+            Flush();
+            Assert.True(view.IsThisPcCollapsed);
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void GetVisualOrLogicalParent_AcceptsContentElementWithoutThrowing()
+    {
+        // 再生中クリック落ち: OriginalSource が Run 等の ContentElement だと
+        // VisualTreeHelper.GetParent が InvalidOperationException になる。
+        RunSta(() =>
+        {
+            var run = new Run("folder");
+            var block = new TextBlock();
+            block.Inlines.Add(run);
+            var item = new TreeViewItem { Header = block };
+            var tree = new TreeView();
+            tree.Items.Add(item);
+
+            var window = new Window
+            {
+                Content = tree,
+                Width = 320,
+                Height = 240,
+                ShowInTaskbar = false,
+                WindowStyle = WindowStyle.ToolWindow,
+            };
+            window.Show();
+            Flush();
+
+            Assert.Same(block, LibraryBrowserView.GetVisualOrLogicalParent(run));
+            Assert.NotNull(LibraryBrowserView.GetVisualOrLogicalParent(block));
             window.Close();
         });
     }
@@ -2849,74 +2972,12 @@ public sealed class LibraryBrowserSelectionTests
     }
 
     [Fact]
-    public void Favorites_ShiftArrow_SelectsRange()
+    public void ThisPc_RestrictedExpandRoot_IsDriveRoot()
     {
-        RunSta(() =>
-        {
-            EnsureTheme();
-            var root = Path.Combine(Path.GetTempPath(), "mga-fav-shift-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(root);
-            // お気に入りはフォルダのみ登録（ファイル単体は Resolve で落ちる）。
-            var first = Path.Combine(root, "a");
-            var second = Path.Combine(root, "b");
-            var third = Path.Combine(root, "c");
-            Directory.CreateDirectory(first);
-            Directory.CreateDirectory(second);
-            Directory.CreateDirectory(third);
-            Window? window = null;
-            try
-            {
-                var view = new LibraryBrowserView();
-                view.SetFavorites([first, second, third]);
-                window = new Window
-                {
-                    Content = view,
-                    Width = 900,
-                    Height = 480,
-                    ShowInTaskbar = false,
-                    WindowStyle = WindowStyle.ToolWindow,
-                };
-                window.Show();
-                Flush();
-                view.FocusFavorites();
-                Flush();
-                view.MoveFavoritesSelection(1, extend: true);
-                Flush();
-                Assert.Equal(2, view.SelectedFavoritePaths.Length);
-                Assert.Contains(Path.GetFullPath(first), view.SelectedFavoritePaths.Select(Path.GetFullPath));
-                Assert.Contains(Path.GetFullPath(second), view.SelectedFavoritePaths.Select(Path.GetFullPath));
-
-                view.MoveFavoritesSelection(1, extend: true);
-                Flush();
-                Assert.Equal(3, view.SelectedFavoritePaths.Length);
-
-                view.MoveFavoritesSelection(-1, extend: true);
-                Flush();
-                Assert.Equal(2, view.SelectedFavoritePaths.Length);
-                Assert.DoesNotContain(Path.GetFullPath(third), view.SelectedFavoritePaths.Select(Path.GetFullPath));
-
-                view.MoveFavoritesSelection(1, extend: false);
-                Flush();
-                var last = Assert.Single(view.SelectedFavoritePaths);
-                Assert.Equal(Path.GetFullPath(third), Path.GetFullPath(last));
-
-                view.MoveFavoritesSelection(-2, extend: false);
-                Flush();
-                view.ApplyFavoritesShiftClick(2);
-                Flush();
-                Assert.Equal(3, view.SelectedFavoritePaths.Length);
-                Assert.Contains(Path.GetFullPath(first), view.SelectedFavoritePaths.Select(Path.GetFullPath));
-                Assert.Contains(Path.GetFullPath(third), view.SelectedFavoritePaths.Select(Path.GetFullPath));
-            }
-            finally
-            {
-                window?.Close();
-                if (Directory.Exists(root))
-                {
-                    Directory.Delete(root, recursive: true);
-                }
-            }
-        });
+        Assert.True(LibraryThisPcPaths.IsRestrictedExpandRoot(@"C:\"));
+        Assert.True(LibraryThisPcPaths.IsRestrictedExpandRoot(LibraryThisPcPaths.NetworkGroupTag));
+        Assert.False(LibraryThisPcPaths.IsRestrictedExpandRoot(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents")));
     }
 
     [Fact]

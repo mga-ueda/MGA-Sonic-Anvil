@@ -214,9 +214,8 @@ public partial class MainWindow : Window
         LibraryBrowser.ExplorerFoldersOpened += LibraryBrowser_ExplorerFoldersOpened;
         LibraryBrowser.ExplorerWidthChanged += LibraryBrowser_ExplorerWidthChanged;
         LibraryBrowser.FavoritesSplitChanged += LibraryBrowser_FavoritesSplitChanged;
-        LibraryBrowser.FavoritesChanged += LibraryBrowser_FavoritesChanged;
+        LibraryBrowser.ThisPcExpandedChanged += LibraryBrowser_ThisPcExpandedChanged;
         LibraryBrowser.ExplorerRootsChanged += LibraryBrowser_ExplorerRootsChanged;
-        LibraryBrowser.FavoritesActivated += LibraryBrowser_FavoritesActivated;
         LibraryBrowser.ShuffleChanged += LibraryBrowser_ShuffleChanged;
         LibraryBrowser.AutoPlayChanged += LibraryBrowser_AutoPlayChanged;
         LibraryBrowser.AutoPlayNextChanged += LibraryBrowser_AutoPlayNextChanged;
@@ -251,18 +250,20 @@ public partial class MainWindow : Window
         LibraryBrowser.SetDefaultAudioFormat(AppStorage.Settings.ResolvedDefaultAudioFormat());
         LibraryBrowser.SetGroup(AppStorage.Settings.ResolvedLibraryListGroup());
         LibraryBrowser.SetSort(AppStorage.Settings.ResolvedLibraryListSort());
+        MigrateLibraryFavoritesIntoRoots();
         LibraryBrowser.SetExplorerRoots(AppStorage.Settings.ResolvedLibraryExplorerRoots());
         ScheduleLibraryCatalogPrune();
         LibraryBrowser.SetExplorerExpanded(AppStorage.Settings.ResolvedLibraryExplorerExpanded());
+        LibraryBrowser.SetThisPcExpanded(AppStorage.Settings.ResolvedLibraryThisPcExpanded());
         LibraryBrowser.SetExplorerFolder(AppStorage.Settings.ResolvedLibraryExplorerPath());
         LibraryBrowser.SetExplorerWidth(AppStorage.Settings.LibraryExplorerWidth);
         LibraryBrowser.SetFavoritesSplit(AppStorage.Settings.LibraryFavoritesSplit);
-        LibraryBrowser.SetFavorites(AppStorage.Settings.ResolvedLibraryFavoritePaths());
         LibraryBrowser.AutoPlayEnabled = AppStorage.Settings.LibraryAutoPlay;
         LibraryBrowser.ShuffleEnabled = AppStorage.Settings.LibraryShuffle;
         LibraryBrowser.AutoPlayNextEnabled = AppStorage.Settings.LibraryAutoPlayNext;
         LibraryBrowser.AutoLoopEnabled = AppStorage.Settings.LibraryAutoLoop;
         UipiFileDrop.Attach(this, OnUipiFilesDropped);
+        DeviceChangeWatch.Attach(this, () => LibraryBrowser.NotifyThisPcDeviceEnvironmentChanged());
         if (LaunchFiles.StartupHasVideo())
         {
             BeginVideoLaunchSession();
@@ -1838,15 +1839,11 @@ public partial class MainWindow : Window
             var screen = GetCursorScreenPoint();
             if (IsLibraryMaximized)
             {
-                if (LibraryBrowser.IsScreenPointOverExplorer(screen))
+                if (LibraryBrowser.IsScreenPointOverExplorer(screen)
+                    || LibraryBrowser.IsScreenPointOverThisPc(screen))
                 {
+                    // このPC帯への外部ドロップもライブラリールートへ登録。
                     LibraryBrowser.AddExplorerRootPaths(paths);
-                    return;
-                }
-
-                if (LibraryBrowser.IsScreenPointOverFavorites(screen))
-                {
-                    LibraryBrowser.AddFavoritePaths(paths);
                     return;
                 }
             }

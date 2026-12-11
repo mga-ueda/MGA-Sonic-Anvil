@@ -2105,7 +2105,7 @@ public partial class MainWindow
         // P／N は前後曲（テンキー 4／6）。ツリー／検索フォーカス中はタイプアヘッド（検索入力）を優先。
         if (IsLibraryMaximized
             && LibraryPlayerMode.AllowsPlayerLetterTransport(
-                IsLibraryExplorerFocused,
+                IsLibraryExplorerFocused || IsLibraryFavoritesFocused,
                 IsLibraryHeaderStructureFocused)
             && !IsLibraryGroupComboFocused
             && !ImeComposition.IsComposing
@@ -2119,7 +2119,7 @@ public partial class MainWindow
         // R は再生し直し（テンキー 5）。Alt+Shift+R のランダムより後。ツリー／検索中はタイプアヘッド優先。
         if (IsLibraryMaximized
             && LibraryPlayerMode.AllowsPlayerLetterTransport(
-                IsLibraryExplorerFocused,
+                IsLibraryExplorerFocused || IsLibraryFavoritesFocused,
                 IsLibraryHeaderStructureFocused)
             && !IsLibraryGroupComboFocused
             && !ImeComposition.IsComposing
@@ -2182,15 +2182,40 @@ public partial class MainWindow
             && LibraryPlayerMode.AllowsPlayerScratchCueKey(
                 key,
                 modifiers,
-                LibraryBrowser.IsExplorerTreeFocused)
+                LibraryBrowser.IsExplorerTreeFocused || LibraryBrowser.IsThisPcFocused)
             && TryHandlePlayerScratchCueKey(key, modifiers))
         {
             return true;
         }
 
-        // Ctrl+←／↑ ライブラリ、Ctrl+→ プレイリスト、Ctrl+↓ お気に入り。
+        // Ctrl+Shift+↑ … このPC展開、Ctrl+Shift+↓ … 畳む（フォーカス位置は問わない）。
+        // プレイリストフォーカスで、すでに目的の開閉状態ならグループ範囲選択へ譲る。
+        if (IsLibraryMaximized
+            && !IsLibraryGroupComboFocused
+            && LibraryPlayerMode.IsThisPcPaneCollapseChord(key, modifiers))
+        {
+            var collapse = key == Key.Down;
+            var yieldToPlaylistGroupSelect = LibraryBrowser.IsListKeyboardFocused
+                && !IsLibraryExplorerFocused
+                && !IsLibraryFavoritesFocused
+                && collapse == LibraryBrowser.IsThisPcCollapsed;
+            if (!yieldToPlaylistGroupSelect)
+            {
+                if (!isRepeat)
+                {
+                    // ↓畳み→ライブラリツリー、↑展開→このPC。
+                    LibraryBrowser.SetThisPcCollapsed(collapsed: collapse, moveFocus: true);
+                }
+
+                return true;
+            }
+            // 譲る場合は下のプレイリスト分岐で MoveSelectionByGroup。
+        }
+
+        // Ctrl+← … 直前の左ペイン（ツリー／このPC）。Ctrl+↑ … ツリー固定。
+        // Ctrl+→ プレイリスト、Ctrl+↓ このPC。
         // プレイリスト上の Ctrl+→ はヘッダ構造ツリー。
-        // ヘッダ構造ツリー上の Ctrl+→ は情報エリア、情報エリアの Ctrl+← はツリー、ツリーの Ctrl+← はプレイリスト。
+        // ヘッダ構造ツリー上の Ctrl+→ は情報エリア、情報エリアの Ctrl+← は構造、構造の Ctrl+← はプレイリスト。
         // プレイヤー中の Ctrl+←／→（マーカー）は上で回したのでここには来ない。暗いプレビューではペインへ。
         if (IsLibraryMaximized
             && !IsLibraryGroupComboFocused
@@ -2209,7 +2234,7 @@ public partial class MainWindow
                     }
                     else
                     {
-                        LibraryBrowser.FocusExplorer();
+                        LibraryBrowser.FocusLastSideNav();
                     }
 
                     break;
@@ -2254,7 +2279,7 @@ public partial class MainWindow
             && _timeStretchMenu is not { IsOpen: true }
             && _fadeMenu is not { IsOpen: true }
             && _formatMenu is not { IsOpen: true }
-            && !(IsLibraryExplorerFocused
+            && !((IsLibraryExplorerFocused || IsLibraryFavoritesFocused)
                 && !LibraryBrowser.IsExplorerSearchFocused
                 && LibraryPlayerMode.IsPlayerNumpadKey(key, modifiers))
             && TryHandleTransportNumpad(key, modifiers, isRepeat))
@@ -2318,7 +2343,7 @@ public partial class MainWindow
         // ツリーフォーカス中は使わない（Shift+8＝配下展開を優先。割合／マーカーは他ペインから）。
         if (IsLibraryMaximized
             && LibraryPlayerMode.AllowsPlayerDigitJump(
-                IsLibraryExplorerFocused,
+                IsLibraryExplorerFocused || IsLibraryFavoritesFocused,
                 IsLibraryHeaderStructureFocused)
             && !IsLibraryGroupComboFocused
             && !StatusTimes.IsTimeFocused
@@ -2336,7 +2361,9 @@ public partial class MainWindow
             && LibraryPlayerMode.IsPlaylistHorizontalScrollKey(key, modifiers))
         {
             StopPlaybackShuttle();
-            if (IsLibraryExplorerFocused || IsLibraryHeaderStructureFocused)
+            if (IsLibraryExplorerFocused
+                || IsLibraryFavoritesFocused
+                || IsLibraryHeaderStructureFocused)
             {
                 return false;
             }
@@ -2449,15 +2476,55 @@ public partial class MainWindow
 
         if (IsLibraryFavoritesFocused)
         {
-            // Enter 系追加／Delete はお気に入りリスト側で処理。
-            // ここで握るとプレイリストの Enter（再生）に吸われ、追加されない。
+            // Enter 系追加はツリー側 PreviewKeyDown へ渡す（ここで握るとプレイリスト再生に吸われる）。
             if (LibraryPlayerMode.IsPlaylistFolderAddKey(key, modifiers))
             {
                 return false;
             }
 
-            if (key == Key.Delete && modifiers == ModifierKeys.None)
+            if (LibraryBrowser.TryExplorerTypeahead(key, modifiers))
             {
+                return true;
+            }
+
+            if (LibraryPlayerMode.IsExplorerExpandAll(key, modifiers))
+            {
+                LibraryBrowser.ClearExplorerTypeahead();
+                LibraryBrowser.ExpandSelectedThisPcSubtree();
+                return true;
+            }
+
+            if (LibraryPlayerMode.IsExplorerCollapseSubtree(key, modifiers))
+            {
+                LibraryBrowser.ClearExplorerTypeahead();
+                LibraryBrowser.CollapseSelectedThisPcSubtree();
+                return true;
+            }
+
+            if (LibraryPlayerMode.IsExplorerCollapseAllRoots(key, modifiers))
+            {
+                LibraryBrowser.ClearExplorerTypeahead();
+                LibraryBrowser.CollapseAllThisPcRoots();
+                return true;
+            }
+
+            if (key == Key.Space && modifiers == ModifierKeys.None)
+            {
+                LibraryBrowser.TryThisPcSpaceExpandOrMoveDown();
+                return true;
+            }
+
+            if (key == Key.Space && modifiers == ModifierKeys.Shift)
+            {
+                LibraryBrowser.TryThisPcShiftSpaceCollapseOrMoveUp();
+                return true;
+            }
+
+            // ←／→ は早送りにせず TreeView 既定の展開／折りたたみへ。
+            if (LibraryPlayerMode.ExplorerOwnsHorizontal(key, modifiers))
+            {
+                LibraryBrowser.ClearExplorerTypeahead();
+                StopPlaybackShuttle();
                 return false;
             }
 
@@ -2675,7 +2742,8 @@ public partial class MainWindow
 
             // 選択は据え置きで表示だけ1行動かす（ホイールと同じ素スクロール）。ツリー時はルート並び替えが先。
             if (LibraryPlayerMode.IsPlaylistScroll(key, modifiers)
-                && !IsLibraryExplorerFocused)
+                && !IsLibraryExplorerFocused
+                && !IsLibraryFavoritesFocused)
             {
                 LibraryBrowser.ScrollPlaylistByRows(
                     key == Key.Up ? -1 : 1,
@@ -3075,7 +3143,7 @@ public partial class MainWindow
 
         // ツリーのタイプアヘッド打ち込みを先に捨てる（1秒待ちの代わりに即クリア）。
         if (IsLibraryMaximized
-            && LibraryBrowser.IsExplorerTreeFocused
+            && (LibraryBrowser.IsExplorerTreeFocused || LibraryBrowser.IsThisPcFocused)
             && LibraryBrowser.ClearExplorerTypeahead())
         {
             return true;
@@ -3785,7 +3853,7 @@ public partial class MainWindow
         if ((command is LibraryNumpadCommand.SeekBack or LibraryNumpadCommand.SeekForward
                 or LibraryNumpadCommand.PreviousTrack or LibraryNumpadCommand.NextTrack)
             && !LibraryPlayerMode.AllowsPlayerLetterTransport(
-                IsLibraryExplorerFocused,
+                IsLibraryExplorerFocused || IsLibraryFavoritesFocused,
                 IsLibraryHeaderStructureFocused))
         {
             command = LibraryNumpadCommand.None;
@@ -4094,7 +4162,7 @@ public partial class MainWindow
             && LibraryPlayerMode.IsSelectionTransportKey(key, modifiers)
             && LibraryPlayerMode.TrySelectionTransportDigit(key, out var selectionDigit)
             && LibraryPlayerMode.AllowsPlayerLetterTransport(
-                IsLibraryExplorerFocused,
+                IsLibraryExplorerFocused || IsLibraryFavoritesFocused,
                 IsLibraryHeaderStructureFocused))
         {
             BeginSelectionTransport(selectionDigit);

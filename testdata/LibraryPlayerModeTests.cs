@@ -798,6 +798,14 @@ public sealed class LibraryPlayerModeTests
         Assert.False(LibraryPlayerMode.ExplorerOwnsHorizontal(Key.Left, ModifierKeys.Shift));
         Assert.False(LibraryPlayerMode.ExplorerOwnsHorizontal(Key.Left, ModifierKeys.Control));
         Assert.False(LibraryPlayerMode.ExplorerOwnsHorizontal(Key.Up, ModifierKeys.None));
+        Assert.True(LibraryPlayerMode.IsThisPcPaneCollapseChord(
+            Key.Up,
+            ModifierKeys.Control | ModifierKeys.Shift));
+        Assert.True(LibraryPlayerMode.IsThisPcPaneCollapseChord(
+            Key.Down,
+            ModifierKeys.Control | ModifierKeys.Shift));
+        Assert.False(LibraryPlayerMode.IsThisPcPaneCollapseChord(Key.Down, ModifierKeys.Control));
+        Assert.False(LibraryPlayerMode.IsThisPcPaneCollapseChord(Key.Left, ModifierKeys.Control | ModifierKeys.Shift));
     }
 
     [Fact]
@@ -822,17 +830,17 @@ public sealed class LibraryPlayerModeTests
         Assert.True(LibraryPlayerMode.AllowsKey(Key.F3, ModifierKeys.None));
         Assert.True(LibraryPlayerMode.AllowsKey(Key.F5, ModifierKeys.None));
         Assert.False(LibraryPlayerMode.AllowsKey(Key.F2, ModifierKeys.Control));
-        Assert.Equal(LibraryPane.Favorites, LibraryPlayerMode.NextPane(LibraryPane.Explorer, reverse: false));
-        Assert.Equal(LibraryPane.List, LibraryPlayerMode.NextPane(LibraryPane.Favorites, reverse: false));
+        Assert.Equal(LibraryPane.ThisPc, LibraryPlayerMode.NextPane(LibraryPane.Explorer, reverse: false));
+        Assert.Equal(LibraryPane.List, LibraryPlayerMode.NextPane(LibraryPane.ThisPc, reverse: false));
         Assert.Equal(LibraryPane.Explorer, LibraryPlayerMode.NextPane(LibraryPane.List, reverse: false));
         Assert.Equal(LibraryPane.List, LibraryPlayerMode.NextPane(LibraryPane.Explorer, reverse: true));
-        Assert.Equal(LibraryPane.Explorer, LibraryPlayerMode.NextPane(LibraryPane.Favorites, reverse: true));
-        Assert.Equal(LibraryPane.Favorites, LibraryPlayerMode.NextPane(LibraryPane.List, reverse: true));
+        Assert.Equal(LibraryPane.Explorer, LibraryPlayerMode.NextPane(LibraryPane.ThisPc, reverse: true));
+        Assert.Equal(LibraryPane.ThisPc, LibraryPlayerMode.NextPane(LibraryPane.List, reverse: true));
         Assert.True(LibraryPlayerMode.IsPaneCycleKey(Key.Tab, ModifierKeys.None));
         Assert.True(LibraryPlayerMode.IsPaneCycleKey(Key.Tab, ModifierKeys.Shift));
         Assert.False(LibraryPlayerMode.IsPaneCycleKey(Key.Tab, ModifierKeys.Control));
         Assert.Equal(LibraryPane.Explorer, LibraryPlayerMode.SearchPane(LibraryPane.Explorer));
-        Assert.Equal(LibraryPane.Explorer, LibraryPlayerMode.SearchPane(LibraryPane.Favorites));
+        Assert.Equal(LibraryPane.Explorer, LibraryPlayerMode.SearchPane(LibraryPane.ThisPc));
         Assert.Equal(LibraryPane.List, LibraryPlayerMode.SearchPane(LibraryPane.List));
         Assert.False(LibraryPlayerMode.BlocksExplorerKey(Key.F, ModifierKeys.Control));
     }

@@ -36,9 +36,9 @@ internal sealed partial class LibraryBrowserView
         _root.ColumnDefinitions.Add(_structureColumn);
 
         ApplyExplorerStyle();
-        ApplyFavoritesStyle();
+        ApplyThisPcStyle();
         ImeComposition.Disable(_folderTree);
-        ImeComposition.Disable(_favoritesList);
+        ImeComposition.Disable(_thisPcTree);
         // ルート並び替え／外部フォルダ登録。ツリー本体に AllowDrop。
         _folderTree.AllowDrop = true;
         _folderTree.DragOver += FolderTree_DragOver;
@@ -65,34 +65,40 @@ internal sealed partial class LibraryBrowserView
         ApplyPaneTitleStyle(_explorerLabel);
         ApplyPaneTitleStyle(_favoritesLabel);
         ApplyPaneTitleStyle(_playlistLabel, new Thickness(0, 0, 8, 0));
+        BuildThisPcHeader();
         // 見出しの空きクリックでもそのペインをアクティブにする。
         _explorerLabel.PreviewMouseLeftButtonDown += (_, _) => ActivateExplorerPaneFromClick();
-        _favoritesLabel.PreviewMouseLeftButtonDown += (_, _) => ActivateFavoritesPaneFromClick();
+        // 開閉ボタン上は Toggle 側で処理（Activate と二重発火しない）。
+        _thisPcHeader.PreviewMouseLeftButtonDown += ThisPcHeader_PreviewMouseLeftButtonDown;
         _playlistLabel.PreviewMouseLeftButtonDown += (_, _) => ActivatePlaylistPaneFromClick();
-        _favoritesList.ItemsSource = _favorites;
-        _favoritesList.ItemTemplate = FavoriteRowTemplate();
-        _favoritesList.SelectionMode = SelectionMode.Extended;
-        _favoritesList.BorderThickness = new Thickness(0);
-        _favoritesList.Background = Brushes.Transparent;
-        _favoritesList.Padding = new Thickness(4, 2, 4, 6);
-        _favoritesList.FontSize = 11;
-        _favoritesList.SetResourceReference(ForegroundProperty, "PrimaryForeBrush");
-        // 上段 0–9 は割合ジャンプ。名前の先頭一致ジャンプはしない。
-        _favoritesList.IsTextSearchEnabled = false;
-        _favoritesList.PreviewKeyDown += FavoritesList_PreviewKeyDown;
-        _favoritesList.SelectionChanged += FavoritesList_SelectionChanged;
-        _favoritesList.PreviewMouseLeftButtonDown += FavoritesList_PreviewMouseLeftButtonDown;
-        _favoritesList.PreviewMouseMove += FavoritesList_PreviewMouseMove;
-        _favoritesList.PreviewMouseLeftButtonUp += (_, _) => _favoritesDragStart = null;
-        BindLibraryCopyCommand(_favoritesList, LibraryPane.Favorites);
-        _favoritesList.AllowDrop = true;
-        _favoritesList.PreviewDragOver += FavoritesList_PreviewDragOver;
-        _favoritesList.Drop += FavoritesList_Drop;
-        RebuildFavoritesContextMenu();
+
+        _thisPcTree.BorderThickness = new Thickness(0);
+        _thisPcTree.Background = Brushes.Transparent;
+        _thisPcTree.Padding = new Thickness(0, 2, 0, 6);
+        _thisPcTree.FontSize = 11;
+        _thisPcTree.SetResourceReference(ForegroundProperty, "PrimaryForeBrush");
+        _thisPcTree.IsTextSearchEnabled = false;
+        _thisPcTree.SelectedItemChanged += ThisPcTree_SelectedItemChanged;
+        _thisPcTree.PreviewMouseLeftButtonDown += ThisPcTree_PreviewMouseLeftButtonDown;
+        _thisPcTree.PreviewMouseMove += ThisPcTree_PreviewMouseMove;
+        _thisPcTree.PreviewMouseLeftButtonUp += ThisPcTree_PreviewMouseLeftButtonUp;
+        _thisPcTree.PreviewMouseRightButtonDown += ThisPcTree_PreviewMouseRightButtonDown;
+        _thisPcTree.PreviewKeyDown += ThisPcTree_PreviewKeyDown;
+        _thisPcTree.PreviewTextInput += ThisPcTree_PreviewTextInput;
+        _thisPcTree.AddHandler(
+            FrameworkElement.RequestBringIntoViewEvent,
+            new RequestBringIntoViewEventHandler(ExplorerTree_RequestBringIntoView),
+            handledEventsToo: true);
+        BindLibraryCopyCommand(_thisPcTree, LibraryPane.ThisPc);
+        _thisPcTree.CommandBindings.Add(new CommandBinding(ApplicationCommands.Delete, (_, e) => e.Handled = true));
+        BuildThisPcRoots();
+        RebuildThisPcContextMenu();
+        StartThisPcDriveWatch();
 
         var treePane = new Grid();
         _explorerTreeRow.MinHeight = DesignMetrics.LibraryFavoritesMinHeight;
-        _favoritesRow.MinHeight = DesignMetrics.LibraryFavoritesMinHeight;
+        // このPCは畳み込み可能（MinHeight 0）。
+        _favoritesRow.MinHeight = 0;
         treePane.RowDefinitions.Add(_explorerTreeRow);
         treePane.RowDefinitions.Add(new RowDefinition
         {
@@ -130,19 +136,30 @@ internal sealed partial class LibraryBrowserView
         Grid.SetRow(treeHost, 0);
         treePane.Children.Add(treeHost);
 
-        var favoritesPane = new DockPanel();
-        DockPanel.SetDock(_favoritesLabel, Dock.Top);
-        favoritesPane.Children.Add(_favoritesLabel);
-        favoritesPane.Children.Add(_favoritesList);
-        var favoritesHost = new Grid { Background = Brushes.Transparent };
-        favoritesHost.Children.Add(favoritesPane);
-        favoritesHost.Children.Add(_favoritesFocusLine);
-        Grid.SetRow(favoritesHost, 2);
-        treePane.Children.Add(favoritesHost);
+        // ライブラリツリーと同じく見出しを上、ツリーを下。畳み／展開は行高さでツリー領域だけ伸縮。
+        var thisPcPane = new Grid { Background = Brushes.Transparent, ClipToBounds = true };
+        thisPcPane.RowDefinitions.Add(new RowDefinition
+        {
+            Height = new GridLength(DesignMetrics.LibraryThisPcCollapsedChromeHeight),
+        });
+        thisPcPane.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _thisPcTree.ClipToBounds = true;
+        Grid.SetRow(_thisPcHeader, 0);
+        thisPcPane.Children.Add(_thisPcHeader);
+        Grid.SetRow(_thisPcTree, 1);
+        thisPcPane.Children.Add(_thisPcTree);
+        var thisPcHost = new Grid { Background = Brushes.Transparent };
+        thisPcHost.Children.Add(thisPcPane);
+        thisPcHost.Children.Add(_favoritesFocusLine);
+        Grid.SetRow(thisPcHost, 2);
+        // スプリッター（Z=8）の下方向当たりより手前。見出し〜開閉ボタンがクリックを受け取れる。
+        Panel.SetZIndex(thisPcHost, 16);
+        treePane.Children.Add(thisPcHost);
 
         var favoritesSplitter = _favoritesSplitter;
         favoritesSplitter.Height = DesignMetrics.LibraryFavoritesSplitterHitHeight;
         favoritesSplitter.HorizontalAlignment = HorizontalAlignment.Stretch;
+        // 従来どおり Top（下方向へ当たり）。隙間は作らず、このPC側は ZIndex で前面化する。
         favoritesSplitter.VerticalAlignment = VerticalAlignment.Top;
         favoritesSplitter.ResizeBehavior = GridResizeBehavior.PreviousAndNext;
         favoritesSplitter.ResizeDirection = GridResizeDirection.Rows;
@@ -150,6 +167,7 @@ internal sealed partial class LibraryBrowserView
         favoritesSplitter.SnapsToDevicePixels = true;
         ApplyLibrarySplitterChrome(favoritesSplitter);
         favoritesSplitter.DragCompleted += FavoritesSplitter_DragCompleted;
+        favoritesSplitter.MouseDoubleClick += FavoritesSplitter_MouseDoubleClick;
         Grid.SetRow(favoritesSplitter, 1);
         Panel.SetZIndex(favoritesSplitter, 8);
         treePane.Children.Add(favoritesSplitter);
@@ -304,7 +322,7 @@ internal sealed partial class LibraryBrowserView
         SetResourceReference(BackgroundProperty, "SurfaceBackBrush");
         ApplyLibraryScrollBarStyle();
         LibraryScrollReveal.Attach(_folderTree);
-        LibraryScrollReveal.Attach(_favoritesList);
+        LibraryScrollReveal.Attach(_thisPcTree);
         LibraryScrollReveal.Attach(_grid);
         LibraryScrollReveal.Attach(_structureTree);
         // 情報／iXML はエリアに入ったら出す（端近接ではない）。

@@ -186,8 +186,12 @@ public partial class MainWindow
             return;
         }
 
+        var walk = LibraryBrowser.IsThisPcFocused
+            ? LibraryExplorerPlaylistWalk.Inactive
+            : LibraryBrowser.SnapshotExplorerPlaylistWalk();
         _ = OpenLibraryFoldersRecursiveAsync(
             existing,
+            walk,
             playFirst: false,
             recursive: LibraryBrowser.ExplorerOpenRecursive);
     }
@@ -205,8 +209,12 @@ public partial class MainWindow
             return;
         }
 
+        var walk = LibraryBrowser.IsThisPcFocused
+            ? LibraryExplorerPlaylistWalk.Inactive
+            : LibraryBrowser.SnapshotExplorerPlaylistWalk();
         await OpenLibraryFoldersRecursiveAsync(
             existing,
+            walk,
             playFirst: false,
             recursive: LibraryBrowser.ExplorerOpenRecursive).ConfigureAwait(true);
     }
@@ -219,7 +227,7 @@ public partial class MainWindow
     private void ReplaceLibraryFromExplorerFolder()
     {
         // 欠損（赤字）ルートの Enter はスルー。クリアだけ走ると空リストなのにメーターが出る。
-        var folders = LibraryShellFiles.ExistingPaths(LibraryBrowser.SelectedExplorerFolders);
+        var folders = LibraryShellFiles.ExistingPaths(LibraryBrowser.SelectedNavFolders);
         if (folders.Length == 0)
         {
             return;
@@ -233,10 +241,15 @@ public partial class MainWindow
             return;
         }
 
+        // このPCは検索フィルタを掛けない（旧お気に入りと同じ）。
+        var walk = LibraryBrowser.IsThisPcFocused
+            ? LibraryExplorerPlaylistWalk.Inactive
+            : LibraryBrowser.SnapshotExplorerPlaylistWalk();
+
         // イベント経由だと共有フラグ／再入で打ち切られるので、再生意図を引数で直接渡す。
         _ = OpenLibraryFoldersRecursiveAsync(
             folders,
-            LibraryBrowser.SnapshotExplorerPlaylistWalk(),
+            walk,
             playFirst: LibraryBrowser.AutoPlayEnabled,
             recursive: LibraryBrowser.ExplorerOpenRecursive,
             focusPlaylist: true);
@@ -250,7 +263,7 @@ public partial class MainWindow
     /// 大量追加はフォルダ名を先に集めて見出し順に並べ、フォルダごとにファイル名スタブを流す。
     /// タグ／列は後追いし、並び確定後の表示冒頭だけを Auto Play する（読み込み中の仮順では鳴らさない）。
     /// 検索中のツリーは見えているフォルダだけ。ファイル名ヒットはそのファイル、フォルダ名ヒットは配下すべて。
-    /// お気に入りは検索フィルタを掛けない。
+    /// このPCは検索フィルタを掛けない。
     /// </summary>
     private async Task OpenLibraryFoldersRecursiveAsync(
         IReadOnlyList<string> folders,

@@ -192,7 +192,7 @@ internal sealed partial class LibraryBrowserView
         _explorerTypeaheadHighlighted.Clear();
     }
 
-    private static bool ApplyExplorerTypeaheadHighlight(TreeViewItem item, string name, string query)
+    private bool ApplyExplorerTypeaheadHighlight(TreeViewItem item, string name, string query)
     {
         if (!LibraryExplorerTypeahead.TryFindMatchRange(name, query, out var start, out var length)
             || length <= 0
@@ -202,15 +202,21 @@ internal sealed partial class LibraryBrowserView
             return false;
         }
 
-        if (item.Header is not TextBlock block)
+        var missing = item.Tag is string path
+            && (IsThisPcFocused
+                ? !Directory.Exists(path) && !LibraryThisPcPaths.IsGroupTag(path)
+                : LibraryExplorerPaths.IsMissing(path));
+        EnsureFolderHeader(item, out _, out var block);
+        var iconPath = item.Tag as string;
+        var image = item.Header is StackPanel panel && panel.Children[0] is Image img ? img : null;
+        if (image is not null)
         {
-            block = new TextBlock();
-            item.Header = block;
+            image.Source = ShellFileIconCache.ForTreeFolder(iconPath, missing, item.IsExpanded);
         }
 
-        var missing = item.Tag is string path && LibraryExplorerPaths.IsMissing(path);
         var brushKey = missing ? MissingRegisteredPathForeBrushKey : "PrimaryForeBrush";
         block.Inlines.Clear();
+        block.Text = string.Empty;
         block.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
         if (start > 0)
         {
@@ -238,7 +244,10 @@ internal sealed partial class LibraryBrowserView
             return;
         }
 
-        ApplyFolderHeader(item, FolderHeaderText(item), LibraryExplorerPaths.IsMissing(path));
+        var missing = IsThisPcFocused
+            ? !Directory.Exists(path) && !LibraryThisPcPaths.IsGroupTag(path)
+            : LibraryExplorerPaths.IsMissing(path);
+        ApplyFolderHeader(item, FolderHeaderText(item), missing);
     }
 
     private bool TryCollectExplorerTypeahead(
@@ -247,7 +256,8 @@ internal sealed partial class LibraryBrowserView
         out int current)
     {
         items = [];
-        CollectExplorerTypeaheadItems(_folderTree.Items, items);
+        var tree = IsThisPcFocused ? _thisPcTree : _folderTree;
+        CollectExplorerTypeaheadItems(tree.Items, items);
         names = new string[items.Count];
         current = -1;
         if (items.Count == 0)
@@ -255,7 +265,7 @@ internal sealed partial class LibraryBrowserView
             return false;
         }
 
-        var selected = _folderTree.SelectedItem as TreeViewItem;
+        var selected = tree.SelectedItem as TreeViewItem;
         for (var i = 0; i < items.Count; i++)
         {
             names[i] = FolderHeaderText(items[i]);
@@ -276,6 +286,19 @@ internal sealed partial class LibraryBrowserView
         }
 
         var item = items[match];
+        if (IsThisPcFocused)
+        {
+            _thisPcMultiSelected.Clear();
+            _thisPcSelectionAnchor = item;
+            _thisPcMultiSelected.Add(item);
+            ApplyThisPcMultiSelectChrome();
+            EnsureExplorerAncestorsExpanded(item);
+            item.IsSelected = true;
+            item.BringIntoView();
+            item.Focus();
+            return;
+        }
+
         ClearTreeMultiSelect();
         _treeSelectionAnchor = item;
         EnsureExplorerAncestorsExpanded(item);
@@ -387,7 +410,7 @@ internal sealed partial class LibraryBrowserView
 
     private static void ApplyFileNameMarker(LibraryFileRow row)
     {
-        // 簡易表示はミュート見た目のまま。名前色マーカーも付けない。
+        // 簡易表示は名前色マーカーを付けない（文字色は本読み込みと同じ Primary）。
         if (row.IsBrowsePreview)
         {
             row.SetFileNameMarker(-1, string.Empty);
@@ -450,43 +473,6 @@ internal sealed partial class LibraryBrowserView
         }
     }
 
-    public void SetFavorites(IEnumerable<string> paths)
-    {
-        var next = LibraryFavoritePaths.Resolve(paths.ToArray());
-        _favoritesAnchorIndex = -1;
-        _favoritesCaretIndex = -1;
-        _favorites.Clear();
-        foreach (var path in next)
-        {
-            _favorites.Add(LibraryFavoriteRow.FromPath(path));
-        }
-    }
-
-    public string[] FavoritePaths =>
-        _favorites.Select(row => row.Path).ToArray();
-
-    public string[] SelectedFavoritePaths
-    {
-        get
-        {
-            if (_favoritesList.SelectedItems.Count == 0)
-            {
-                return [];
-            }
-
-            var result = new List<string>(_favoritesList.SelectedItems.Count);
-            foreach (var item in _favoritesList.SelectedItems)
-            {
-                if (item is LibraryFavoriteRow row)
-                {
-                    result.Add(row.Path);
-                }
-            }
-
-            return [.. result];
-        }
-    }
-
     public string[] SelectedExplorerFolders
     {
         get
@@ -540,7 +526,7 @@ internal sealed partial class LibraryBrowserView
             _treeSplitterColumn.Width = new GridLength(0);
             _explorerSplitter.Visibility = Visibility.Collapsed;
             _sidePanesVisible = false;
-            if (IsExplorerFocused || IsFavoritesFocused)
+            if (IsExplorerFocused || IsThisPcFocused)
             {
                 FocusList();
             }
@@ -576,13 +562,34 @@ internal sealed partial class LibraryBrowserView
 
     public void SetFavoritesSplit(double ratio)
     {
+        StopThisPcPaneAnimation();
+        ApplyFavoritesSplitInstant(ratio);
+    }
+
+    private void ApplyFavoritesSplitInstant(double ratio)
+    {
         var clamped = DesignMetrics.ClampLibraryFavoritesSplit(ratio);
+        if (clamped <= DesignMetrics.LibraryFavoritesSplitCollapsedEpsilon)
+        {
+            ApplyThisPcCollapsedChrome(collapsed: true);
+            _explorerTreeRow.Height = new GridLength(1, GridUnitType.Star);
+            // 高さ 0 ではなく見出しバー分を残す（ダブルクリックで戻せることも分かる）。
+            _favoritesRow.Height = new GridLength(DesignMetrics.LibraryThisPcCollapsedChromeHeight);
+            return;
+        }
+
+        ApplyThisPcCollapsedChrome(collapsed: false);
         _explorerTreeRow.Height = new GridLength(Math.Max(0.01d, 1d - clamped), GridUnitType.Star);
         _favoritesRow.Height = new GridLength(clamped, GridUnitType.Star);
     }
 
     public double ReadFavoritesSplit()
     {
+        if (IsThisPcCollapsedLayout())
+        {
+            return 0;
+        }
+
         var tree = _explorerTreeRow.ActualHeight;
         var favorites = _favoritesRow.ActualHeight;
         var total = tree + favorites;
@@ -592,6 +599,69 @@ internal sealed partial class LibraryBrowserView
         }
 
         return DesignMetrics.ClampLibraryFavoritesSplit(favorites / total);
+    }
+
+    /// <summary>畳み込みレイアウトか（見出しバーのみ Absolute 高さ）。</summary>
+    private bool IsThisPcCollapsedLayout() =>
+        _favoritesRow.Height.IsAbsolute
+        && _favoritesRow.Height.Value <= DesignMetrics.LibraryThisPcCollapsedChromeHeight + 0.5d
+        && _thisPcTree.Visibility == Visibility.Collapsed;
+
+    private void ApplyThisPcCollapsedChrome(bool collapsed)
+    {
+        _thisPcTree.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        _favoritesLabel.Opacity = collapsed ? 0.72 : 1d;
+        SyncThisPcPaneToggleButton(collapsed);
+        _favoritesLabel.ToolTip = collapsed
+            ? UiStrings.LibraryMenuExpandThisPcPane
+            : null;
+    }
+
+    private void SyncThisPcPaneToggleButton(bool? collapsed = null)
+    {
+        var isCollapsed = collapsed ?? IsThisPcCollapsed;
+        // オフ面＋白文字（PrimaryFore）。シアンのオン面は使わない。
+        var toggle = _thisPcPaneToggleButton;
+        toggle.UseBrightFore = true;
+        // プレイヤー WashThrough だと面が沈み文字もグレーに見えるので、このボタンは常に通常面。
+        toggle.WashThrough = false;
+        toggle.LatchLabel = isCollapsed
+            ? UiStrings.LibraryThisPcPaneExpandButton
+            : UiStrings.LibraryThisPcPaneCollapseButton;
+        toggle.IsLatched = false;
+        toggle.FitToLabel();
+        TransportToolTip.Attach(
+            toggle,
+            isCollapsed
+                ? UiStrings.LibraryMenuExpandThisPcPane
+                : UiStrings.LibraryMenuCollapseThisPcPane);
+        toggle.RefreshAppearance();
+    }
+
+    private void ThisPcHeader_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // ボタン上のクリックは開閉のみ。Activate（展開）と Toggle が打ち消し合わないようにする。
+        if (IsWithinThisPcPaneToggle(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
+        ActivateThisPcPaneFromClick();
+    }
+
+    private bool IsWithinThisPcPaneToggle(DependencyObject? origin)
+    {
+        while (origin is not null)
+        {
+            if (ReferenceEquals(origin, _thisPcPaneToggleButton))
+            {
+                return true;
+            }
+
+            origin = GetVisualOrLogicalParent(origin);
+        }
+
+        return false;
     }
 
     public void OpenSelectedFolder(bool recursive = false)
@@ -624,17 +694,6 @@ internal sealed partial class LibraryBrowserView
         ClearExplorerTypeahead();
         ExplorerOpenRecursive = recursive;
         ExplorerReplacePlaylistRequested?.Invoke(this, EventArgs.Empty);
-    }
-
-    public void AddSelectedExplorerToFavorites()
-    {
-        var folders = SelectedExplorerFolders;
-        if (folders.Length == 0)
-        {
-            return;
-        }
-
-        AddFavoritePaths(folders);
     }
 
     public void AddSelectedExplorerToRoots() =>
@@ -909,61 +968,6 @@ internal sealed partial class LibraryBrowserView
         return SelectedExplorerFolders.Any(path => !roots.Contains(NormalizeFolderPath(path)));
     }
 
-    public void RemoveSelectedFavorites()
-    {
-        var selected = SelectedFavoritePaths;
-        if (selected.Length == 0)
-        {
-            return;
-        }
-
-        var text = selected.Length == 1
-            ? UiStrings.ConfirmRemoveFavorite(FavoriteDisplayName(selected[0]))
-            : UiStrings.ConfirmRemoveFavorites(selected.Length);
-        var answer = ConfirmChoiceWindow.Show(
-            Window.GetWindow(this),
-            text,
-            UiStrings.AppName,
-            MessageBoxButton.OKCancel,
-            MessageBoxResult.OK);
-        FocusFavorites();
-        if (answer != MessageBoxResult.OK)
-        {
-            return;
-        }
-
-        var drop = new HashSet<string>(selected, StringComparer.OrdinalIgnoreCase);
-        for (var i = _favorites.Count - 1; i >= 0; i--)
-        {
-            if (drop.Contains(_favorites[i].Path))
-            {
-                _favorites.RemoveAt(i);
-            }
-        }
-
-        FavoritesChanged?.Invoke(this, FavoritePaths);
-        FocusFavorites();
-    }
-
-    private static string FavoriteDisplayName(string path)
-    {
-        var name = LibraryFavoritePaths.DisplayName(path);
-        return string.IsNullOrEmpty(name) ? path : name;
-    }
-
-    public void AddFavoritePaths(IEnumerable<string> paths)
-    {
-        var merged = LibraryFavoritePaths.Merge(FavoritePaths, paths);
-        if (merged.Length == FavoritePaths.Length
-            && merged.SequenceEqual(FavoritePaths, StringComparer.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        SetFavorites(merged);
-        FavoritesChanged?.Invoke(this, FavoritePaths);
-    }
-
     public bool TryGetSelectedExplorerFolder(out string path)
     {
         // 欠損ルートも選択対象（ルートから外す／赤字表示の確認用）。開く操作は ExistingPaths 側で弾く。
@@ -994,6 +998,56 @@ internal sealed partial class LibraryBrowserView
         label.FontWeight = FontWeights.SemiBold;
         label.VerticalAlignment = VerticalAlignment.Center;
         label.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryForeBrush");
+    }
+
+    /// <summary>
+    /// このPC見出し。左アイコンなし。右端はプレイリストと同系のモノトーン開閉ボタン（縦中央）。
+    /// </summary>
+    private void BuildThisPcHeader()
+    {
+        // 上下対称にして、右端ボタンと見出し文字のセンターを揃える。
+        _favoritesLabel.Margin = new Thickness(8, 0, 8, 0);
+        _favoritesLabel.VerticalAlignment = VerticalAlignment.Center;
+        _favoritesLabel.TextTrimming = TextTrimming.CharacterEllipsis;
+
+        var toggle = _thisPcPaneToggleButton;
+        toggle.Margin = new Thickness(0, 0, 8, 0);
+        toggle.VerticalAlignment = VerticalAlignment.Center;
+        toggle.HorizontalAlignment = HorizontalAlignment.Right;
+        toggle.Focusable = false;
+        toggle.UseBrightFore = true;
+        toggle.IsHitTestVisible = true;
+        toggle.Background = Brushes.Transparent;
+        // 見出し内でも最前面（親 thisPcHost がスプリッターより上）。
+        Panel.SetZIndex(toggle, 32);
+        KeyboardNavigation.SetIsTabStop(toggle, false);
+        toggle.Click -= ThisPcPaneToggleButton_Click;
+        toggle.Click += ThisPcPaneToggleButton_Click;
+        SyncThisPcPaneToggleButton(collapsed: false);
+
+        // 見出しバー自体は開閉しない（ラベルはフォーカス用、開閉はボタンのみ）。
+        _favoritesLabel.IsHitTestVisible = true;
+        _thisPcHeader.VerticalAlignment = VerticalAlignment.Stretch;
+        _thisPcHeader.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _thisPcHeader.Background = Brushes.Transparent;
+        Panel.SetZIndex(_thisPcHeader, 16);
+        if (_thisPcHeader.ColumnDefinitions.Count == 0)
+        {
+            _thisPcHeader.ColumnDefinitions.Add(
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _thisPcHeader.ColumnDefinitions.Add(
+                new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(_favoritesLabel, 0);
+            Grid.SetColumn(toggle, 1);
+            _thisPcHeader.Children.Add(_favoritesLabel);
+            _thisPcHeader.Children.Add(toggle);
+        }
+    }
+
+    private void ThisPcPaneToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        ToggleThisPcCollapsed(moveFocus: true);
+        e.Handled = true;
     }
 
     private Grid CreateSearchEditor(TextBox box, TextBlock hint)
@@ -1321,30 +1375,122 @@ internal sealed partial class LibraryBrowserView
     internal const string MissingRegisteredPathForeBrushKey = "StatusBarErrorDetailForeBrush";
 
     /// <summary>
-    /// 見出し TextBlock に色を載せる。TreeViewItem.Foreground だけだと ContentPresenter 経由で
-    /// PrimaryFore に上書きされ、赤字にならないことがある。
+    /// 見出しにシェル小アイコン＋文字。TextBlock に色を載せる（Foreground だけでは上書きされやすい）。
     /// </summary>
     private void ApplyFolderHeader(TreeViewItem item, string text, bool missing)
     {
-        var cut = item.Tag is string path && IsCutPath(path);
+        var path = item.Tag as string;
+        var cut = path is not null && IsCutPath(path);
         var brushKey = missing
             ? MissingRegisteredPathForeBrushKey
             : cut
                 ? "MutedForeBrush"
                 : "PrimaryForeBrush";
-        if (item.Header is TextBlock block)
+        var icon = ShellFileIconCache.ForTreeFolder(path, missing, item.IsExpanded);
+        EnsureFolderHeader(item, out var image, out var block);
+        image.Source = icon;
+        block.Inlines.Clear();
+        block.Text = text;
+        block.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
+        item.SetResourceReference(Control.ForegroundProperty, brushKey);
+    }
+
+    /// <summary>展開／畳みに合わせて開閉フォルダアイコンだけ更新する。</summary>
+    private void RefreshFolderHeaderIcon(TreeViewItem item)
+    {
+        if (item.Tag is not string path
+            || item.Header is not StackPanel { Children.Count: >= 1 } panel
+            || panel.Children[0] is not Image image)
         {
-            block.Text = text;
-            block.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
-        }
-        else
-        {
-            block = new TextBlock { Text = text };
-            block.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
-            item.Header = block;
+            return;
         }
 
-        item.SetResourceReference(Control.ForegroundProperty, brushKey);
+        var missing = ResolveTreeFolderMissing(item, path);
+        image.Source = ShellFileIconCache.ForTreeFolder(path, missing, item.IsExpanded);
+    }
+
+    private bool ResolveTreeFolderMissing(TreeViewItem item, string path)
+    {
+        if (LibraryThisPcPaths.IsGroupTag(path))
+        {
+            return false;
+        }
+
+        if (BelongsToThisPcTree(item))
+        {
+            if (ShellFileIconCache.TryGetDriveRootPath(path, out var root))
+            {
+                try
+                {
+                    return !LibraryThisPcPaths.IsReady(new DriveInfo(root));
+                }
+                catch (ArgumentException)
+                {
+                    return true;
+                }
+            }
+
+            return !Directory.Exists(PathUtil.ForDirectoryApi(path));
+        }
+
+        return LibraryExplorerPaths.IsMissing(path);
+    }
+
+    private bool BelongsToThisPcTree(TreeViewItem item)
+    {
+        for (ItemsControl? current = item;
+             current is not null;
+             current = ItemsControl.ItemsControlFromItemContainer(current))
+        {
+            if (ReferenceEquals(current, _thisPcTree))
+            {
+                return true;
+            }
+
+            if (ReferenceEquals(current, _folderTree))
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private static void EnsureFolderHeader(TreeViewItem item, out Image image, out TextBlock block)
+    {
+        if (item.Header is StackPanel { Orientation: Orientation.Horizontal } panel
+            && panel.Children.Count >= 2
+            && panel.Children[0] is Image existingImage
+            && panel.Children[1] is TextBlock existingBlock)
+        {
+            image = existingImage;
+            block = existingBlock;
+            return;
+        }
+
+        image = new Image
+        {
+            Width = ShellFileIconCache.Width,
+            Height = ShellFileIconCache.Height,
+            Margin = new Thickness(0, 0, ShellFileIconCache.Gap, 0),
+            Stretch = Stretch.Uniform,
+            SnapsToDevicePixels = true,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+        block = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        panel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        panel.Children.Add(image);
+        panel.Children.Add(block);
+        item.Header = panel;
     }
 
     private static string FolderHeaderText(TreeViewItem item) =>
@@ -1352,6 +1498,8 @@ internal sealed partial class LibraryBrowserView
         {
             string text => text,
             TextBlock block => block.Text ?? string.Empty,
+            StackPanel panel => panel.Children.OfType<TextBlock>().FirstOrDefault()?.Text
+                ?? string.Empty,
             _ => item.Header?.ToString() ?? string.Empty,
         };
 
@@ -1417,6 +1565,12 @@ internal sealed partial class LibraryBrowserView
     private static string DriveHeader(DriveInfo drive)
     {
         var letter = drive.Name.TrimEnd('\\', '/');
+        // ネットワークの VolumeLabel は切断時に長くブロックし得るので触らない。
+        if (!LibraryThisPcPaths.CanReadVolumeLabel(drive))
+        {
+            return letter;
+        }
+
         try
         {
             if (!string.IsNullOrWhiteSpace(drive.VolumeLabel))
@@ -1478,6 +1632,7 @@ internal sealed partial class LibraryBrowserView
 
         LoadChildren(item);
         RememberExplorerExpanded(item, expanded: true);
+        RefreshFolderHeaderIcon(item);
         if (_treeExpansionBusy)
         {
             return;
@@ -1523,6 +1678,7 @@ internal sealed partial class LibraryBrowserView
         if (sender is TreeViewItem item)
         {
             RememberExplorerExpanded(item, expanded: false);
+            RefreshFolderHeaderIcon(item);
             if (!_treeExpansionBusy)
             {
                 ApplyTreeMultiSelectChrome();
@@ -2611,7 +2767,7 @@ internal sealed partial class LibraryBrowserView
                 return item;
             }
 
-            origin = VisualTreeHelper.GetParent(origin);
+            origin = GetVisualOrLogicalParent(origin);
         }
 
         return null;
@@ -2631,11 +2787,20 @@ internal sealed partial class LibraryBrowserView
                 return null;
             }
 
-            origin = VisualTreeHelper.GetParent(origin);
+            origin = GetVisualOrLogicalParent(origin);
         }
 
         return null;
     }
+
+    /// <summary>
+    /// Visual／Visual3D 以外（Run などの ContentElement）では VisualTreeHelper.GetParent が
+    /// InvalidOperationException になる。論理親へフォールバックする。
+    /// </summary>
+    internal static DependencyObject? GetVisualOrLogicalParent(DependencyObject origin) =>
+        origin is Visual
+            ? VisualTreeHelper.GetParent(origin)
+            : LogicalTreeHelper.GetParent(origin);
 
     private void ExplorerSplitter_DragCompleted(object sender, DragCompletedEventArgs e)
     {
@@ -2657,7 +2822,7 @@ internal sealed partial class LibraryBrowserView
         string[] dirs;
         try
         {
-            dirs = Directory.GetDirectories(path);
+            dirs = Directory.GetDirectories(PathUtil.ForDirectoryApi(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -2678,7 +2843,7 @@ internal sealed partial class LibraryBrowserView
     {
         try
         {
-            foreach (var dir in Directory.EnumerateDirectories(path))
+            foreach (var dir in Directory.EnumerateDirectories(PathUtil.ForDirectoryApi(path)))
             {
                 if (ShouldSkipFolder(dir))
                 {
@@ -2744,319 +2909,4 @@ internal sealed partial class LibraryBrowserView
         return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 
-    private void FavoritesList_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        var modifiers = Keyboard.Modifiers;
-        if (key == Key.Delete && modifiers == ModifierKeys.None)
-        {
-            RemoveSelectedFavorites();
-            e.Handled = true;
-            return;
-        }
-
-        if (LibraryPlayerMode.IsPlaylistFolderAddKey(key, modifiers))
-        {
-            ActivateSelectedFavorites(
-                clearPlaylist: LibraryPlayerMode.ClearsPlaylistOnFolderAdd(modifiers),
-                recursive: LibraryPlayerMode.RecursesPlaylistFolderAdd(modifiers));
-            e.Handled = true;
-            return;
-        }
-
-        if (key is Key.Up or Key.Down
-            && modifiers is ModifierKeys.None or ModifierKeys.Shift)
-        {
-            MoveFavoritesSelection(key == Key.Up ? -1 : 1, extend: modifiers == ModifierKeys.Shift);
-            e.Handled = true;
-        }
-    }
-
-    private void FavoritesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_favoritesRangeBusy || (Keyboard.Modifiers & ModifierKeys.Shift) != 0)
-        {
-            RefreshFavoritesSelectionBandEdges();
-            return;
-        }
-
-        _favoritesAnchorIndex = _favoritesList.SelectedIndex;
-        _favoritesCaretIndex = _favoritesAnchorIndex;
-        RefreshFavoritesSelectionBandEdges();
-    }
-
-    private void RefreshFavoritesSelectionBandEdges()
-    {
-        var count = _favorites.Count;
-        if (count <= 0)
-        {
-            return;
-        }
-
-        var selected = new bool[count];
-        foreach (var raw in _favoritesList.SelectedItems)
-        {
-            if (raw is LibraryFavoriteRow row)
-            {
-                var index = _favorites.IndexOf(row);
-                if (index >= 0)
-                {
-                    selected[index] = true;
-                }
-            }
-        }
-
-        var i = 0;
-        while (i < count)
-        {
-            if (_favoritesList.ItemContainerGenerator.ContainerFromIndex(i) is ListBoxItem idle
-                && !selected[i])
-            {
-                idle.SetValue(SelectionBandEdgeProperty, SelectionBandEdge.None);
-            }
-
-            if (!selected[i])
-            {
-                i++;
-                continue;
-            }
-
-            var start = i;
-            while (i < count && selected[i])
-            {
-                i++;
-            }
-
-            var runLength = i - start;
-            for (var offset = 0; offset < runLength; offset++)
-            {
-                if (_favoritesList.ItemContainerGenerator.ContainerFromIndex(start + offset) is ListBoxItem item)
-                {
-                    item.SetValue(
-                        SelectionBandEdgeProperty,
-                        SelectionBandCorners.EdgeAt(offset, runLength));
-                }
-            }
-        }
-    }
-
-    internal void MoveFavoritesSelection(int delta, bool extend = false)
-    {
-        if (delta == 0)
-        {
-            return;
-        }
-
-        var count = _favorites.Count;
-        if (count <= 0)
-        {
-            return;
-        }
-
-        // 実スクロール前でも、溢れていればナビキーでバーを出す。
-        LibraryScrollReveal.RevealTemporarilyIfScrollable(_favoritesList);
-
-        var caret = FavoritesCaretIndex();
-        var index = caret;
-        if (index < 0)
-        {
-            index = delta > 0 ? 0 : count - 1;
-        }
-        else
-        {
-            index = Math.Clamp(index + delta, 0, count - 1);
-        }
-
-        ApplyFavoritesMoveSelection(index, caret, extend);
-    }
-
-    internal void ApplyFavoritesShiftClick(int index)
-    {
-        ApplyFavoritesMoveSelection(index, FavoritesCaretIndex(), extend: true);
-    }
-
-    private int FavoritesCaretIndex()
-    {
-        if (Keyboard.FocusedElement is ListBoxItem focused)
-        {
-            var focusedIndex = _favoritesList.ItemContainerGenerator.IndexFromContainer(focused);
-            if (focusedIndex >= 0)
-            {
-                return focusedIndex;
-            }
-        }
-
-        if (_favoritesCaretIndex >= 0 && _favoritesCaretIndex < _favorites.Count)
-        {
-            return _favoritesCaretIndex;
-        }
-
-        return _favoritesList.SelectedIndex;
-    }
-
-    private void ApplyFavoritesMoveSelection(int index, int caret, bool extend)
-    {
-        _favoritesRangeBusy = true;
-        try
-        {
-            if (!extend)
-            {
-                _favoritesAnchorIndex = index;
-                _favoritesCaretIndex = index;
-                _favoritesList.SelectedIndex = index;
-                RevealFavorite(index);
-                return;
-            }
-
-            if (_favoritesAnchorIndex < 0)
-            {
-                _favoritesAnchorIndex = Math.Max(0, caret);
-            }
-
-            _favoritesCaretIndex = index;
-            SelectFavoritesRange(_favoritesAnchorIndex, index);
-            RevealFavorite(index);
-        }
-        finally
-        {
-            _favoritesRangeBusy = false;
-            RefreshFavoritesSelectionBandEdges();
-        }
-    }
-
-    private void SelectFavoritesRange(int from, int to)
-    {
-        var count = _favorites.Count;
-        if (count <= 0)
-        {
-            return;
-        }
-
-        from = Math.Clamp(from, 0, count - 1);
-        to = Math.Clamp(to, 0, count - 1);
-        var lo = Math.Min(from, to);
-        var hi = Math.Max(from, to);
-        _favoritesList.SelectedItems.Clear();
-        for (var i = lo; i <= hi; i++)
-        {
-            _favoritesList.SelectedItems.Add(_favorites[i]);
-        }
-    }
-
-    private void RevealFavorite(int index)
-    {
-        if (index < 0 || index >= _favorites.Count)
-        {
-            return;
-        }
-
-        var row = _favorites[index];
-        _favoritesList.ScrollIntoView(row);
-        if (_favoritesList.ItemContainerGenerator.ContainerFromIndex(index) is UIElement item)
-        {
-            item.Focus();
-        }
-    }
-
-    /// <summary>Enter 系は修飾でクリア／再帰を決める。追加のみのときは再生しない。</summary>
-    internal void ActivateSelectedFavorites(bool clearPlaylist, bool recursive = false)
-    {
-        // 欠損だけのときはスルー（クリアだけ走らせない）。
-        var paths = LibraryShellFiles.ExistingPaths(SelectedFavoritePaths);
-        if (paths.Length == 0)
-        {
-            return;
-        }
-
-        FavoritesActivated?.Invoke(
-            this,
-            new LibraryFavoritesActivateEventArgs(paths, clearPlaylist, recursive));
-    }
-
-    private void FavoritesList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        _favoritesDragStart = e.GetPosition(null);
-        var index = e.OriginalSource is DependencyObject origin
-            ? FavoritesIndexFromOrigin(origin)
-            : -1;
-        if (index < 0)
-        {
-            // 行以外の余白でもお気に入りをアクティブにする（先頭選択はしない）。
-            ActivateFavoritesPaneFromClick();
-            return;
-        }
-
-        CancelPlaylistFocusRestore();
-        ReleasePlaylistFocusHold();
-        _listFocusTicket++;
-        if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0)
-        {
-            return;
-        }
-
-        e.Handled = true;
-        ApplyFavoritesShiftClick(index);
-    }
-
-    private int FavoritesIndexFromOrigin(DependencyObject? origin)
-    {
-        while (origin is not null)
-        {
-            if (origin is ListBoxItem item)
-            {
-                return _favoritesList.ItemContainerGenerator.IndexFromContainer(item);
-            }
-
-            origin = VisualTreeHelper.GetParent(origin);
-        }
-
-        return -1;
-    }
-
-    private void FavoritesList_PreviewMouseMove(object sender, MouseEventArgs e)
-    {
-        if (_favoritesDragStart is null || e.LeftButton != MouseButtonState.Pressed)
-        {
-            return;
-        }
-
-        var paths = SelectedFavoritePaths;
-        if (paths.Length == 0)
-        {
-            return;
-        }
-
-        var delta = e.GetPosition(null) - _favoritesDragStart.Value;
-        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance
-            && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance)
-        {
-            return;
-        }
-
-        _favoritesDragStart = null;
-        BeginFileCopyDrag(_favoritesList, LibraryShellFiles.ExistingPaths(paths));
-    }
-
-    private void FavoritesList_PreviewDragOver(object sender, DragEventArgs e)
-    {
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop))
-        {
-            return;
-        }
-
-        e.Effects = DragDropEffects.Copy;
-        e.Handled = true;
-    }
-
-    private void FavoritesList_Drop(object sender, DragEventArgs e)
-    {
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop)
-            || e.Data.GetData(DataFormats.FileDrop) is not string[] dropped)
-        {
-            return;
-        }
-
-        e.Handled = true;
-        AddFavoritePaths(dropped);
-    }
 }

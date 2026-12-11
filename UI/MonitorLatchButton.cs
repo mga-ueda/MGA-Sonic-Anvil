@@ -56,6 +56,7 @@ internal sealed class MonitorLatchButton : Button
 
     private bool _washThrough;
     private bool _useLatchToggleTheme;
+    private bool _useBrightFore;
 
     public bool IsLatched
     {
@@ -111,6 +112,24 @@ internal sealed class MonitorLatchButton : Button
         }
     }
 
+    /// <summary>
+    /// オフ面でも文字を PrimaryFore（白系）にする。ミュート灰の無効っぽさを避ける。
+    /// </summary>
+    public bool UseBrightFore
+    {
+        get => _useBrightFore;
+        set
+        {
+            if (_useBrightFore == value)
+            {
+                return;
+            }
+
+            _useBrightFore = value;
+            Paint();
+        }
+    }
+
     public MonitorLatchButton()
     {
         Height = DesignMetrics.MonitorButtonHeight;
@@ -119,7 +138,8 @@ internal sealed class MonitorLatchButton : Button
         Focusable = false;
         FocusVisualStyle = null;
         Cursor = Cursors.Hand;
-        Background = null;
+        // null だと透明部がヒットせず親へ抜ける。Transparent でボタン面全体を受け取る。
+        Background = Brushes.Transparent;
         BorderThickness = new Thickness(0);
         Padding = new Thickness(0);
         OverridesDefaultStyle = true;
@@ -246,16 +266,33 @@ internal sealed class MonitorLatchButton : Button
         var faceOpacity = IsEnabled ? fill.A / 255d : (fill.A / 255d) * 0.45;
         _face.Background = FaceBrush(fill, faceOpacity);
 
-        var fore = on
-            ? Theme.Get("LatchToggleOnForeBrush")
-            : Theme.Get("LatchToggleOffForeBrush");
+        Color fore;
         if (!IsEnabled)
+        {
+            fore = Theme.Get("LatchToggleOffForeBrush");
+        }
+        else if (UseBrightFore)
+        {
+            // オフ面のミュート灰ではなく、見出しと同系の白。
+            fore = Theme.Get("PrimaryForeBrush");
+        }
+        else if (on)
+        {
+            fore = Theme.Get("LatchToggleOnForeBrush");
+        }
+        else
         {
             fore = Theme.Get("LatchToggleOffForeBrush");
         }
 
         _label.Foreground = WpfControlHelpers.FrozenBrush(fore);
+        // 明るい文字でも WashThrough や面の濃さで沈んで見えないよう不透明を維持。
         _label.Opacity = IsEnabled ? 1 : 0.55;
+        if (UseBrightFore && IsEnabled)
+        {
+            _label.Opacity = 1;
+            _label.FontWeight = FontWeights.SemiBold;
+        }
     }
 
     /// <summary>

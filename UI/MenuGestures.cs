@@ -31,6 +31,11 @@ internal static class MenuGestures
     public const string PrevTab = "Ctrl+Shift+Tab / Ctrl+PageUp / Num4";
     public const string ViewWaveform = "Esc / Shift+A";
     public const string ExplorerExpand = "Shift+8 / *";
+
+    /// <summary>このPCペインの展開／畳み（見出しバーを残す畳み込み）。</summary>
+    public const string ThisPcPaneExpand = "Ctrl+Shift+Up";
+
+    public const string ThisPcPaneCollapse = "Ctrl+Shift+Down";
     public const string ExplorerCollapse = "/ / Num/";
     public const string CrossfadeEdit = "Shift+X";
 }

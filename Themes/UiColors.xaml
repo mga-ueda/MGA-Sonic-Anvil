@@ -9,8 +9,6 @@
 
     <SolidColorBrush x:Key="PrimaryForeBrush" Color="#FFEBEBEB" />
     <SolidColorBrush x:Key="MutedForeBrush" Color="#FF969696" />
-    <!-- ツリー簡易表示の行文字。Primary より一段だけ薄い。 -->
-    <SolidColorBrush x:Key="BrowsePreviewForeBrush" Color="#FFB8B8B8" />
     <SolidColorBrush x:Key="AccentCyanBrush" Color="#FF00F5FF" />
     <SolidColorBrush x:Key="DirtyAccentBrush" Color="#FFFF3355" />
     <SolidColorBrush x:Key="SurfaceBackBrush" Color="#FF1E1E1E" />

@@ -48,8 +48,6 @@ internal sealed partial class LibraryBrowserView
             InputGestureText = "Ctrl+Shift+Enter",
         };
         appendRecursive.Click += (_, _) => OpenSelectedFolder(recursive: true);
-        var add = new MenuItem { Header = UiStrings.LibraryMenuAddToFavorites };
-        add.Click += (_, _) => AddSelectedExplorerToFavorites();
         var addRoot = new MenuItem { Header = UiStrings.LibraryMenuAddAsExplorerRoot };
         addRoot.Click += (_, _) => AddSelectedExplorerToRoots();
         var removeRoot = new MenuItem { Header = UiStrings.LibraryMenuRemoveExplorerRoot };
@@ -117,7 +115,6 @@ internal sealed partial class LibraryBrowserView
             UiStrings.LibraryMenuCatTree,
             expand,
             collapse,
-            add,
             new Separator(),
             moveUp,
             moveDown,
@@ -145,7 +142,6 @@ internal sealed partial class LibraryBrowserView
             append.IsEnabled = existing.Length > 0;
             replaceRecursive.IsEnabled = existing.Length > 0;
             appendRecursive.IsEnabled = existing.Length > 0;
-            add.IsEnabled = selected;
             expand.IsEnabled = selected;
             collapse.IsEnabled = selected;
             var canMoveRoot = selected && SelectionContainsExplorerRoot() && _explorerRoots.Length >= 2;
@@ -168,7 +164,7 @@ internal sealed partial class LibraryBrowserView
         _folderTree.ContextMenu = menu;
     }
 
-    private void RebuildFavoritesContextMenu()
+    private void RebuildThisPcContextMenu()
     {
         var menu = new ContextMenu();
         var replace = new MenuItem
@@ -176,29 +172,54 @@ internal sealed partial class LibraryBrowserView
             Header = UiStrings.LibraryMenuReplacePlaylist,
             InputGestureText = "Enter",
         };
-        replace.Click += (_, _) => ActivateSelectedFavorites(clearPlaylist: true, recursive: false);
+        replace.Click += (_, _) => ActivateSelectedThisPc(clearPlaylist: true, recursive: false);
         var append = new MenuItem
         {
             Header = UiStrings.LibraryMenuAppendPlaylist,
             InputGestureText = "Shift+Enter",
         };
-        append.Click += (_, _) => ActivateSelectedFavorites(clearPlaylist: false, recursive: false);
+        append.Click += (_, _) => ActivateSelectedThisPc(clearPlaylist: false, recursive: false);
         var replaceRecursive = new MenuItem
         {
             Header = UiStrings.LibraryMenuReplacePlaylistRecursive,
             InputGestureText = "Ctrl+Enter",
         };
-        replaceRecursive.Click += (_, _) => ActivateSelectedFavorites(clearPlaylist: true, recursive: true);
+        replaceRecursive.Click += (_, _) => ActivateSelectedThisPc(clearPlaylist: true, recursive: true);
         var appendRecursive = new MenuItem
         {
             Header = UiStrings.LibraryMenuAppendPlaylistRecursive,
             InputGestureText = "Ctrl+Shift+Enter",
         };
-        appendRecursive.Click += (_, _) => ActivateSelectedFavorites(clearPlaylist: false, recursive: true);
-        var remove = new MenuItem { Header = UiStrings.LibraryMenuRemoveFromFavorites };
-        remove.Click += (_, _) => RemoveSelectedFavorites();
+        appendRecursive.Click += (_, _) => ActivateSelectedThisPc(clearPlaylist: false, recursive: true);
+        var addRoot = new MenuItem { Header = UiStrings.LibraryMenuAddAsExplorerRoot };
+        addRoot.Click += (_, _) => AddSelectedThisPcToRoots();
+        var expand = new MenuItem
+        {
+            Header = UiStrings.LibraryMenuExpandSubtree,
+            InputGestureText = MenuGestures.ExplorerExpand,
+        };
+        expand.Click += (_, _) => ExpandSelectedThisPcSubtree();
+        var collapse = new MenuItem
+        {
+            Header = UiStrings.LibraryMenuCollapseSubtree,
+            InputGestureText = MenuGestures.ExplorerCollapse,
+        };
+        collapse.Click += (_, _) => CollapseSelectedThisPcSubtree();
+        var refresh = new MenuItem
+        {
+            Header = UiStrings.LibraryMenuRefreshExplorer,
+            InputGestureText = "F5",
+        };
+        refresh.Click += (_, _) =>
+        {
+            RefreshThisPc();
+            FocusThisPc();
+        };
+        var collapsePane = new MenuItem { Header = UiStrings.LibraryMenuCollapseThisPcPane };
+        collapsePane.Click += (_, _) => ToggleThisPcCollapsed();
+        // InputGestureText は Opened で展開／畳みに合わせて差し替える。
         AddCopyAndExplorerMenuItems(
-            LibraryPane.Favorites,
+            LibraryPane.ThisPc,
             out var copy,
             out var cut,
             out var paste,
@@ -207,41 +228,60 @@ internal sealed partial class LibraryBrowserView
             out var copyNames,
             out var copyPaths,
             out var explorer);
+        var newFolder = new MenuItem
+        {
+            Header = UiStrings.LibraryMenuNewFolder,
+            InputGestureText = "F7",
+        };
+        newFolder.Click += (_, _) => LibraryNewFolderRequested?.Invoke(this, EventArgs.Empty);
         var playlist = Submenu(UiStrings.LibraryMenuCatPlaylist, replace, append, replaceRecursive, appendRecursive);
-        var edit = Submenu(
-            UiStrings.LibraryMenuCatEdit,
-            rename,
-            remove,
+        // コピー／切り取り／貼り付けはこのPCでは無効（メニューにも出さない）。
+        var edit = Submenu(UiStrings.LibraryMenuCatEdit, newFolder, rename, delete);
+        var tree = Submenu(
+            UiStrings.LibraryMenuCatTree,
+            expand,
+            collapse,
+            addRoot,
             new Separator(),
-            copy,
-            cut,
-            paste,
-            delete);
+            refresh,
+            collapsePane);
         var other = Submenu(UiStrings.LibraryMenuCatOther, copyNames, copyPaths, explorer);
         menu.Items.Add(playlist);
         menu.Items.Add(edit);
+        menu.Items.Add(tree);
         menu.Items.Add(other);
         menu.Opened += (_, _) =>
         {
-            var paths = LibraryShellFiles.ExistingPaths(SelectedFavoritePaths);
-            var selected = SelectedFavoritePaths.Length > 0;
+            var paths = LibraryShellFiles.ExistingPaths(SelectedThisPcFolders);
+            var selected = SelectedThisPcFolders.Length > 0;
+            var canCreate = paths.Any(LibraryThisPcPaths.CanCreateFolderUnder);
+            var canMutate = paths.Any(LibraryThisPcPaths.CanRenameOrDelete);
             replace.IsEnabled = paths.Length > 0;
             append.IsEnabled = paths.Length > 0;
             replaceRecursive.IsEnabled = paths.Length > 0;
             appendRecursive.IsEnabled = paths.Length > 0;
-            remove.IsEnabled = selected;
+            addRoot.IsEnabled = paths.Length > 0;
+            expand.IsEnabled = selected;
+            collapse.IsEnabled = selected;
             copy.IsEnabled = false;
             cut.IsEnabled = false;
             paste.IsEnabled = false;
-            rename.IsEnabled = selected;
-            delete.IsEnabled = false;
+            newFolder.IsEnabled = canCreate;
+            rename.IsEnabled = canMutate;
+            delete.IsEnabled = canMutate;
             copyNames.IsEnabled = paths.Length > 0;
             copyPaths.IsEnabled = paths.Length > 0;
             explorer.IsEnabled = paths.Length > 0;
-            SyncSubmenuEnabled(playlist, edit, other);
+            collapsePane.Header = IsThisPcCollapsed
+                ? UiStrings.LibraryMenuExpandThisPcPane
+                : UiStrings.LibraryMenuCollapseThisPcPane;
+            collapsePane.InputGestureText = IsThisPcCollapsed
+                ? MenuGestures.ThisPcPaneExpand
+                : MenuGestures.ThisPcPaneCollapse;
+            SyncSubmenuEnabled(playlist, edit, tree, other);
         };
         ArmContextMenuDismissGuard(menu);
-        _favoritesList.ContextMenu = menu;
+        _thisPcTree.ContextMenu = menu;
     }
 
     private void RebuildListContextMenu()

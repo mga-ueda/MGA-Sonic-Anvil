@@ -616,10 +616,15 @@ internal sealed class AppSettings
     /// <summary>F10 ツリーで展開していたフォルダ。無いものは起動時に落とす。</summary>
     public string[] LibraryExplorerExpanded { get; set; } = [];
 
+    /// <summary>F10 このPCツリーで展開していたフォルダ。無いものは起動時に落とす。</summary>
+    public string[] LibraryThisPcExpanded { get; set; } = [];
+
     /// <summary>F10 ツリーのルート。空はマイミュージックのみ。</summary>
     public string[] LibraryExplorerRoots { get; set; } = [];
 
-    /// <summary>F10 お気に入り（フォルダのパスのみ。ファイル単体は含めない）。存在しないものは起動時に落とす。</summary>
+    /// <summary>
+    /// 旧 F10 お気に入り（移行用）。起動時に <see cref="LibraryExplorerRoots"/> へマージして空にする。
+    /// </summary>
     public string[] LibraryFavorites { get; set; } = [];
 
     /// <summary>VST3 検索フォルダ。空ならスキャナ既定。</summary>
@@ -650,7 +655,7 @@ internal sealed class AppSettings
     /// <summary>F10 左のフォルダツリー幅。0 以下は既定。</summary>
     public double LibraryExplorerWidth { get; set; }
 
-    /// <summary>F10 お気に入りの高さ比（ツリーとの合計に対するお気に入り側）。0 は半分。</summary>
+    /// <summary>F10 このPCの高さ比（ツリーとの合計に対するこのPC側）。0 は半分または畳み込み。</summary>
     public double LibraryFavoritesSplit { get; set; }
 
     /// <summary>終了時のタイル表示。off / vertical / horizontal / grid。タブが 2 未満なら起動時は無視。</summary>
@@ -1338,6 +1343,12 @@ internal sealed class AppSettings
 
     public void ApplyLibraryExplorerExpanded(IEnumerable<string> paths) =>
         LibraryExplorerExpanded = LibraryExplorerPaths.SerializeExpanded(paths);
+
+    public string[] ResolvedLibraryThisPcExpanded() =>
+        LibraryThisPcPaths.ResolveExpanded(LibraryThisPcExpanded);
+
+    public void ApplyLibraryThisPcExpanded(IEnumerable<string> paths) =>
+        LibraryThisPcExpanded = LibraryThisPcPaths.SerializeExpanded(paths);
 
     public string[] ResolvedLibraryFavoritePaths() =>
         LibraryFavoritePaths.Resolve(LibraryFavorites);

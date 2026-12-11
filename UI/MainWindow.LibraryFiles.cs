@@ -14,7 +14,7 @@ public partial class MainWindow
     private bool TryHandleLibraryFileShortcut(Key key, ModifierKeys modifiers)
     {
         var tree = IsLibraryExplorerFocused;
-        var favorites = IsLibraryFavoritesFocused;
+        var thisPc = IsLibraryFavoritesFocused;
         var list = LibraryBrowser.IsListKeyboardFocused;
 
         // 簡易表示のリストは表示専用（ディスク操作なし）。
@@ -31,9 +31,9 @@ public partial class MainWindow
             {
                 RenameExplorerSelection();
             }
-            else if (favorites)
+            else if (thisPc)
             {
-                RenameFavoriteSelection();
+                RenameThisPcSelection();
             }
             else if (list)
             {
@@ -49,18 +49,22 @@ public partial class MainWindow
             {
                 CreateExplorerFolder();
             }
+            else if (!IsUiBusy && thisPc)
+            {
+                CreateThisPcFolder();
+            }
 
             return true;
         }
 
         if (key == Key.C && modifiers == ModifierKeys.Control)
         {
-            return favorites || browseList;
+            return thisPc || browseList;
         }
 
         if (key == Key.X && modifiers == ModifierKeys.Control)
         {
-            if (favorites || browseList || IsUiBusy)
+            if (thisPc || browseList || IsUiBusy)
             {
                 return true;
             }
@@ -76,7 +80,7 @@ public partial class MainWindow
 
         if (key == Key.V && modifiers == ModifierKeys.Control)
         {
-            if (favorites || browseList || IsUiBusy)
+            if (thisPc || browseList || IsUiBusy)
             {
                 return true;
             }
@@ -92,9 +96,9 @@ public partial class MainWindow
 
         if (key == Key.D && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            if (favorites || browseList || (!tree && !list))
+            if (thisPc || browseList || (!tree && !list))
             {
-                return favorites || browseList;
+                return thisPc || browseList;
             }
 
             if (IsUiBusy)
@@ -116,12 +120,12 @@ public partial class MainWindow
 
         if (key == Key.Delete && modifiers == ModifierKeys.Control)
         {
-            if (favorites || browseList)
+            if (browseList)
             {
                 return true;
             }
 
-            if (IsUiBusy && (tree || list))
+            if (IsUiBusy && (tree || thisPc || list))
             {
                 return true;
             }
@@ -129,6 +133,12 @@ public partial class MainWindow
             if (tree)
             {
                 DeleteExplorerSelection();
+                return true;
+            }
+
+            if (thisPc)
+            {
+                DeleteThisPcSelection();
                 return true;
             }
 
@@ -146,7 +156,7 @@ public partial class MainWindow
 
     private void PasteLibraryFromMenu(LibraryPane pane)
     {
-        if (pane == LibraryPane.Favorites || IsUiBusy)
+        if (pane == LibraryPane.ThisPc || IsUiBusy)
         {
             return;
         }
@@ -172,8 +182,8 @@ public partial class MainWindow
             case LibraryPane.Explorer:
                 RenameExplorerSelection();
                 break;
-            case LibraryPane.Favorites:
-                RenameFavoriteSelection();
+            case LibraryPane.ThisPc:
+                RenameThisPcSelection();
                 break;
             case LibraryPane.List:
                 RenamePlaylistSelection();
@@ -183,7 +193,7 @@ public partial class MainWindow
 
     private void DeleteLibraryFromMenu(LibraryPane pane)
     {
-        if (pane == LibraryPane.Favorites || IsUiBusy)
+        if (IsUiBusy)
         {
             return;
         }
@@ -199,6 +209,12 @@ public partial class MainWindow
             return;
         }
 
+        if (pane == LibraryPane.ThisPc)
+        {
+            DeleteThisPcSelection();
+            return;
+        }
+
         DeletePlaylistFiles();
     }
 
@@ -206,6 +222,12 @@ public partial class MainWindow
     {
         if (IsUiBusy)
         {
+            return;
+        }
+
+        if (LibraryBrowser.IsThisPcFocused || LibraryBrowser.ActivePane == LibraryPane.ThisPc)
+        {
+            CreateThisPcFolder();
             return;
         }
 
@@ -673,7 +695,7 @@ public partial class MainWindow
         {
             foreach (var path in LibraryBrowser.SelectedExplorerFolders)
             {
-                if (!RenameLibraryPath(path, directory: true))
+                if (!RenameLibraryPath(path, directory: true, selectMovedFolder: true, out _))
                 {
                     return;
                 }
@@ -685,20 +707,36 @@ public partial class MainWindow
         }
     }
 
-    private void RenameFavoriteSelection()
+    private void RenameThisPcSelection()
     {
-        foreach (var path in LibraryBrowser.SelectedFavoritePaths)
+        string? focus = null;
+        try
         {
-            var directory = Directory.Exists(path) || !File.Exists(path);
-            if (!File.Exists(path) && !Directory.Exists(path))
+            foreach (var path in LibraryBrowser.SelectedThisPcFolders)
             {
-                ShowLibraryFailure(new FileNotFoundException(null, path));
-                return;
-            }
+                if (!LibraryThisPcPaths.CanRenameOrDelete(path))
+                {
+                    continue;
+                }
 
-            if (!RenameLibraryPath(path, directory))
+                if (!RenameLibraryPath(path, directory: true, selectMovedFolder: false, out var dest))
+                {
+                    return;
+                }
+
+                focus = dest ?? path;
+            }
+        }
+        finally
+        {
+            LibraryBrowser.RefreshThisPc();
+            if (!string.IsNullOrEmpty(focus))
             {
-                return;
+                LibraryBrowser.FocusThisPcFolder(focus);
+            }
+            else
+            {
+                LibraryBrowser.FocusThisPc();
             }
         }
     }
@@ -718,15 +756,20 @@ public partial class MainWindow
                 return;
             }
 
-            if (!RenameLibraryPath(path, directory: false))
+            if (!RenameLibraryPath(path, directory: false, selectMovedFolder: true, out _))
             {
                 return;
             }
         }
     }
 
-    private bool RenameLibraryPath(string path, bool directory, bool selectMovedFolder = true)
+    private bool RenameLibraryPath(
+        string path,
+        bool directory,
+        bool selectMovedFolder,
+        out string? destination)
     {
+        destination = null;
         if (directory)
         {
             if (!Directory.Exists(path))
@@ -769,6 +812,7 @@ public partial class MainWindow
 
             if (string.Equals(name, current, StringComparison.Ordinal))
             {
+                destination = path;
                 return true;
             }
 
@@ -792,6 +836,7 @@ public partial class MainWindow
                 return false;
             }
 
+            destination = dest;
             return true;
         }
     }
@@ -808,6 +853,23 @@ public partial class MainWindow
         {
             LibraryBrowser.RefreshExplorer();
             LibraryBrowser.FocusExplorerFolder(dest);
+        }
+    }
+
+    private void CreateThisPcFolder()
+    {
+        if (!LibraryBrowser.TryGetSelectedThisPcFolder(out var parent)
+            || !LibraryThisPcPaths.CanCreateFolderUnder(parent))
+        {
+            ShowLibraryFailure(new DirectoryNotFoundException(parent));
+            return;
+        }
+
+        if (TryCreateFolderUnder(parent, out var dest))
+        {
+            LibraryBrowser.RefreshExplorer();
+            LibraryBrowser.RefreshThisPc();
+            LibraryBrowser.FocusThisPcFolder(dest);
         }
     }
 
@@ -1066,6 +1128,27 @@ public partial class MainWindow
         }
     }
 
+    private void DeleteThisPcSelection()
+    {
+        string? above = null;
+        try
+        {
+            above = DeleteThisPcSelectionCore();
+        }
+        finally
+        {
+            LibraryBrowser.RefreshThisPc();
+            if (!string.IsNullOrEmpty(above))
+            {
+                LibraryBrowser.FocusThisPcFolder(above);
+            }
+            else
+            {
+                LibraryBrowser.FocusThisPc();
+            }
+        }
+    }
+
     private string? DeleteExplorerSelectionCore()
     {
         var roots = ExplorerRootSet();
@@ -1108,6 +1191,67 @@ public partial class MainWindow
                 {
                     File.Delete(path);
                 }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                ShowLibraryFailure(ex);
+                ApplyFileNameColorEdit(FileNameColorAssignmentSync.Forget(deleted));
+                DropLibrarySessionsWithoutUndo(SessionsUnder(deleted));
+                LibraryBrowser.RefreshExplorer();
+                LibraryBrowser.RefreshThisPc();
+                return above;
+            }
+
+            foreach (var file in indexed)
+            {
+                LibraryMediaCache.DeleteEntry(file);
+                LibraryPlaylistWaveform.Forget(file);
+            }
+
+            LibraryCatalog.RemovePrefix(path);
+            deleted.Add(path);
+        }
+
+        ApplyFileNameColorEdit(FileNameColorAssignmentSync.Forget(deleted));
+        DropLibrarySessionsWithoutUndo(SessionsUnder(targets));
+        LibraryBrowser.RefreshExplorer();
+        LibraryBrowser.RefreshThisPc();
+        return above;
+    }
+
+    private string? DeleteThisPcSelectionCore()
+    {
+        var targets = new List<string>();
+        foreach (var path in LibraryBrowser.SelectedThisPcFolders)
+        {
+            if (!LibraryThisPcPaths.CanRenameOrDelete(path))
+            {
+                continue;
+            }
+
+            if (!Directory.Exists(path))
+            {
+                ShowLibraryFailure(new DirectoryNotFoundException(path));
+                return null;
+            }
+
+            targets.Add(path);
+        }
+
+        if (targets.Count == 0 || !ConfirmLibraryDelete(targets))
+        {
+            return null;
+        }
+
+        var above = LibraryBrowser.ThisPcRowAbove(targets);
+        ReleaseLibraryPaths(targets);
+        var deleted = new List<string>();
+        foreach (var path in targets)
+        {
+            var indexed = LibraryCatalog.ListIndexedFiles(path);
+            try
+            {
+                Directory.Delete(path, recursive: true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {

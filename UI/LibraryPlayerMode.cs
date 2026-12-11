@@ -672,6 +672,13 @@ internal static class LibraryPlayerMode
     public static bool IsExplorerCollapseAllRoots(Key key, ModifierKeys modifiers) =>
         modifiers == ModifierKeys.Shift && key is Key.Divide or Key.Oem2;
 
+    /// <summary>
+    /// このPCペインの展開／畳み。Ctrl+Shift+↑／↓。
+    /// プレイリストフォーカスで既に目的状態のときはグループ範囲選択へ譲る（MainWindow 側）。
+    /// </summary>
+    public static bool IsThisPcPaneCollapseChord(Key key, ModifierKeys modifiers) =>
+        key is Key.Up or Key.Down && modifiers == (ModifierKeys.Control | ModifierKeys.Shift);
+
     /// <summary>ツリーのルート並び替え。設定の「上へ／下へ」と同じ。Alt+↑／↓。</summary>
     public static bool IsExplorerRootReorder(Key key, ModifierKeys modifiers) =>
         key is Key.Up or Key.Down && modifiers == ModifierKeys.Alt;
@@ -3118,15 +3125,15 @@ internal static class LibraryPlayerMode
         reverse
             ? current switch
             {
-                LibraryPane.List => LibraryPane.Favorites,
-                LibraryPane.Favorites => LibraryPane.Explorer,
+                LibraryPane.List => LibraryPane.ThisPc,
+                LibraryPane.ThisPc => LibraryPane.Explorer,
                 LibraryPane.HeaderStructure => LibraryPane.List,
                 _ => LibraryPane.List,
             }
             : current switch
             {
-                LibraryPane.Explorer => LibraryPane.Favorites,
-                LibraryPane.Favorites => LibraryPane.List,
+                LibraryPane.Explorer => LibraryPane.ThisPc,
+                LibraryPane.ThisPc => LibraryPane.List,
                 LibraryPane.HeaderStructure => LibraryPane.Explorer,
                 _ => LibraryPane.Explorer,
             };
@@ -3154,7 +3161,7 @@ internal static class LibraryPlayerMode
 internal enum LibraryPane
 {
     Explorer,
-    Favorites,
+    ThisPc,
     List,
     HeaderStructure,
 }
