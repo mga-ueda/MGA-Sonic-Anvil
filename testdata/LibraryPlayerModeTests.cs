@@ -1807,6 +1807,10 @@ public sealed class LibraryPlayerModeTests
         Assert.True(LibraryPlayerMode.HighlightsFormatValue(16, 24));
         Assert.True(LibraryPlayerMode.HighlightsFormatValue(1, 2));
         Assert.False(LibraryPlayerMode.HighlightsFormatValue(2, 2));
+        Assert.False(LibraryPlayerMode.HighlightsAnyFormatValue([], 48000));
+        Assert.False(LibraryPlayerMode.HighlightsAnyFormatValue([0, 48000], 48000));
+        Assert.True(LibraryPlayerMode.HighlightsAnyFormatValue([48000, 44100], 48000));
+        Assert.True(LibraryPlayerMode.HighlightsAnyFormatValue([16], 24));
     }
 
     [Fact]

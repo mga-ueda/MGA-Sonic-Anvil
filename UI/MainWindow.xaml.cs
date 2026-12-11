@@ -1072,6 +1072,8 @@ public partial class MainWindow : Window
 
         var normal = WpfControlHelpers.FrozenBrush(Theme.Get("StatusBarDetailForeBrush"));
         var edited = WpfControlHelpers.FrozenBrush(Theme.Get("StatusBarErrorDetailForeBrush"));
+        var mismatch = WpfControlHelpers.FrozenBrush(
+            Theme.Get(LibraryPlayerMode.FormatMismatchForeBrushKey));
 
         // 冒頭: 複数選択中は「Selected n / m」（位置は動かないので省略）。
         // 単一選択時だけ「位置 / 全体 Files」（プレイヤーは表示順）。
@@ -1084,7 +1086,7 @@ public partial class MainWindow : Window
                 fileCount);
             if (selectionLabel is not null)
             {
-                AppendStatusRun(selectionLabel, edited: false, normal, edited);
+                AppendStatusRun(selectionLabel, normal);
             }
         }
         else if (fileCount >= 2)
@@ -1095,18 +1097,16 @@ public partial class MainWindow : Window
             var position = index < 0 ? 0 : index + 1;
             AppendStatusRun(
                 LibraryPlayerMode.FormatStatusFileCount(position, fileCount),
-                edited: false,
-                normal,
-                edited);
+                normal);
         }
 
         if (statusSelection.Length >= 2)
         {
-            AppendStatusSelectionUnion(statusSelection, normal, edited);
+            AppendStatusSelectionUnion(statusSelection, normal, mismatch);
         }
         else
         {
-            AppendStatusActiveDocument(normal, edited);
+            AppendStatusActiveDocument(normal, edited, mismatch);
         }
 
         RefreshStatusPluginLatency();
@@ -1158,7 +1158,7 @@ public partial class MainWindow : Window
         return HasMultipleTabSelection ? SelectedTabsInOrder() : [];
     }
 
-    private void AppendStatusActiveDocument(Brush normal, Brush edited)
+    private void AppendStatusActiveDocument(Brush normal, Brush edited, Brush mismatch)
     {
         var document = _document;
         if (document is null)
@@ -1176,6 +1176,7 @@ public partial class MainWindow : Window
         // プレースホルダ／タグ表示中は「編集中」色にしない（Committed はダミーのまま）。
         var compareCommitted = !document.IsDeferredLoad
             && !LibraryPlaylistDocuments.IsVideo(document);
+        var defaults = AppStorage.Settings.ResolvedDefaultAudioFormat();
         var kind = LibraryPlayerMode.FormatStatusSourceKind(document.SourceKind);
         var estimateRate = rate;
         if (_formatSizePreview is { } preview)
@@ -1207,54 +1208,59 @@ public partial class MainWindow : Window
 
         if (rate > 0)
         {
-            AppendStatusRun(
+            AppendStatusFormatRun(
                 UiStrings.FormatSampleRate(rate),
                 compareCommitted && rate != document.CommittedSampleRate,
+                LibraryPlayerMode.HighlightsFormatValue(rate, defaults.SampleRate),
                 normal,
-                edited);
+                edited,
+                mismatch);
         }
 
         if (bits > 0)
         {
-            AppendStatusRun(
+            AppendStatusFormatRun(
                 UiStrings.FormatBitDepth(bits),
                 compareCommitted && bits != document.CommittedBitsPerSample,
+                LibraryPlayerMode.HighlightsFormatValue(bits, defaults.BitsPerSample),
                 normal,
-                edited);
+                edited,
+                mismatch);
         }
 
         if (channels > 0)
         {
-            AppendStatusRun(
+            AppendStatusFormatRun(
                 UiStrings.FormatChannels(channels),
                 compareCommitted && channels != document.CommittedChannels,
+                LibraryPlayerMode.HighlightsFormatValue(channels, defaults.Channels),
                 normal,
-                edited);
+                edited,
+                mismatch);
         }
 
-        AppendStatusRun(kind, edited: false, normal, edited);
+        AppendStatusRun(kind, normal);
         if (document.SourceKind is AudioFileKind.Mp3 or AudioFileKind.M4a)
         {
             var bitRate = UiStrings.FormatBitRate(document.CompressedBitRateKbps);
             if (bitRate.Length > 0)
             {
-                AppendStatusRun(bitRate, edited: false, normal, edited);
+                AppendStatusRun(bitRate, normal);
             }
         }
 
         AppendStatusRun(
             UiStrings.FormatFileBytes(sizeEdited ? estimatedBytes : document.FileBytes),
-            sizeEdited,
-            normal,
-            edited);
+            sizeEdited ? edited : normal);
     }
+
     /// <summary>
     /// 複数選択時のステータス。レート／ビット／ch／種別／ビットレートは和集合、容量は合計。
     /// </summary>
     private void AppendStatusSelectionUnion(
         IReadOnlyList<DocumentSession> sessions,
         Brush normal,
-        Brush edited)
+        Brush mismatch)
     {
         var rates = new List<int>(sessions.Count);
         var bits = new List<int>(sessions.Count);
@@ -1299,44 +1305,63 @@ public partial class MainWindow : Window
             }
         }
 
+        var defaults = AppStorage.Settings.ResolvedDefaultAudioFormat();
         AppendStatusUnionRun(
             LibraryPlayerMode.FormatStatusUnionSorted(rates, UiStrings.FormatSampleRate),
+            LibraryPlayerMode.HighlightsAnyFormatValue(rates, defaults.SampleRate),
             normal,
-            edited);
+            mismatch);
         AppendStatusUnionRun(
             LibraryPlayerMode.FormatStatusUnionSorted(bits, UiStrings.FormatBitDepth),
+            LibraryPlayerMode.HighlightsAnyFormatValue(bits, defaults.BitsPerSample),
             normal,
-            edited);
+            mismatch);
         AppendStatusUnionRun(
             LibraryPlayerMode.FormatStatusUnionSorted(channels, UiStrings.FormatChannels),
+            LibraryPlayerMode.HighlightsAnyFormatValue(channels, defaults.Channels),
             normal,
-            edited);
+            mismatch);
         AppendStatusUnionRun(
             LibraryPlayerMode.FormatStatusUnion(kinds),
+            mismatch: false,
             normal,
-            edited);
+            mismatch);
         AppendStatusUnionRun(
             LibraryPlayerMode.FormatStatusUnion(bitRates),
+            mismatch: false,
             normal,
-            edited);
+            mismatch);
         AppendStatusRun(
             LibraryPlayerMode.FormatStatusTotalFileBytes(
                 LibraryPlayerMode.SumStatusFileBytes(byteValues)),
-            edited: false,
-            normal,
-            edited);
+            normal);
     }
 
-    private void AppendStatusUnionRun(string text, Brush normal, Brush edited)
+    private void AppendStatusUnionRun(string text, bool mismatch, Brush normal, Brush mismatchBrush)
     {
         if (text.Length == 0)
         {
             return;
         }
 
-        AppendStatusRun(text, edited: false, normal, edited);
+        AppendStatusRun(text, mismatch ? mismatchBrush : normal);
     }
-    private void AppendStatusRun(string text, bool edited, Brush normal, Brush highlight)
+
+    /// <summary>
+    /// フォーマット項目の色。未保存の編集（赤）を優先し、次に既定フォーマット相違（オレンジ）。
+    /// </summary>
+    private void AppendStatusFormatRun(
+        string text,
+        bool edited,
+        bool mismatch,
+        Brush normal,
+        Brush editedBrush,
+        Brush mismatchBrush) =>
+        AppendStatusRun(
+            text,
+            edited ? editedBrush : mismatch ? mismatchBrush : normal);
+
+    private void AppendStatusRun(string text, Brush foreground)
     {
         if (StatusMeta.Inlines.Count > 0)
         {
@@ -1345,10 +1370,9 @@ public partial class MainWindow : Window
 
         StatusMeta.Inlines.Add(new Run(text)
         {
-            Foreground = edited ? highlight : normal,
+            Foreground = foreground,
         });
     }
-
     private void ApplyWaveformShowSamples(bool showSamples)
     {
         PrimaryWaveform.ShowSamples = showSamples;

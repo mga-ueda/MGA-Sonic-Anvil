@@ -1132,12 +1132,26 @@ internal static class LibraryPlayerMode
 
     /// <summary>
     /// 既定 Wave フォーマットと違うレート／ビット／Ch。0（未確定）は着色しない。
-    /// 着色は該当セルだけ（行全体ではない）。色は <see cref="FormatMismatchForeBrushKey"/>。
+    /// 着色は該当セル／ステータス項目だけ（行全体ではない）。色は <see cref="FormatMismatchForeBrushKey"/>。
     /// </summary>
     public static bool HighlightsFormatValue(int value, int defaultValue) =>
         value > 0 && value != defaultValue;
 
-    /// <summary>既定 Wave フォーマットと違うプレイリスト文字。色設定のプレイヤー項目。</summary>
+    /// <summary>複数選択の和集合表示用。いずれかが既定と違えば着色。</summary>
+    public static bool HighlightsAnyFormatValue(IEnumerable<int> values, int defaultValue)
+    {
+        foreach (var value in values)
+        {
+            if (HighlightsFormatValue(value, defaultValue))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>既定 Wave フォーマットと違うプレイリスト／ステータス文字。色設定のプレイヤー項目。</summary>
     public const string FormatMismatchForeBrushKey = "PlayerFormatMismatchForeBrush";
 
     /// <summary>

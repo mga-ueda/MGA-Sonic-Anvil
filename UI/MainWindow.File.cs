@@ -2456,6 +2456,7 @@ public partial class MainWindow
         settings.DefaultBitsPerSample = dialog.SelectedDefaultBitsPerSample;
         settings.DefaultChannelLayout = dialog.SelectedDefaultChannelLayout;
         LibraryBrowser.SetDefaultAudioFormat(settings.ResolvedDefaultAudioFormat());
+        RefreshStatus();
         ApplyPlayerRoute();
         LoudnessMeter.ApplyTargetFromSettings();
         LibraryBrowser.ApplyLoudnessTarget(settings.ResolvedLoudnessTargetLufs());
