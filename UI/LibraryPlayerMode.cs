@@ -2183,8 +2183,8 @@ internal static class LibraryPlayerMode
     }
 
     /// <summary>
-    /// 再生ピッチを 1 半音動かすか。Ctrl＋テンキー ± と Ctrl＋キーボード ±。
-    /// キーボードの + は Shift 付きでも受け付ける。
+    /// 再生ピッチを半音動かすか。Ctrl＋テンキー ± と Ctrl＋キーボード ±。
+    /// テンキーは Ctrl＋Shift で ±12（1 オクターブ）。キーボードの + は Shift 付きでも 1 半音のまま。
     /// </summary>
     public static bool TryPlaybackPitchStep(Key key, ModifierKeys modifiers, out int step)
     {
@@ -2194,13 +2194,27 @@ internal static class LibraryPlayerMode
             return false;
         }
 
-        if (key is Key.Add or Key.OemPlus)
+        var shift = (modifiers & ModifierKeys.Shift) != 0;
+        if (key is Key.Add)
+        {
+            step = shift ? 12 : 1;
+            return true;
+        }
+
+        if (key is Key.Subtract)
+        {
+            step = shift ? -12 : -1;
+            return true;
+        }
+
+        // 上段 + は Shift が付きがちなので、Ctrl＋Shift でも 1 半音のまま。
+        if (key is Key.OemPlus)
         {
             step = 1;
             return true;
         }
 
-        if (key is Key.Subtract or Key.OemMinus)
+        if (key is Key.OemMinus)
         {
             step = -1;
             return true;

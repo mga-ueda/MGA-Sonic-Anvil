@@ -15,6 +15,11 @@ public sealed class PlaybackPitchTests
     {
         Assert.True(LibraryPlayerMode.TryPlaybackPitchStep(Key.Add, ModifierKeys.Control, out var up));
         Assert.Equal(1, up);
+        Assert.True(LibraryPlayerMode.TryPlaybackPitchStep(
+            Key.Add,
+            ModifierKeys.Control | ModifierKeys.Shift,
+            out up));
+        Assert.Equal(12, up);
         Assert.True(LibraryPlayerMode.TryPlaybackPitchStep(Key.OemPlus, ModifierKeys.Control, out up));
         Assert.Equal(1, up);
         Assert.True(LibraryPlayerMode.TryPlaybackPitchStep(
@@ -24,7 +29,17 @@ public sealed class PlaybackPitchTests
         Assert.Equal(1, up);
         Assert.True(LibraryPlayerMode.TryPlaybackPitchStep(Key.Subtract, ModifierKeys.Control, out var down));
         Assert.Equal(-1, down);
+        Assert.True(LibraryPlayerMode.TryPlaybackPitchStep(
+            Key.Subtract,
+            ModifierKeys.Control | ModifierKeys.Shift,
+            out down));
+        Assert.Equal(-12, down);
         Assert.True(LibraryPlayerMode.TryPlaybackPitchStep(Key.OemMinus, ModifierKeys.Control, out down));
+        Assert.Equal(-1, down);
+        Assert.True(LibraryPlayerMode.TryPlaybackPitchStep(
+            Key.OemMinus,
+            ModifierKeys.Control | ModifierKeys.Shift,
+            out down));
         Assert.Equal(-1, down);
         Assert.False(LibraryPlayerMode.TryPlaybackPitchStep(Key.Add, ModifierKeys.None, out _));
         Assert.False(LibraryPlayerMode.TryPlaybackPitchStep(Key.OemPlus, ModifierKeys.Shift, out _));
