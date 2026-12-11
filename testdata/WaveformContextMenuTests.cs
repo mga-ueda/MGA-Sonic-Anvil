@@ -696,6 +696,26 @@ public sealed class WaveformContextMenuTests
     }
 
     [Fact]
+    public void Build_BrowsePreview_DisablesPlayWithoutDocument()
+    {
+        // 簡易表示: ツールバー再生も編集も無効（Space／Enter 本読み込みは別経路）。
+        var browse = WaveformContextMenuBuilder.Build(new WaveformContextMenuModel
+        {
+            LibraryMaximized = true,
+            HasDocument = false,
+            CanStepPlaylist = false,
+            CanRestartTrack = false,
+        });
+        Assert.False(Find(browse, WaveMenuCommand.TogglePlayback)?.Enabled);
+        Assert.False(Find(browse, WaveMenuCommand.Volume)?.Enabled);
+        Assert.False(Find(browse, WaveMenuCommand.Pitch)?.Enabled);
+        Assert.False(Find(browse, WaveMenuCommand.Save)?.Enabled);
+        Assert.False(Find(browse, WaveMenuCommand.PreviousTrack)?.Enabled);
+        Assert.False(Find(browse, WaveMenuCommand.NextTrack)?.Enabled);
+        Assert.False(Find(browse, WaveMenuCommand.RestartTrack)?.Enabled);
+    }
+
+    [Fact]
     public void Build_DisablesTileArrangesThatDoNotFit()
     {
         var tree = WaveformContextMenuBuilder.Build(new WaveformContextMenuModel

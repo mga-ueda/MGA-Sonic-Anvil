@@ -223,11 +223,11 @@ internal sealed class ConfirmChoiceWindow : Window
         root.Children.Add(message);
         root.Children.Add(row);
         AcrylicDialogChrome.SetBody(this, root, DesignMetrics.AudioPad);
-        // Esc では閉じない。Alt+O／C／Y／N／A／B は結果ボタンへ。
+        // Esc は Cancel／Dismiss。Alt+O／C／Y／N／A／B は結果ボタンへ。
         AppDialogKeys.Attach(
             this,
             onCancel: () => TryClickChoice(DismissResult(_buttons)),
-            closeOnEscape: false,
+            closeOnEscape: true,
             bindAltLetterShortcuts: true);
         PreviewKeyDown += OnChoicePreviewKeyDown;
         Activated += (_, _) =>

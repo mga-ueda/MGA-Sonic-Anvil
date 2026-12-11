@@ -18,6 +18,318 @@ namespace MgaSonicAnvil.Tests;
 public sealed class LibraryBrowserSelectionTests
 {
     [Fact]
+    public void ShowFolderBrowsePreview_ListsNameSortedGrayRows_ClearedBySetSessions()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var root = Path.Combine(Path.GetTempPath(), "mga-browse-preview-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(root, "zeta-folder"));
+                Directory.CreateDirectory(Path.Combine(root, "alpha-folder"));
+                File.WriteAllText(Path.Combine(root, "beta.wav"), "x");
+                File.WriteAllText(Path.Combine(root, "aaa.wav"), "y");
+                File.WriteAllText(Path.Combine(root, "notes.txt"), "z");
+                File.WriteAllText(Path.Combine(root, "README"), "r");
+
+                var view = new LibraryBrowserView();
+                // 設定の Album 降順／Folder グループを無視して名前昇順になること。
+                view.SetSort(new LibraryPlaylistSort(LibraryFileColumn.Album, LibrarySortDirection.Descending));
+                view.ShowFolderBrowsePreview(root);
+
+                Assert.True(view.IsBrowsePreviewActive);
+                Assert.Equal(UiStrings.LibraryPlaylistBrowseLabel, view.PlaylistPaneTitle);
+                Assert.Equal(6, view.BoundRowCount);
+                Assert.Equal(
+                    new[]
+                    {
+                        LibraryFileColumn.Name,
+                        LibraryFileColumn.Kind,
+                        LibraryFileColumn.Size,
+                        LibraryFileColumn.Date,
+                    },
+                    view.VisibleColumnOrder.ToArray());
+
+                var rows = view.BrowsePreviewRowsForTests;
+                Assert.Equal(
+                    ["alpha-folder", "zeta-folder", "aaa.wav", "beta.wav", "notes.txt", "README"],
+                    rows.Select(row => row.Name).ToArray());
+                Assert.All(rows, row =>
+                {
+                    Assert.True(row.IsBrowsePreview);
+                    Assert.False(row.Tag is DocumentSession);
+                    Assert.False(string.IsNullOrWhiteSpace(row.Kind));
+                });
+
+                var folder = Assert.Single(rows, row => row.Name == "alpha-folder");
+                Assert.True(folder.IsBrowseFolder);
+                Assert.Equal(UiStrings.LibraryBrowseKindFolder, folder.Kind);
+                Assert.Equal(string.Empty, folder.SizeText);
+                Assert.False(string.IsNullOrEmpty(folder.DateText));
+
+                var file = Assert.Single(rows, row => row.Name == "aaa.wav");
+                Assert.False(file.IsBrowseFolder);
+                Assert.Equal("WAVE", file.Kind);
+                Assert.False(string.IsNullOrEmpty(file.SizeText));
+
+                Assert.Equal("TXT", Assert.Single(rows, row => row.Name == "notes.txt").Kind);
+                Assert.Equal(
+                    UiStrings.LibraryBrowseKindFile,
+                    Assert.Single(rows, row => row.Name == "README").Kind);
+
+                view.SelectOnlyPlaylistRow(file);
+                Assert.Equal(
+                    [Path.GetFullPath(Path.Combine(root, "aaa.wav"))],
+                    view.SelectedBrowsePreviewFilePaths()
+                        .Select(Path.GetFullPath)
+                        .ToArray());
+
+                Assert.True(view.TryResolveBrowsePreviewFullLoad(out var allPaths, out var playPath));
+                Assert.Equal(
+                    [
+                        Path.GetFullPath(Path.Combine(root, "aaa.wav")),
+                        Path.GetFullPath(Path.Combine(root, "beta.wav")),
+                    ],
+                    allPaths.Select(Path.GetFullPath).ToArray());
+                Assert.Equal(
+                    Path.GetFullPath(Path.Combine(root, "aaa.wav")),
+                    Path.GetFullPath(playPath!));
+
+                var session = Session("loaded.wav");
+                view.SetSessions([session], session);
+                Assert.False(view.IsBrowsePreviewActive);
+                Assert.Equal(UiStrings.LibraryPlaylistLabel, view.PlaylistPaneTitle);
+                Assert.Equal(1, view.BoundRowCount);
+                Assert.Same(session, view.SelectedSession);
+            }
+            finally
+            {
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public void ShowFoldersBrowsePreview_MergesImmediateChildren_ByName()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var root = Path.Combine(Path.GetTempPath(), "mga-browse-merge-" + Guid.NewGuid().ToString("N"));
+            var left = Path.Combine(root, "left");
+            var right = Path.Combine(root, "right");
+            Directory.CreateDirectory(left);
+            Directory.CreateDirectory(right);
+            try
+            {
+                File.WriteAllText(Path.Combine(left, "b.wav"), "x");
+                File.WriteAllText(Path.Combine(right, "a.wav"), "y");
+                Directory.CreateDirectory(Path.Combine(right, "sub"));
+
+                var view = new LibraryBrowserView();
+                view.ShowFoldersBrowsePreview([left, right]);
+
+                Assert.True(view.IsBrowsePreviewActive);
+                Assert.Equal(
+                    ["sub", "a.wav", "b.wav"],
+                    view.BrowsePreviewRowsForTests.Select(row => row.Name).ToArray());
+            }
+            finally
+            {
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public void ShowFolderBrowsePreview_AddsParentRow_WhenUnderExplorerRoot()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var root = Path.Combine(Path.GetTempPath(), "mga-browse-parent-" + Guid.NewGuid().ToString("N"));
+            var child = Path.Combine(root, "child");
+            Directory.CreateDirectory(child);
+            File.WriteAllText(Path.Combine(child, "a.wav"), "x");
+            try
+            {
+                var view = new LibraryBrowserView();
+                view.SetExplorerRoots([root]);
+                view.ShowFolderBrowsePreview(child);
+
+                var rows = view.BrowsePreviewRowsForTests;
+                Assert.Equal(["..", "a.wav"], rows.Select(row => row.Name).ToArray());
+                var parent = Assert.Single(rows, row => row.Name == "..");
+                Assert.True(parent.IsBrowseParent);
+                Assert.True(parent.IsBrowseFolder);
+                Assert.Equal(UiStrings.LibraryBrowseKindFolder, parent.Kind);
+                Assert.Equal(
+                    Path.GetFullPath(root),
+                    Path.GetFullPath((string)parent.Tag!));
+
+                view.ShowFolderBrowsePreview(root);
+                Assert.DoesNotContain(
+                    view.BrowsePreviewRowsForTests,
+                    row => row.IsBrowseParent);
+            }
+            finally
+            {
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public void SelectBrowsePreviewDiskPathsAfterRefresh_SelectsRenamedOrNearby()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var root = Path.Combine(Path.GetTempPath(), "mga-browse-sel-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            var alpha = Path.Combine(root, "alpha.wav");
+            var beta = Path.Combine(root, "beta.wav");
+            File.WriteAllText(alpha, "a");
+            File.WriteAllText(beta, "b");
+            try
+            {
+                var view = new LibraryBrowserView();
+                view.ShowFolderBrowsePreview(root);
+                var rows = view.BrowsePreviewRowsForTests;
+                var alphaRow = Assert.Single(rows, row => row.Name == "alpha.wav");
+                view.SelectOnlyPlaylistRow(alphaRow);
+                Assert.Equal(0, view.BrowsePreviewSelectionAnchorIndex());
+
+                // 改名後パスを選ぶ。
+                var renamed = Path.Combine(root, "alpha2.wav");
+                File.Move(alpha, renamed);
+                Assert.True(view.TryRefreshBrowsePreview());
+                view.SelectBrowsePreviewDiskPathsAfterRefresh([renamed], fallbackIndex: 0);
+                Assert.Equal(
+                    [Path.GetFullPath(renamed)],
+                    view.SelectedBrowsePreviewDiskPaths().Select(Path.GetFullPath).ToArray());
+
+                // 無いパスなら近い行。
+                view.SelectBrowsePreviewDiskPathsAfterRefresh(
+                    [Path.Combine(root, "gone.wav")],
+                    fallbackIndex: 1);
+                Assert.Equal(
+                    [Path.GetFullPath(beta)],
+                    view.SelectedBrowsePreviewDiskPaths().Select(Path.GetFullPath).ToArray());
+            }
+            finally
+            {
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public void RefreshFileNameMarkers_SkipsBrowsePreviewRows()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var root = Path.Combine(Path.GetTempPath(), "mga-browse-color-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            File.WriteAllText(Path.Combine(root, "song_bt_a.wav"), "x");
+            var previous = AppStorage.Settings.FileNameColorRules;
+            try
+            {
+                AppStorage.Settings.ApplyFileNameColorRules(
+                [
+                    new FileNameColorRule { Pattern = "_bt_", ColorIndex = 10 },
+                ]);
+
+                var view = new LibraryBrowserView();
+                view.ShowFolderBrowsePreview(root);
+                view.RefreshFileNameMarkers();
+
+                var row = Assert.Single(view.BrowsePreviewRowsForTests, r => r.Name == "song_bt_a.wav");
+                Assert.True(row.IsBrowsePreview);
+                Assert.False(row.HasFileNameMarker);
+                Assert.True(view.IsBrowsePreviewActive);
+            }
+            finally
+            {
+                AppStorage.Settings.ApplyFileNameColorRules(previous);
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public void RemapFilesystemPaths_UpdatesBrowsePreviewFolderRoots()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var root = Path.Combine(Path.GetTempPath(), "mga-browse-remap-" + Guid.NewGuid().ToString("N"));
+            var child = Path.Combine(root, "child");
+            var renamed = Path.Combine(root, "child2");
+            Directory.CreateDirectory(child);
+            File.WriteAllText(Path.Combine(child, "a.wav"), "x");
+            try
+            {
+                var view = new LibraryBrowserView();
+                view.SetExplorerRoots([root]);
+                view.ShowFolderBrowsePreview(child);
+                Assert.True(view.IsBrowsePreviewActive);
+
+                Directory.Move(child, renamed);
+                view.RemapFilesystemPaths(child, renamed, refreshTree: false, selectFolder: null);
+                Assert.True(view.TryRefreshBrowsePreview());
+                Assert.True(view.IsBrowsePreviewActive);
+                Assert.Contains(
+                    view.BrowsePreviewRowsForTests,
+                    row => row.Name == "a.wav");
+            }
+            finally
+            {
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+    }
+
+    [Fact]
     public void SetSessions_SameList_KeepsItemsSourceAndSelection()
     {
         RunSta(() =>
@@ -3220,6 +3532,8 @@ public sealed class LibraryBrowserSelectionTests
             Flush();
             Assert.Equal([first, third], view.SelectedSessions);
             Assert.Equal([second], view.PlaylistBandSessions());
+            // ヘッダ情報は操作対象（チェック）ではなく、いま見ている帯に追従する。
+            Assert.Equal([second], view.HeaderStructureSessions());
             window.Close();
         });
     }

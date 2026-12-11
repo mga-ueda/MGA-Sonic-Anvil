@@ -187,6 +187,7 @@ internal sealed class WaveformContextHit
 internal sealed class WaveformContextMenuModel
 {
     public bool HasDocument { get; init; }
+
     public bool CanEdit { get; init; }
 
     /// <summary>
@@ -235,6 +236,9 @@ internal sealed class WaveformContextMenuModel
     public bool AutoPlayNext { get; init; }
     public bool AutoPlay { get; init; }
     public bool CheckSelectMode { get; init; }
+
+    /// <summary>簡易表示中は false（チェック選択トグル不可）。</summary>
+    public bool CanToggleCheckSelect { get; init; } = true;
     public bool CanStepPlaylist { get; init; }
     public bool CanRestartTrack { get; init; }
 
@@ -342,6 +346,9 @@ internal sealed class WaveformContextMenuModel
         AutoPlayNext = true,
         AutoPlay = true,
         CheckSelectMode = true,
+        CanToggleCheckSelect = true,
+        CanStepPlaylist = true,
+        CanRestartTrack = true,
         CanSelectSameColor = true,
         CanToggleVideoMini = true,
         CanToggleVideoFullscreen = true,
@@ -1101,7 +1108,7 @@ internal static class WaveformContextMenuBuilder
             WaveMenuCommand.CheckSelectMode,
             "Shift+Space",
             m.CheckSelectMode,
-            m.LibraryMaximized && !m.IsBusy),
+            m.LibraryMaximized && !m.IsBusy && m.CanToggleCheckSelect),
         Cmd(
             UiStrings.WaveMenuInvertPlaylistSelection,
             WaveMenuCommand.InvertPlaylistSelection,

@@ -1090,11 +1090,13 @@ public partial class MainWindow
 
     private WaveformContextMenuModel CaptureWaveMenuModel(WaveformContextHit hit)
     {
-        var document = _document;
+        // 簡易表示中は裏に残った本読み込みドキュメントで編集ボタンを有効にしない。
+        var browsePreview = IsLibraryMaximized && LibraryBrowser.IsBrowsePreviewActive;
+        var document = browsePreview ? null : _document;
         var hasDoc = document is not null;
         var recording = IsRecording;
         var busy = IsUiBusy;
-        var selectedTabs = SelectedTabsInOrder();
+        var selectedTabs = browsePreview ? Array.Empty<DocumentSession>() : SelectedTabsInOrder();
         // フェード調整中は破壊編集メニューを無効化（再生・シーク系の CanNavigate は残す）。
         // V モード中は波形破壊編集だけ落とし、マーカー／リージョンは CanEditMarkers で残す。
         var canEditMarkers = hasDoc
@@ -1120,21 +1122,23 @@ public partial class MainWindow
             IsPlaying = IsPlaybackActive(),
             IsRecording = recording,
             HasSelection = hasSelection,
-            HasAnySelection = hasSelection
-                || Waveform.HasSelectedMarkers
-                || Waveform.HasSelectedRegions
-                || Waveform.HasSelectedTimelineItems,
-            CanCopySelectionTimes = SelectionClipboardText.CanCopy(CaptureSelectionClipboardItems()),
+            HasAnySelection = !browsePreview
+                && (hasSelection
+                    || Waveform.HasSelectedMarkers
+                    || Waveform.HasSelectedRegions
+                    || Waveform.HasSelectedTimelineItems),
+            CanCopySelectionTimes = !browsePreview
+                && SelectionClipboardText.CanCopy(CaptureSelectionClipboardItems()),
             CanUndo = ResolveMenuCanUndo(canScratch),
             CanRedo = ResolveMenuCanRedo(canScratch),
-            CanPasteAudio = _clipboard is { IsEmpty: false },
-            CanPasteHistory = _historyRecipeClipboard.Count > 0,
+            CanPasteAudio = !browsePreview && _clipboard is { IsEmpty: false },
+            CanPasteHistory = !browsePreview && _historyRecipeClipboard.Count > 0,
             HasMarkers = IsLibraryMaximized
                 ? hasScratchMarkers
                 : hasDoc && document!.Markers.Count > 0,
             HasRegions = hasDoc && document!.Regions.Count > 0 && !IsLibraryMaximized,
-            HasSelectedMarkers = Waveform.HasSelectedMarkers,
-            HasSelectedRegions = Waveform.HasSelectedRegions && !IsLibraryMaximized,
+            HasSelectedMarkers = !browsePreview && Waveform.HasSelectedMarkers,
+            HasSelectedRegions = !browsePreview && Waveform.HasSelectedRegions && !IsLibraryMaximized,
             HasSampleLoop = hasDoc && !document!.SampleLoop.IsEmpty && !IsLibraryMaximized,
             AllowsRegionsAndLoops = hasDoc && document!.AllowsRegionsAndLoops && !IsLibraryMaximized,
             // プレイヤー捨てマーカーはコメント改名しない。
@@ -1158,17 +1162,19 @@ public partial class MainWindow
             AutoPlayNext = LibraryBrowser.AutoPlayNextEnabled,
             AutoPlay = LibraryBrowser.AutoPlayEnabled,
             CheckSelectMode = LibraryBrowser.CheckSelectMode,
-            CanStepPlaylist = _sessions.Count > 0,
-            CanRestartTrack = _sessions.Count > 0,
+            CanToggleCheckSelect = !browsePreview,
+            CanStepPlaylist = !browsePreview && _sessions.Count > 0,
+            CanRestartTrack = !browsePreview && _sessions.Count > 0,
             CanSelectSameColor = IsLibraryMaximized
                 ? LibraryBrowser.CanSelectSameColorRows()
                 : CanSelectSameColorTabs(),
             VideoMini = IsVideoMiniPlayerActive(),
             MinimalChrome = _activeLayoutSlot == WindowLayoutSlot.F9,
-            CanToggleVideoMini = LibraryPlayerMode.CanToggleVideoMiniPlayer(
-                IsVideoMiniPlayerActive(),
-                IsVideoMiniEnterEligible(),
-                hasPlayableSession: _sessions.Count > 0),
+            CanToggleVideoMini = !browsePreview
+                && LibraryPlayerMode.CanToggleVideoMiniPlayer(
+                    IsVideoMiniPlayerActive(),
+                    IsVideoMiniEnterEligible(),
+                    hasPlayableSession: _sessions.Count > 0),
             VideoFullscreen = _playlistVideoFullscreen,
             CanToggleVideoFullscreen = IsLibraryMaximized
                 && (_playlistVideoFullscreen
@@ -1196,26 +1202,33 @@ public partial class MainWindow
             AutoActive = WaapiBar.AutoActiveChecked,
             CanKeepTarget = WaapiBar.KeepTargetToggleEnabled,
             WaapiExportEnabled = WaapiBar.ExportEnabled,
-            CanReopenTab = _workspace.ClosedTabs.Count > 0,
-            HasMultipleTabs = _sessions.Count > 1,
+            CanReopenTab = !browsePreview && _workspace.ClosedTabs.Count > 0,
+            HasMultipleTabs = !browsePreview && _sessions.Count > 1,
             CanCloseOtherTabs = hasDoc && !busy && !recording && _sessions.Count > 1,
             CanCloseTabsToRight = CanCloseTabsFromActive(rightSide: true, hasDoc, busy, recording),
             CanCloseTabsToLeft = CanCloseTabsFromActive(rightSide: false, hasDoc, busy, recording),
-            CanMergeTabs = CanMergeSelectedTabs(),
-            CanBounce = CanBounceSelectedVstInserts(),
-            HasSelectedTabs = IsLibraryMaximized
-                ? LibraryBrowser.SelectedSessions.Length > 0
-                : selectedTabs.Length > 0,
-            HasMultipleSelectedTabs = IsLibraryMaximized
-                ? LibraryBrowser.SelectedSessions.Length >= 2
-                : selectedTabs.Length >= 2,
-            AllTabsSelected = AllTabsSelected,
-            SelectedTabsHaveMarkers = AnyTabHasMarkers(
-                IsLibraryMaximized ? ResolvePlaylistLoudnessMatchTargets() : selectedTabs),
-            SelectedTabsHaveRegions = AnyTabHasRegions(
-                IsLibraryMaximized ? ResolvePlaylistLoudnessMatchTargets() : selectedTabs),
-            SelectedTabsHaveSampleLoop = AnyTabHasSampleLoop(
-                IsLibraryMaximized ? ResolvePlaylistLoudnessMatchTargets() : selectedTabs),
+            CanMergeTabs = !browsePreview && CanMergeSelectedTabs(),
+            CanBounce = !browsePreview && CanBounceSelectedVstInserts(),
+            HasSelectedTabs = browsePreview
+                ? false
+                : IsLibraryMaximized
+                    ? LibraryBrowser.SelectedSessions.Length > 0
+                    : selectedTabs.Length > 0,
+            HasMultipleSelectedTabs = browsePreview
+                ? false
+                : IsLibraryMaximized
+                    ? LibraryBrowser.SelectedSessions.Length >= 2
+                    : selectedTabs.Length >= 2,
+            AllTabsSelected = !browsePreview && AllTabsSelected,
+            SelectedTabsHaveMarkers = !browsePreview
+                && AnyTabHasMarkers(
+                    IsLibraryMaximized ? ResolvePlaylistLoudnessMatchTargets() : selectedTabs),
+            SelectedTabsHaveRegions = !browsePreview
+                && AnyTabHasRegions(
+                    IsLibraryMaximized ? ResolvePlaylistLoudnessMatchTargets() : selectedTabs),
+            SelectedTabsHaveSampleLoop = !browsePreview
+                && AnyTabHasSampleLoop(
+                    IsLibraryMaximized ? ResolvePlaylistLoudnessMatchTargets() : selectedTabs),
             WaveTileArrange = _tileArrange,
             CanTileHorizontal = CanOfferTileArrange(WaveformTileArrange.Horizontal),
             CanTileVertical = CanOfferTileArrange(WaveformTileArrange.Vertical),
@@ -1223,8 +1236,9 @@ public partial class MainWindow
             WaveformMaximized = _activeLayoutSlot == WindowLayoutSlot.F11,
             AnalyzersMaximized = _activeLayoutSlot == WindowLayoutSlot.F12,
             LibraryMaximized = _activeLayoutSlot == WindowLayoutSlot.F10,
-            CanExportMp3 = !IsLibraryMaximized
-                || LibraryPlayerMode.HasMp3ExportCandidate(ResolvePlaylistLoudnessMatchTargets()),
+            CanExportMp3 = !browsePreview
+                && (!IsLibraryMaximized
+                    || LibraryPlayerMode.HasMp3ExportCandidate(ResolvePlaylistLoudnessMatchTargets())),
             CanLoopPlay = canNavigate
                 && (hasSelection
                     || !document!.SampleLoop.IsEmpty

@@ -66,6 +66,7 @@ internal sealed class LibraryFileRow : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private bool _cutPending;
+    private bool _browsePreview;
     private bool _isChecked;
     private bool _isPlaylistSelected;
 
@@ -84,6 +85,45 @@ internal sealed class LibraryFileRow : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CutPending)));
         }
     }
+
+    /// <summary>
+    /// ツリー選択の超軽量プレビュー行。タグ無しの名前／種類／サイズ／日時だけ。
+    /// </summary>
+    public bool IsBrowsePreview
+    {
+        get => _browsePreview;
+        set
+        {
+            if (_browsePreview == value)
+            {
+                return;
+            }
+
+            _browsePreview = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsBrowsePreview)));
+        }
+    }
+
+    private bool _browseFolder;
+
+    /// <summary>プレビュー行がフォルダか。Kind 列と本読み込み対象の除外に使う。</summary>
+    public bool IsBrowseFolder
+    {
+        get => _browseFolder;
+        set
+        {
+            if (_browseFolder == value)
+            {
+                return;
+            }
+
+            _browseFolder = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsBrowseFolder)));
+        }
+    }
+
+    /// <summary>プレビューの「..」行（一階層上）。</summary>
+    public bool IsBrowseParent { get; init; }
 
     /// <summary>F4 チェック選択モードの行チェック。</summary>
     public bool IsChecked

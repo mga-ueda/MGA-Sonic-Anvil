@@ -1761,6 +1761,12 @@ internal static partial class UiStrings
     public static string LibraryColumnComposer => Get("作曲", "Composer");
     public static string LibraryColumnComment => Get("コメント", "Comment");
     public static string LibraryColumnKind => Get("種類", "Kind");
+
+    /// <summary>ツリー軽量プレビューのフォルダ行 Kind 列。</summary>
+    public static string LibraryBrowseKindFolder => Get("フォルダ", "Folder");
+
+    /// <summary>簡易一覧で拡張子のないファイルの種類。</summary>
+    public static string LibraryBrowseKindFile => Get("ファイル", "File");
     public static string LibraryColumnDuration => Get("時間", "Time");
     public static string LibraryColumnSampleRate => Get("レート", "Rate");
     public static string LibraryColumnBitDepth => Get("ビット", "Bits");
@@ -1856,6 +1862,11 @@ internal static partial class UiStrings
     public static string LibraryGroupLabel => "Group";
     public static string LibraryExplorerLabel => Get("ライブラリ", "Library");
     public static string LibraryPlaylistLabel => Get("プレイリスト", "Playlist");
+
+    /// <summary>ツリー簡易表示中のプレイリスト見出し。</summary>
+    public static string LibraryPlaylistBrowseLabel => Get(
+        "ファイルとフォルダ（表示のみ）",
+        "Files and Folders (View Only)");
     public static string LibrarySearchHint => Get("検索", "Find");
     /// <summary>プレイリスト上段チェック。UI 言語に関わらず英語。Alt+Shift+R。</summary>
     public static string LabelLibraryShuffle => "Random";
@@ -1906,41 +1917,74 @@ internal static partial class UiStrings
     public static string LibraryExplorerPictures => Get("ピクチャ", "Pictures");
     public static string LibraryExplorerVideos => Get("ビデオ", "Videos");
     public static string LibraryFavoritesLabel => Get("お気に入り", "Favorites");
-    // 見出し（白いフェード側）は UI 言語。情報エリア本文は英語固定。
+    // 見出し（白いフェード側）と構造診断メッセージは UI 言語。
     public static string LibraryHeaderStructureLabel => Get("ヘッダ構造", "Header Structure");
     public static string LibraryHeaderStructureDetailLabel => Get("情報", "Info");
-    public static string WaveStructureFileMissing => "File not found.";
-    public static string WaveStructureReadFailed(string detail) => $"Failed to read. {detail}";
-    public static string WaveStructureUnsupported(string kind) =>
-        $"Container structure for {kind} is not shown (WAVE / AIFF only).";
-    public static string WaveStructureTooShort => "File is too short for a valid container.";
-    public static string WaveStructureBadContainer(string fourCc) =>
-        $"Invalid container id: '{fourCc}'";
-    public static string WaveStructureBadForm(string fourCc) =>
-        $"Invalid form type: '{fourCc}'";
-    public static string WaveStructureSizeExceedsFile(long declared, long actual) =>
-        $"Declared size ({declared:#,0}) exceeds file length ({actual:#,0}).";
-    public static string WaveStructureTrailingBytes(long bytes) =>
-        $"{bytes:#,0} trailing byte(s) after the container.";
-    public static string WaveStructureChunkTruncated(string id, long size, long remaining) =>
-        $"Chunk '{id}' is truncated (size={size:#,0}, remaining={remaining:#,0}).";
-    public static string WaveStructureBadPadding(string id) =>
-        $"Chunk '{id}' has an invalid padding boundary.";
-    public static string WaveStructureListTooSmall => "LIST chunk is too small.";
-    public static string WaveStructureListSummary(string listType, int childCount) =>
-        $"LIST type: {listType} ({childCount} child(ren))";
-    public static string WaveStructureEmptyPayload => "(empty)";
-    public static string WaveStructureFmtTooSmall => "fmt chunk is too small.";
-    public static string WaveStructureXmlInvalid =>
-        "Could not parse as XML (showing raw text).";
+    public static string WaveStructureFileMissing => Get(
+        "ファイルが見つかりません。",
+        "File not found.");
+    public static string WaveStructureReadFailed(string detail) => Format(
+        "読み取りに失敗しました。{0}",
+        "Failed to read. {0}",
+        detail);
+    public static string WaveStructureUnsupported(string kind) => Format(
+        "{0} のコンテナ構造は表示しません（WAVE / AIFF のみ）。",
+        "Container structure for {0} is not shown (WAVE / AIFF only).",
+        kind);
+    public static string WaveStructureTooShort => Get(
+        "有効なコンテナとしてはファイルが短すぎます。",
+        "File is too short for a valid container.");
+    public static string WaveStructureBadContainer(string fourCc) => Format(
+        "無効なコンテナ ID です: '{0}'",
+        "Invalid container id: '{0}'",
+        fourCc);
+    public static string WaveStructureBadForm(string fourCc) => Format(
+        "無効なフォーム種別です: '{0}'",
+        "Invalid form type: '{0}'",
+        fourCc);
+    public static string WaveStructureSizeExceedsFile(long declared, long actual) => Format(
+        "宣言サイズ（{0:#,0}）がファイル長（{1:#,0}）を超えています。",
+        "Declared size ({0:#,0}) exceeds file length ({1:#,0}).",
+        declared,
+        actual);
+    public static string WaveStructureTrailingBytes(long bytes) => Format(
+        "コンテナの後ろに {0:#,0} バイトの余剰があります。",
+        "{0:#,0} trailing byte(s) after the container.",
+        bytes);
+    public static string WaveStructureChunkTruncated(string id, long size, long remaining) => Format(
+        "チャンク '{0}' が途切れています（size={1:#,0}, remaining={2:#,0}）。",
+        "Chunk '{0}' is truncated (size={1:#,0}, remaining={2:#,0}).",
+        id,
+        size,
+        remaining);
+    public static string WaveStructureBadPadding(string id) => Format(
+        "チャンク '{0}' のパディング境界が不正です。",
+        "Chunk '{0}' has an invalid padding boundary.",
+        id);
+    public static string WaveStructureListTooSmall => Get(
+        "LIST チャンクが小さすぎます。",
+        "LIST chunk is too small.");
+    public static string WaveStructureListSummary(string listType, int childCount) => Format(
+        "LIST 種別: {0}（子 {1}）",
+        "LIST type: {0} ({1} child(ren))",
+        listType,
+        childCount);
+    public static string WaveStructureEmptyPayload => Get("（空）", "(empty)");
+    public static string WaveStructureFmtTooSmall => Get(
+        "fmt チャンクが小さすぎます。",
+        "fmt chunk is too small.");
+    public static string WaveStructureXmlInvalid => Get(
+        "XML として解析できません（生テキストを表示）。",
+        "Could not parse as XML (showing raw text).");
     public static string WaveStructureDataTruncated(long total, int shown) =>
         Format(
             "…続きあり（先頭 {0:#,0} / {1:#,0} バイトを表示。残りは未読）",
             "…more follows (showing first {0:#,0} of {1:#,0} bytes; the rest is not read)",
             shown,
             total);
-    public static string WaveStructureSelectNode =>
-        "Select a chunk in the tree to view its contents.";
+    public static string WaveStructureSelectNode => Get(
+        "ツリーでチャンクを選ぶと内容を表示します。",
+        "Select a chunk in the tree to view its contents.");
     public static string WaveHeaderRepairButton => Get("ヘッダを修復", "Repair Header");
     public static string WaveHeaderRepairPrompt => Get(
         "修復しますか？",

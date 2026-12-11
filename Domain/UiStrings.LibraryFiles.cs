@@ -26,6 +26,10 @@ internal static partial class UiStrings
         "同じ場所なのでできません。",
         "This is the same location, so it cannot be done.");
 
+    public static string LibraryBrowsePasteAmbiguous => Get(
+        "複数フォルダを表示中のため、貼り付け先を決められません。",
+        "Cannot paste while multiple folders are shown.");
+
     public static string LibraryNameConflict(string name, bool offerBatchChoices = false) =>
         offerBatchChoices
             ? Format(

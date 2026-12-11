@@ -589,6 +589,9 @@ internal sealed partial class LibraryBrowserView : UserControl
     /// <summary>ダブルクリック。停止中でも再生する。</summary>
     public event EventHandler<DocumentSession>? SessionPlayRequested;
 
+    /// <summary>簡易表示行のダブルクリック。本読み込み＋再生を要求する。</summary>
+    public event EventHandler? BrowsePreviewPlayRequested;
+
     public event EventHandler? PlaylistVisualEnded;
 
     public event EventHandler<TimeSpan>? PlaylistVisualOpened;
@@ -1086,8 +1089,21 @@ internal sealed partial class LibraryBrowserView : UserControl
         }
     }
 
-    /// <summary>ヘッダ構造の解析対象。<see cref="SelectedSessions"/> と同じフォールバック。</summary>
-    internal DocumentSession[] HeaderStructureSessions() => SelectedSessions;
+    /// <summary>
+    /// ヘッダ構造の解析対象。シアン帯（いま見ている行）に追従する。
+    /// チェックモードの操作対象（<see cref="SelectedSessions"/>）とは分け、帯移動で表示が変わらない不具合を避ける。
+    /// </summary>
+    internal DocumentSession[] HeaderStructureSessions()
+    {
+        var band = PlaylistBandSessions();
+        if (band.Length > 0)
+        {
+            return band;
+        }
+
+        // 帯が空のときだけチェック行へ（チェックだけ残っている場合の表示用）。
+        return _checkSelectMode ? CheckedPlaylistSessions() : [];
+    }
 
     /// <summary>
     /// シアン帯の選択（表示順）。チェックモード中もチェック行ではなく帯だけを返す。
@@ -1245,6 +1261,12 @@ internal sealed partial class LibraryBrowserView : UserControl
     /// <summary>チェック選択モードのトグル（Shift+Space／Check Box）。</summary>
     public void ToggleCheckSelectMode()
     {
+        // 簡易表示は表示専用。トグル不可（ラッチは見えるまま無効）。
+        if (_browsePreviewActive)
+        {
+            return;
+        }
+
         SetCheckSelectMode(!_checkSelectMode);
     }
 
@@ -1254,6 +1276,12 @@ internal sealed partial class LibraryBrowserView : UserControl
     /// </param>
     public void SetCheckSelectMode(bool on, bool raise = true)
     {
+        // 簡易表示中はオンにしない（オフへの強制は許可）。
+        if (_browsePreviewActive && on)
+        {
+            return;
+        }
+
         if (_checkSelectMode == on)
         {
             SyncCheckSelectCheck();
@@ -2175,6 +2203,12 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     public void FocusPlaylistSearch()
     {
+        // 簡易表示では検索が効かないのでフォーカスしない。
+        if (_browsePreviewActive || _playlistSearchBox.IsReadOnly)
+        {
+            return;
+        }
+
         CancelPlaylistFocusRestore();
         _playlistSearchBox.Focus();
         _playlistSearchBox.SelectAll();
@@ -2906,7 +2940,12 @@ internal sealed partial class LibraryBrowserView : UserControl
         ApplyCutChromeToTree(_folderTree.Items);
         foreach (var row in _rows)
         {
-            row.CutPending = row.Tag is DocumentSession session && IsCutPath(session.Document.SourcePath);
+            row.CutPending = row.Tag switch
+            {
+                DocumentSession session => IsCutPath(session.Document.SourcePath),
+                string path when row.IsBrowsePreview => IsCutPath(path),
+                _ => false,
+            };
         }
     }
 
@@ -2933,6 +2972,8 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     public void RemapFilesystemPaths(string oldPrefix, string newPrefix, bool refreshTree, string? selectFolder)
     {
+        RemapBrowsePreviewFolders(oldPrefix, newPrefix);
+
         var favorites = FavoritePaths;
         var nextFavorites = new string[favorites.Length];
         var favoritesChanged = false;
@@ -3020,12 +3061,20 @@ internal sealed partial class LibraryBrowserView : UserControl
             _ => SelectedPlaylistCopyPaths(),
         };
 
+    /// <summary>名前／パスの文字列コピー用。簡易表示でも選んだ実パスを返す。</summary>
+    private string[] ViewPathsFor(LibraryPane pane) =>
+        pane == LibraryPane.List && _browsePreviewActive
+            ? LibraryShellFiles.ExistingPaths(SelectedBrowsePreviewDiskPaths())
+            : CopyPathsFor(pane);
+
     private string[] RevealPathsFor(LibraryPane pane) =>
         pane switch
         {
             LibraryPane.Explorer => LibraryShellFiles.ExistingPaths(SelectedExplorerFolders),
             LibraryPane.Favorites => LibraryShellFiles.ExistingPaths(SelectedFavoritePaths),
-            _ => SelectedPlaylistCopyPaths(),
+            _ => _browsePreviewActive
+                ? LibraryShellFiles.ExistingPaths(SelectedBrowsePreviewDiskPaths())
+                : SelectedPlaylistCopyPaths(),
         };
 
     private static bool OpenOwnedContextMenu(FrameworkElement owner)
@@ -3235,7 +3284,8 @@ internal sealed partial class LibraryBrowserView : UserControl
         var files = new List<LibraryFileRow>(_items.Count);
         foreach (var row in PlaylistRows())
         {
-            if (row.Tag is DocumentSession)
+            // ツリー軽量プレビューはパス文字列タグ。通常行は DocumentSession。
+            if (row.Tag is DocumentSession || (_browsePreviewActive && row.IsBrowsePreview))
             {
                 files.Add(row);
             }
@@ -4154,7 +4204,9 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     private LibraryFileRow? ResolvePlaylistCaretRow()
     {
-        if (_playlistCaretRow is { Tag: DocumentSession })
+        if (_playlistCaretRow is not null
+            && (_playlistCaretRow.Tag is DocumentSession
+                || (_browsePreviewActive && _playlistCaretRow.IsBrowsePreview)))
         {
             var boundCaret = AsBoundPlaylistRow(_playlistCaretRow);
             if (boundCaret is null)
@@ -5208,13 +5260,6 @@ internal sealed partial class LibraryBrowserView : UserControl
             return;
         }
 
-        // 帯フラグが古い行に残っていても、束縛行のセッション集合で反転する。
-        var selected = new HashSet<DocumentSession>();
-        foreach (var session in PlaylistBandSessions())
-        {
-            selected.Add(session);
-        }
-
         var caret = ResolvePlaylistCaretRow();
         var caretIndex = caret is null ? -1 : files.IndexOf(caret);
         LibraryFileRow? lastSelected = null;
@@ -5223,22 +5268,47 @@ internal sealed partial class LibraryBrowserView : UserControl
         SuspendPlaylistSelectionNotify();
         try
         {
-            foreach (var row in files)
+            if (_browsePreviewActive)
             {
-                if (row.Tag is not DocumentSession session)
+                foreach (var row in files)
                 {
-                    continue;
+                    var next = !row.IsPlaylistSelected;
+                    SetPlaylistRowSelected(row, next);
+                    if (!next)
+                    {
+                        continue;
+                    }
+
+                    lastSelected = row;
+                    firstSelected ??= row;
+                }
+            }
+            else
+            {
+                // 帯フラグが古い行に残っていても、束縛行のセッション集合で反転する。
+                var selected = new HashSet<DocumentSession>();
+                foreach (var session in PlaylistBandSessions())
+                {
+                    selected.Add(session);
                 }
 
-                var next = !selected.Contains(session);
-                SetPlaylistRowSelected(row, next);
-                if (!next)
+                foreach (var row in files)
                 {
-                    continue;
-                }
+                    if (row.Tag is not DocumentSession session)
+                    {
+                        continue;
+                    }
 
-                lastSelected = row;
-                firstSelected ??= row;
+                    var next = !selected.Contains(session);
+                    SetPlaylistRowSelected(row, next);
+                    if (!next)
+                    {
+                        continue;
+                    }
+
+                    lastSelected = row;
+                    firstSelected ??= row;
+                }
             }
 
             _playlistRangeCaretIndex = -1;
@@ -5393,7 +5463,7 @@ internal sealed partial class LibraryBrowserView : UserControl
         FillGroupOptions();
         _explorerLabel.Text = UiStrings.LibraryExplorerLabel;
         _favoritesLabel.Text = UiStrings.LibraryFavoritesLabel;
-        _playlistLabel.Text = UiStrings.LibraryPlaylistLabel;
+        RefreshPlaylistPaneTitle();
         ApplyPlaylistBusyBadgeLabels();
         _structureLabel.Text = UiStrings.LibraryHeaderStructureLabel;
         _structureDetailLabel.Text = UiStrings.LibraryHeaderStructureDetailLabel;
@@ -5478,6 +5548,8 @@ internal sealed partial class LibraryBrowserView : UserControl
         IReadOnlyList<DocumentSession>? selected = null,
         bool rebuild = false)
     {
+        // 本読み込み／クリアでツリーの軽量プレビューを捨てる。
+        ExitBrowsePreviewMode();
         var preserve = selected ?? PlaylistBandSessions();
         var rows = new LibraryFileRow[sessions.Count];
         for (var i = 0; i < sessions.Count; i++)
@@ -5806,6 +5878,22 @@ internal sealed partial class LibraryBrowserView : UserControl
         if (sessions.Count == 0)
         {
             return;
+        }
+
+        // プレビュー行の上へ本読み込みを足さない（呼び出し側で SetSessions 復元が原則）。
+        if (_browsePreviewActive)
+        {
+            ExitBrowsePreviewMode();
+            _rows = [];
+            BeginRowSync();
+            try
+            {
+                BindRowsCore(null, null, ensureVisible: false);
+            }
+            finally
+            {
+                EndRowSync();
+            }
         }
 
         // 非選択が1件でもあれば、バッチ全体で一度だけ activate を抑止する。
@@ -6274,7 +6362,7 @@ internal sealed partial class LibraryBrowserView : UserControl
         }
 
         var view = new ListCollectionView(_items);
-        if (_group != LibraryFileGroup.None)
+        if (!_browsePreviewActive && _group != LibraryFileGroup.None)
         {
             // SortRows 済みの _items をグループ初出順のまま使う（見出し＝名前順）。
             view.IsDataInGroupOrder = true;
@@ -7348,6 +7436,12 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     internal void SelectOnlyPlaylistRow(LibraryFileRow row)
     {
+        if (_browsePreviewActive && row.IsBrowsePreview)
+        {
+            SelectOnlyBrowsePreviewRow(row);
+            return;
+        }
+
         if (row.Tag is not DocumentSession session)
         {
             return;
@@ -7369,14 +7463,20 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     internal string[] PlaylistCopyPathsFromRow(LibraryFileRow row)
     {
+        // 簡易表示はドラッグによるファイルコピーもしない。
+        if (_browsePreviewActive)
+        {
+            return [];
+        }
+
         if (row.Tag is not DocumentSession clicked)
         {
             return [];
         }
 
-        var selected = SelectedSessions;
-        DocumentSession[] sessions = selected.Contains(clicked) && selected.Length > 0
-            ? selected
+        var selectedSessions = SelectedSessions;
+        DocumentSession[] sessions = selectedSessions.Contains(clicked) && selectedSessions.Length > 0
+            ? selectedSessions
             : [clicked];
         return LibraryShellFiles.ExistingPaths(sessions.Select(session => session.Document.SourcePath));
     }
@@ -7420,7 +7520,8 @@ internal sealed partial class LibraryBrowserView : UserControl
         }
 
         var fileRow = files[index];
-        if (fileRow.Tag is not DocumentSession)
+        if (fileRow.Tag is not DocumentSession
+            && !(_browsePreviewActive && fileRow.IsBrowsePreview))
         {
             return;
         }
@@ -7632,6 +7733,12 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     private void Grid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        if (_browsePreviewActive)
+        {
+            BrowsePreviewPlayRequested?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
         if (SelectedSession is { } session)
         {
             SessionPlayRequested?.Invoke(this, session);
@@ -7850,6 +7957,12 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     private string[] SelectedPlaylistCopyPaths()
     {
+        // 簡易表示は表示専用。ファイルコピー／切り取り／ドラッグの元にしない。
+        if (_browsePreviewActive)
+        {
+            return [];
+        }
+
         var sessions = SelectedSessions;
         if (sessions.Length == 0)
         {

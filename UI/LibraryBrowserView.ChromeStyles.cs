@@ -610,6 +610,25 @@ internal sealed partial class LibraryBrowserView
             Binding.DoNothing;
     }
 
+    /// <summary>簡易表示行のシェル小アイコン（拡張子／フォルダ）。</summary>
+    private sealed class BrowseFileIconConverter : IValueConverter
+    {
+        internal static readonly BrowseFileIconConverter Instance = new();
+
+        public object? Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        {
+            if (value is not LibraryFileRow { IsBrowsePreview: true } row)
+            {
+                return null;
+            }
+
+            return ShellFileIconCache.Get(row.Tag as string, row.IsBrowseFolder);
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+            Binding.DoNothing;
+    }
+
     private sealed class PlaylistBandLeftConverter : IValueConverter
     {
         internal static readonly PlaylistBandLeftConverter Instance = new();

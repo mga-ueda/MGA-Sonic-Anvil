@@ -194,6 +194,7 @@ public partial class MainWindow : Window
         LibraryBrowser.SessionActivated += LibraryBrowser_SessionActivated;
         LibraryBrowser.PlaylistSelectionChanged += (_, _) => OnLibraryPlaylistSelectionChanged();
         LibraryBrowser.SessionPlayRequested += LibraryBrowser_SessionPlayRequested;
+        LibraryBrowser.BrowsePreviewPlayRequested += LibraryBrowser_BrowsePreviewPlayRequested;
         LibraryBrowser.PlaylistVisualEnded += LibraryBrowser_PlaylistVisualEnded;
         LibraryBrowser.PlaylistVisualOpened += LibraryBrowser_PlaylistVisualOpened;
         LibraryBrowser.PlaylistVisualOpenFailed += LibraryBrowser_PlaylistVisualOpenFailed;

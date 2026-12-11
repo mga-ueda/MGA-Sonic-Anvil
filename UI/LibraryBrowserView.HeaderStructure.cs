@@ -1057,7 +1057,7 @@ internal sealed partial class LibraryBrowserView
             return;
         }
 
-        // チェックモードでも未チェックならシアン帯を見る（SelectedSessions だけだと空になる）。
+        // シアン帯に追従（チェックは削除等の操作対象。HeaderStructureSessions 参照）。
         var sessions = HeaderStructureSessions();
         if (sessions.Length == 0)
         {

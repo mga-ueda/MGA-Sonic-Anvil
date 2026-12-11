@@ -123,7 +123,7 @@ internal static class LibraryNameWindow
                 var length = selectStem ? DocumentFileNames.StemSelectLength(_box.Text) : _box.Text.Length;
                 _box.Select(0, length);
             };
-            AppDialogKeys.Attach(this, Close);
+            AppDialogKeys.Attach(this, Close, closeOnEscape: true);
         }
     }
 }

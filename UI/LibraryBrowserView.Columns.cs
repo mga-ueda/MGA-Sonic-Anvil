@@ -190,6 +190,13 @@ internal sealed partial class LibraryBrowserView
     /// </summary>
     private void ApplyEffectiveColumnVisibility()
     {
+        // 簡易表示は空フォルダでも列ヘッダを残す（貼り付け後の更新も見やすくする）。
+        if (_browsePreviewActive)
+        {
+            ApplyBrowsePreviewColumnVisibility();
+            return;
+        }
+
         if (_rows.Count > 0)
         {
             _playlistColumnKind = LibraryColumnFilter.ClassifyPlaylistColumns(_rows);
@@ -237,6 +244,19 @@ internal sealed partial class LibraryBrowserView
         }
 
         CollapseAllPlaylistColumns();
+    }
+
+    private void ApplyBrowsePreviewColumnVisibility()
+    {
+        _visibleColumns = BrowsePreviewColumns;
+        CancelColumnChromeFade(resetOpacity: true);
+        var preview = new HashSet<LibraryFileColumn>(BrowsePreviewColumns);
+        foreach (var pair in _columns)
+        {
+            pair.Value.Visibility = preview.Contains(pair.Key)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
     }
 
     private LibraryPlaylistColumnKind CurrentPlaylistColumnKind() =>
@@ -442,6 +462,16 @@ internal sealed partial class LibraryBrowserView
 
     private IReadOnlyList<LibraryFileRow> SortRows(IReadOnlyList<LibraryFileRow> rows)
     {
+        // ツリー軽量プレビューは設定のソート／グループを無視し、ファイル名昇順のみ。
+        if (_browsePreviewActive)
+        {
+            return LibraryFileList.Sort(
+                rows,
+                LibraryFileColumn.Name,
+                LibrarySortDirection.Ascending,
+                LibraryFileGroup.None);
+        }
+
         if (_sortColumn is { } column)
         {
             return LibraryFileList.Sort(rows, column, _sortDirection, _group);
@@ -462,7 +492,15 @@ internal sealed partial class LibraryBrowserView
         BeginColumnOrderCommitGate();
         try
         {
-            if (!KeepsColumnLayoutWhileEmpty())
+            if (_browsePreviewActive)
+            {
+                if (!BrowsePreviewColumns.SequenceEqual(_visibleColumns))
+                {
+                    _visibleColumns = BrowsePreviewColumns;
+                    ApplyColumnDisplayOrder(_visibleColumns);
+                }
+            }
+            else if (!KeepsColumnLayoutWhileEmpty())
             {
                 var next = LibraryColumnFilter.ResolveActive(
                     _rows,
@@ -499,7 +537,7 @@ internal sealed partial class LibraryBrowserView
         try
         {
             var ordered = new List<DataGridColumn>(_grid.Columns.Count);
-            var grouped = _group != LibraryFileGroup.None;
+            var grouped = !_browsePreviewActive && _group != LibraryFileGroup.None;
             if (grouped)
             {
                 ordered.Add(_groupSpacer);
@@ -697,6 +735,23 @@ internal sealed partial class LibraryBrowserView
 
     private void AddNameColumn()
     {
+        var browseIcon = new FrameworkElementFactory(typeof(Image));
+        browseIcon.Name = "BrowseFileIcon";
+        browseIcon.SetValue(FrameworkElement.WidthProperty, ShellFileIconCache.Width);
+        browseIcon.SetValue(FrameworkElement.HeightProperty, ShellFileIconCache.Height);
+        browseIcon.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, ShellFileIconCache.Gap, 0));
+        browseIcon.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        browseIcon.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
+        browseIcon.SetValue(DockPanel.DockProperty, Dock.Left);
+        browseIcon.SetValue(UIElement.VisibilityProperty, Visibility.Collapsed);
+        browseIcon.SetValue(Image.StretchProperty, Stretch.Uniform);
+        browseIcon.SetBinding(
+            Image.SourceProperty,
+            new Binding
+            {
+                Converter = BrowseFileIconConverter.Instance,
+            });
+
         var marker = new FrameworkElementFactory(typeof(Border));
         marker.Name = "NameMarker";
         marker.SetValue(FrameworkElement.WidthProperty, FileNameColorMarkerVisual.Width);
@@ -726,10 +781,23 @@ internal sealed partial class LibraryBrowserView
         panel.SetValue(
             FrameworkElement.MarginProperty,
             new Thickness(LibraryColumnCellPadX, 0, LibraryColumnCellPadX, 0));
+        panel.AppendChild(browseIcon);
         panel.AppendChild(marker);
         panel.AppendChild(text);
 
         var cellTemplate = new DataTemplate(typeof(LibraryFileRow)) { VisualTree = panel };
+        var showBrowseIcon = new DataTrigger
+        {
+            Binding = new Binding(nameof(LibraryFileRow.IsBrowsePreview)),
+            Value = true,
+        };
+        showBrowseIcon.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Visible, "BrowseFileIcon"));
+        showBrowseIcon.Setters.Add(new Setter(UIElement.OpacityProperty, 0.72, "BrowseFileIcon"));
+        showBrowseIcon.Setters.Add(new Setter(
+            TextBlock.ForegroundProperty,
+            new DynamicResourceExtension("BrowsePreviewForeBrush"),
+            "NameText"));
+        cellTemplate.Triggers.Add(showBrowseIcon);
         var showMarker = new DataTrigger
         {
             Binding = new Binding(nameof(LibraryFileRow.HasFileNameMarker)),
@@ -779,6 +847,15 @@ internal sealed partial class LibraryBrowserView
         text.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(LibraryColumnCellPadX, 0, LibraryColumnCellPadX, 0)));
         text.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center));
         text.Setters.Add(new Setter(TextBlock.ForegroundProperty, new DynamicResourceExtension("PrimaryForeBrush")));
+        var browseDim = new DataTrigger
+        {
+            Binding = new Binding(nameof(LibraryFileRow.IsBrowsePreview)),
+            Value = true,
+        };
+        browseDim.Setters.Add(new Setter(
+            TextBlock.ForegroundProperty,
+            new DynamicResourceExtension("BrowsePreviewForeBrush")));
+        text.Triggers.Add(browseDim);
         var cutDim = new DataTrigger
         {
             Binding = new Binding(nameof(LibraryFileRow.CutPending)),
@@ -974,6 +1051,11 @@ internal sealed partial class LibraryBrowserView
                         dpi,
                         cellPad)
                     : Measure(text, typeface) + cellPad;
+                if (kind == LibraryFileColumn.Name && row.IsBrowsePreview)
+                {
+                    width += ShellFileIconCache.SlotWidth;
+                }
+
                 if (kind is LibraryFileColumn.Duration or LibraryFileColumn.Loudness)
                 {
                     // Duration: ホバー再スナップで末尾ミリ秒が欠けないよう余裕を残す。
@@ -1121,6 +1203,12 @@ internal sealed partial class LibraryBrowserView
     private void Grid_Sorting(object sender, DataGridSortingEventArgs e)
     {
         e.Handled = true;
+        // ツリー軽量プレビュー中は設定のソートを触らず、名前順のままにする。
+        if (_browsePreviewActive)
+        {
+            return;
+        }
+
         var column = ColumnFromGrid(e.Column);
         if (_sortColumn == column)
         {
@@ -1255,7 +1343,7 @@ internal sealed partial class LibraryBrowserView
 
     private void CheckSelectLatch_Click(object sender, RoutedEventArgs e)
     {
-        if (_checkSelectBusy)
+        if (_checkSelectBusy || _browsePreviewActive)
         {
             return;
         }

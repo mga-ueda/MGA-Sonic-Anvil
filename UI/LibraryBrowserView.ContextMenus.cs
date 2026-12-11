@@ -283,10 +283,18 @@ internal sealed partial class LibraryBrowserView
         var color = FileNameColorMarkerMenu.Create(
             SelectedColorPaths,
             chosen => SetManualFileNameColor(SelectedColorPaths(), chosen));
-        color.IsEnabled = SelectedColorPaths().Length > 0;
+        // 簡易表示は表示専用（色付け・ディスク操作なし）。
+        color.IsEnabled = !_browsePreviewActive && SelectedColorPaths().Length > 0;
 
-        var paths = SelectedPlaylistCopyPaths();
-        var hasSelection = SelectedSessions.Length > 0;
+        // ファイルコピー用。簡易表示では空（名前／パス／エクスプローラーは別）。
+        var filePaths = SelectedPlaylistCopyPaths();
+        var browsePaths = _browsePreviewActive
+            ? LibraryShellFiles.ExistingPaths(SelectedBrowsePreviewDiskPaths())
+            : [];
+        var viewPaths = _browsePreviewActive ? browsePaths : filePaths;
+        var hasSelection = _browsePreviewActive
+            ? browsePaths.Length > 0
+            : SelectedSessions.Length > 0;
         AddCopyAndExplorerMenuItems(
             LibraryPane.List,
             out var copy,
@@ -297,19 +305,21 @@ internal sealed partial class LibraryBrowserView
             out var copyNames,
             out var copyPaths,
             out var explorer);
-        copy.IsEnabled = paths.Length > 0;
-        cut.IsEnabled = paths.Length > 0;
-        paste.IsEnabled = true;
-        rename.IsEnabled = hasSelection;
-        delete.IsEnabled = hasSelection;
-        copyNames.IsEnabled = paths.Length > 0;
-        copyPaths.IsEnabled = paths.Length > 0;
-        explorer.IsEnabled = paths.Length > 0;
+        copy.IsEnabled = !_browsePreviewActive && filePaths.Length > 0;
+        cut.IsEnabled = !_browsePreviewActive && filePaths.Length > 0;
+        paste.IsEnabled = !_browsePreviewActive;
+        rename.IsEnabled = !_browsePreviewActive && hasSelection;
+        delete.IsEnabled = !_browsePreviewActive && hasSelection;
+        copyNames.IsEnabled = viewPaths.Length > 0;
+        copyPaths.IsEnabled = viewPaths.Length > 0;
+        explorer.IsEnabled = viewPaths.Length > 0;
+
         var clear = new MenuItem
         {
             Header = UiStrings.LibraryMenuClearFromPlaylist,
             InputGestureText = MenuGestures.Delete,
-            IsEnabled = hasSelection,
+            // 簡易表示はリストから外す対象が無い。
+            IsEnabled = hasSelection && !_browsePreviewActive,
         };
         ArmMenuItemClick(clear, () => ClearPlaylistRequested?.Invoke(this, EventArgs.Empty));
 
@@ -381,14 +391,16 @@ internal sealed partial class LibraryBrowserView
         return new WaveformContextMenuModel
         {
             LibraryMaximized = true,
-            HasDocument = hasSelection || hasRows,
-            HasSelectedTabs = hasSelection,
-            HasMultipleSelectedTabs = selected.Length >= 2,
-            SelectedTabsHaveMarkers = hasMarkers,
-            SelectedTabsHaveRegions = hasRegions,
-            SelectedTabsHaveSampleLoop = hasLoop,
-            CanStepPlaylist = hasRows,
-            CanRestartTrack = hasRows,
+            // 簡易表示は裏にセッションが無くても行がある。編集扱いにしない。再生ボタンも出さない。
+            HasDocument = !_browsePreviewActive && (hasSelection || hasRows),
+            CanToggleCheckSelect = !_browsePreviewActive,
+            HasSelectedTabs = !_browsePreviewActive && hasSelection,
+            HasMultipleSelectedTabs = !_browsePreviewActive && selected.Length >= 2,
+            SelectedTabsHaveMarkers = !_browsePreviewActive && hasMarkers,
+            SelectedTabsHaveRegions = !_browsePreviewActive && hasRegions,
+            SelectedTabsHaveSampleLoop = !_browsePreviewActive && hasLoop,
+            CanStepPlaylist = !_browsePreviewActive && hasRows,
+            CanRestartTrack = !_browsePreviewActive && hasRows,
             CanSelectSameColor = CanSelectSameColorRows(),
             AutoPlay = AutoPlayEnabled,
             AutoPlayNext = AutoPlayNextEnabled,
@@ -675,9 +687,9 @@ internal sealed partial class LibraryBrowserView
         };
         delete.Click += (_, _) => LibraryDeleteRequested?.Invoke(this, pane);
         copyNames = new MenuItem { Header = UiStrings.LibraryMenuCopyFileName };
-        copyNames.Click += (_, _) => CopyPathTexts(CopyPathsFor(pane), fullPath: false);
+        copyNames.Click += (_, _) => CopyPathTexts(ViewPathsFor(pane), fullPath: false);
         copyPaths = new MenuItem { Header = UiStrings.LibraryMenuCopyFilePath };
-        copyPaths.Click += (_, _) => CopyPathTexts(CopyPathsFor(pane), fullPath: true);
+        copyPaths.Click += (_, _) => CopyPathTexts(ViewPathsFor(pane), fullPath: true);
         explorer = new MenuItem { Header = UiStrings.LibraryMenuOpenInExplorer };
         explorer.Click += (_, _) => LibraryShellFiles.TryOpenInExplorer(RevealPathsFor(pane));
     }

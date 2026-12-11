@@ -21,13 +21,21 @@ public partial class MainWindow
     private Task RegisterLibraryPathsAsync(IReadOnlyList<string> paths) =>
         RegisterLibraryPathsAsync(paths, play: true);
 
-    private async Task RegisterLibraryPathsAsync(IReadOnlyList<string> paths, bool play)
+    private Task RegisterLibraryPathsAsync(IReadOnlyList<string> paths, bool play) =>
+        RegisterLibraryPathsAsync(paths, play, preferredPlayPath: null);
+
+    private async Task RegisterLibraryPathsAsync(
+        IReadOnlyList<string> paths,
+        bool play,
+        string? preferredPlayPath)
     {
         // 進行中のフォルダ追加を止めて、起動・ドロップを優先する。
         CancelLibraryFolderShow();
+        RestorePlaylistFromBrowsePreviewIfNeeded();
         var playFirst = play && (_libraryPlayFirstPending || _sessions.Count == 0);
         DocumentSession? opened = null;
         DocumentSession? existingFirst = null;
+        DocumentSession? preferred = null;
         var showProgress = paths.Count > 1;
         // フォルダ再帰追加と同じく、追加完了まで背景色替えを遅延する。
         var batchGeneration = _libraryFolderShowGeneration;
@@ -56,6 +64,7 @@ public partial class MainWindow
                 if (existing is not null)
                 {
                     existingFirst ??= existing;
+                    preferred ??= MatchPreferredLibrarySession(existing, path, preferredPlayPath);
                     continue;
                 }
 
@@ -71,6 +80,7 @@ public partial class MainWindow
 
                 _sessions.Add(session);
                 opened ??= session;
+                preferred ??= MatchPreferredLibrarySession(session, path, preferredPlayPath);
             }
 
             RebuildTabBar();
@@ -83,11 +93,16 @@ public partial class MainWindow
                     var keepMany = LibraryBrowser.SelectedSessions;
                     if (keep is null)
                     {
-                        keep = LibraryPlayerMode.FirstSession(_sessions);
+                        keep = preferred ?? LibraryPlayerMode.FirstSession(_sessions);
                         if (keep is not null)
                         {
                             keepMany = [keep];
                         }
+                    }
+                    else if (preferred is not null)
+                    {
+                        keep = preferred;
+                        keepMany = [preferred];
                     }
 
                     LibraryBrowser.SetSessions(_sessions, keep, keepMany);
@@ -106,7 +121,7 @@ public partial class MainWindow
             var launchPreferred = _videoLaunchPlacement
                 ? LaunchFiles.PreferOpened(opened, existingFirst)
                 : null;
-            if (playFirst && launchPreferred is null)
+            if (playFirst && launchPreferred is null && preferred is null)
             {
                 SelectAndPlayFirstLibraryTrack(deferAmbientWash: deferWash);
                 _libraryPlayFirstPending = false;
@@ -114,7 +129,7 @@ public partial class MainWindow
                 return;
             }
 
-            var active = launchPreferred ?? LaunchFiles.PreferOpened(opened, existingFirst);
+            var active = preferred ?? launchPreferred ?? LaunchFiles.PreferOpened(opened, existingFirst);
             if (IsLibraryMaximized && active is not null)
             {
                 LibraryBrowser.SetSessions(_sessions, active, [active]);
@@ -245,6 +260,8 @@ public partial class MainWindow
         bool placeByCurrentSort = false,
         bool focusPlaylist = false)
     {
+        // ツリー軽量プレビューを捨て、本プレイリスト（セッション）を戻してから載せる。
+        RestorePlaylistFromBrowsePreviewIfNeeded();
         LibraryPlaylistDocuments.ApplyFromSettings(AppStorage.Settings);
         var generation = ++_libraryFolderShowGeneration;
         _libraryFolderPlaySession = null;
@@ -974,6 +991,87 @@ public partial class MainWindow
         bool firstInBatch,
         bool playlistWasEmpty) =>
         firstInBatch && (playFirst || playlistWasEmpty);
+
+    /// <summary>
+    /// ツリー軽量プレビュー中なら本プレイリスト行へ戻す。追加・本読み込みの直前に呼ぶ。
+    /// </summary>
+    private void RestorePlaylistFromBrowsePreviewIfNeeded()
+    {
+        if (!LibraryBrowser.IsBrowsePreviewActive)
+        {
+            return;
+        }
+
+        LibraryBrowser.SetSessions(_sessions, _activeSession);
+    }
+
+    /// <summary>
+    /// プレビューリストの Enter。フォルダならその中へ入り、
+    /// ファイルなら一覧の開けるものをすべて本読み込みし、アクティブ 1 件を再生。
+    /// </summary>
+    private void LoadBrowsePreviewSelection()
+    {
+        if (LibraryBrowser.ResolveBrowsePreviewFolderToEnter() is { } folder)
+        {
+            LibraryBrowser.EnterBrowsePreviewFolder(folder);
+            LibraryBrowser.RequestListFocus();
+            return;
+        }
+
+        TryLoadBrowsePreviewAndPlay();
+    }
+
+    /// <summary>
+    /// 簡易表示からの再生要求（Space／ダブルクリック／再生ボタンなど）。
+    /// 開けるファイルをすべて本読み込みし、アクティブ 1 件を再生する。
+    /// </summary>
+    /// <returns>プレビュー中で処理したとき true（開けるファイルが無くても消費）。</returns>
+    private bool TryLoadBrowsePreviewAndPlay()
+    {
+        if (!LibraryBrowser.IsBrowsePreviewActive)
+        {
+            return false;
+        }
+
+        if (!LibraryBrowser.TryResolveBrowsePreviewFullLoad(out var paths, out var playPath)
+            || paths.Length == 0)
+        {
+            return true;
+        }
+
+        _libraryHoldJacketWash = true;
+        if (!TryClearLibrarySessions())
+        {
+            _libraryHoldJacketWash = false;
+            return true;
+        }
+
+        _ = RegisterLibraryPathsAsync(paths, play: true, preferredPlayPath: playPath);
+        return true;
+    }
+
+    private static DocumentSession? MatchPreferredLibrarySession(
+        DocumentSession session,
+        string path,
+        string? preferredPlayPath)
+    {
+        if (string.IsNullOrWhiteSpace(preferredPlayPath))
+        {
+            return null;
+        }
+
+        if (PathUtil.TryGetFullPath(path, out var full)
+            && PathUtil.TryGetFullPath(preferredPlayPath, out var preferredFull))
+        {
+            return string.Equals(full, preferredFull, StringComparison.OrdinalIgnoreCase)
+                ? session
+                : null;
+        }
+
+        return string.Equals(path, preferredPlayPath, StringComparison.OrdinalIgnoreCase)
+            ? session
+            : null;
+    }
 
     /// <summary>進行中のフォルダ再帰追加を破棄する（Enter 置換・ドロップなど）。</summary>
     private void CancelLibraryFolderShow()

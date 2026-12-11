@@ -789,6 +789,7 @@ public partial class MainWindow
             LibraryBrowser.FlushPlaylistMoveDefer();
             LibraryBrowser.FlushPlaylistAltScrollChrome();
             HeaderChunkStrip.FlushDeferredChunkApply();
+            TryFlushBrowsePreviewAfterTreeNav();
             TryPlayLibraryAfterArrowRelease();
             return;
         }
@@ -808,6 +809,7 @@ public partial class MainWindow
             LibraryBrowser.FlushDeferredHeaderStructureRefresh();
             LibraryBrowser.FlushPlaylistMoveDefer();
             HeaderChunkStrip.FlushDeferredChunkApply();
+            TryFlushBrowsePreviewAfterTreeNav();
 
             if (!LibraryBrowser.PlaylistVisualIsPdf)
             {
@@ -1250,6 +1252,17 @@ public partial class MainWindow
 
         if (key == Key.Enter && modifiers == ModifierKeys.None)
         {
+            // ツリー軽量プレビューでリストにフォーカス中：一覧を本読み込みしアクティブ 1 件を再生。
+            if (IsLibraryMaximized
+                && LibraryBrowser.IsBrowsePreviewActive
+                && LibraryBrowser.IsListKeyboardFocused
+                && !IsLibraryExplorerFocused
+                && !IsLibraryFavoritesFocused)
+            {
+                LoadBrowsePreviewSelection();
+                return true;
+            }
+
             // 動画本再生中：その場停止（プレイリストは出さない）。
             if (IsPlaylistVideoPlaying())
             {
@@ -1276,7 +1289,9 @@ public partial class MainWindow
             if (IsLibraryMaximized)
             {
                 // チェックモード中は再生ではなくチェック操作（ツリーは上で処理済み）。
+                // 簡易表示はチェック不可なので本読み込み再生へ落とす。
                 if (LibraryBrowser.CheckSelectMode
+                    && !LibraryBrowser.IsBrowsePreviewActive
                     && !IsLibraryExplorerFocused
                     && !IsLibraryFavoritesFocused
                     && LibraryBrowser.IsListKeyboardFocused)
@@ -2669,11 +2684,12 @@ public partial class MainWindow
             }
 
             // Shift+Space: プレイリストのチェックモード（ツリーは上で折りたたみ処理済み）。
+            // 簡易表示ではトグル不可（キーは消費）。
             if (LibraryPlayerMode.IsCheckSelectModeToggle(key, modifiers)
                 && !IsLibraryExplorerFocused
                 && !IsLibraryFavoritesFocused)
             {
-                if (!isRepeat)
+                if (!isRepeat && !LibraryBrowser.IsBrowsePreviewActive)
                 {
                     LibraryBrowser.ToggleCheckSelectMode();
                 }
@@ -2861,12 +2877,30 @@ public partial class MainWindow
                 return true;
             }
 
+            // 簡易表示: Backspace で一階層上（ライブラリツリーのルートより上へは行かない）。
+            if (key == Key.Back
+                && modifiers == ModifierKeys.None
+                && LibraryBrowser.IsBrowsePreviewActive
+                && LibraryBrowser.IsListKeyboardFocused
+                && !IsLibraryExplorerFocused
+                && !IsLibraryFavoritesFocused)
+            {
+                if (!isRepeat && LibraryBrowser.TryNavigateBrowsePreviewParent())
+                {
+                    LibraryBrowser.RequestListFocus();
+                }
+
+                return true;
+            }
+
             // Enter はグローバル側（本再生中＝その場停止、停止中の動画／PDF＝Space と同じ）。
 
-            // リストから外すだけ（ディスクは消さない）。選択中マーカーの Delete は上で処理済み。
+            // 通常はリストから外すだけ（ディスクは消さない）。簡易表示は表示専用なので何もしない。
+            // 選択中マーカーの Delete は上で処理済み。
             if (key == Key.Delete && modifiers == ModifierKeys.None)
             {
-                if (BlocksPlaylistMutationWhileChromeHidden())
+                if (BlocksPlaylistMutationWhileChromeHidden()
+                    || LibraryBrowser.IsBrowsePreviewActive)
                 {
                     return true;
                 }

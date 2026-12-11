@@ -17,9 +17,12 @@ public partial class MainWindow
         var favorites = IsLibraryFavoritesFocused;
         var list = LibraryBrowser.IsListKeyboardFocused;
 
+        // 簡易表示のリストは表示専用（ディスク操作なし）。
+        var browseList = list && LibraryBrowser.IsBrowsePreviewActive;
+
         if (key == Key.F2 && modifiers == ModifierKeys.None)
         {
-            if (IsUiBusy || IsEditingFileName)
+            if (IsUiBusy || IsEditingFileName || browseList)
             {
                 return true;
             }
@@ -52,12 +55,12 @@ public partial class MainWindow
 
         if (key == Key.C && modifiers == ModifierKeys.Control)
         {
-            return favorites;
+            return favorites || browseList;
         }
 
         if (key == Key.X && modifiers == ModifierKeys.Control)
         {
-            if (favorites || IsUiBusy)
+            if (favorites || browseList || IsUiBusy)
             {
                 return true;
             }
@@ -73,7 +76,7 @@ public partial class MainWindow
 
         if (key == Key.V && modifiers == ModifierKeys.Control)
         {
-            if (favorites || IsUiBusy)
+            if (favorites || browseList || IsUiBusy)
             {
                 return true;
             }
@@ -89,9 +92,9 @@ public partial class MainWindow
 
         if (key == Key.D && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            if (favorites || (!tree && !list))
+            if (favorites || browseList || (!tree && !list))
             {
-                return favorites;
+                return favorites || browseList;
             }
 
             if (IsUiBusy)
@@ -113,7 +116,7 @@ public partial class MainWindow
 
         if (key == Key.Delete && modifiers == ModifierKeys.Control)
         {
-            if (favorites)
+            if (favorites || browseList)
             {
                 return true;
             }
@@ -158,6 +161,12 @@ public partial class MainWindow
             return;
         }
 
+        // 簡易表示は表示専用。
+        if (pane == LibraryPane.List && LibraryBrowser.IsBrowsePreviewActive)
+        {
+            return;
+        }
+
         switch (pane)
         {
             case LibraryPane.Explorer:
@@ -175,6 +184,11 @@ public partial class MainWindow
     private void DeleteLibraryFromMenu(LibraryPane pane)
     {
         if (pane == LibraryPane.Favorites || IsUiBusy)
+        {
+            return;
+        }
+
+        if (pane == LibraryPane.List && LibraryBrowser.IsBrowsePreviewActive)
         {
             return;
         }
@@ -237,6 +251,12 @@ public partial class MainWindow
 
         if (!ontoTree)
         {
+            // 簡易表示は表示専用（貼り付け不可）。本読み込み後と同じ「同じ場所」扱いにはしない。
+            if (LibraryBrowser.IsBrowsePreviewActive)
+            {
+                return;
+            }
+
             if (string.Equals(origin, LibraryShellFiles.OriginPlaylist, StringComparison.Ordinal))
             {
                 ShowLibraryMessage(UiStrings.LibrarySamePlace, MessageBoxImage.Information);
@@ -254,11 +274,30 @@ public partial class MainWindow
             return;
         }
 
+        if (PasteLibraryPathsOntoFolder(paths, folder, move) && move)
+        {
+            try
+            {
+                Clipboard.Clear();
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+            }
+        }
+
+        LibraryBrowser.RefreshExplorer();
+        // 空フォルダ簡易表示中にツリーへ貼ったときも一覧を更新する。
+        LibraryBrowser.TryRefreshBrowsePreview();
+    }
+
+    /// <summary>クリップボードのパスをフォルダへコピー／移動。完了したら true。</summary>
+    private bool PasteLibraryPathsOntoFolder(IReadOnlyList<string> paths, string folder, bool move)
+    {
         var completed = true;
         var pasted = new List<string>();
         var overwriteAll = false;
         var alternateAll = false;
-        var offerBatchChoices = paths.Length > 1;
+        var offerBatchChoices = paths.Count > 1;
         foreach (var source in paths)
         {
             if (!TransferLibraryPath(
@@ -277,19 +316,7 @@ public partial class MainWindow
         }
 
         LibraryBrowser.ShowTransferToast("Paste", pasted);
-
-        if (completed && move)
-        {
-            try
-            {
-                Clipboard.Clear();
-            }
-            catch (System.Runtime.InteropServices.ExternalException)
-            {
-            }
-        }
-
-        LibraryBrowser.RefreshExplorer();
+        return completed;
     }
 
     private void RegisterLibraryPaths(IReadOnlyList<string> paths)
@@ -561,7 +588,11 @@ public partial class MainWindow
         }
     }
 
-    private void FinishLibraryMove(string source, string destination, bool directory)
+    private void FinishLibraryMove(
+        string source,
+        string destination,
+        bool directory,
+        bool selectMovedFolder = true)
     {
         foreach (var indexed in directory ? LibraryCatalog.ListIndexedFiles(source) : [source])
         {
@@ -577,7 +608,11 @@ public partial class MainWindow
         ApplyFileNameColorEdit(FileNameColorAssignmentSync.Move(source, destination));
         LibraryCatalog.RetargetPrefix(source, destination);
         RetargetOpenSessions(source, destination);
-        LibraryBrowser.RemapFilesystemPaths(source, destination, refreshTree: directory, selectFolder: directory ? destination : null);
+        LibraryBrowser.RemapFilesystemPaths(
+            source,
+            destination,
+            refreshTree: directory,
+            selectFolder: directory && selectMovedFolder ? destination : null);
     }
 
     private void RetargetOpenSessions(string oldPrefix, string newPrefix)
@@ -601,6 +636,12 @@ public partial class MainWindow
         }
 
         if (changed.Count == 0)
+        {
+            return;
+        }
+
+        // 簡易表示中は Append／Rematerialize でプレビュー行が潰れる。パスだけ直す。
+        if (IsLibraryMaximized && LibraryBrowser.IsBrowsePreviewActive)
         {
             return;
         }
@@ -664,6 +705,11 @@ public partial class MainWindow
 
     private void RenamePlaylistSelection()
     {
+        if (LibraryBrowser.IsBrowsePreviewActive)
+        {
+            return;
+        }
+
         foreach (var session in LibraryBrowser.SelectedSessions)
         {
             if (session.Document.SourcePath is not { Length: > 0 } path)
@@ -679,7 +725,7 @@ public partial class MainWindow
         }
     }
 
-    private bool RenameLibraryPath(string path, bool directory)
+    private bool RenameLibraryPath(string path, bool directory, bool selectMovedFolder = true)
     {
         if (directory)
         {
@@ -738,7 +784,7 @@ public partial class MainWindow
             {
                 ReleaseLibraryPaths(new[] { path });
                 MoveLibraryPath(path, dest, directory);
-                FinishLibraryMove(path, dest, directory);
+                FinishLibraryMove(path, dest, directory, selectMovedFolder);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {
@@ -758,12 +804,29 @@ public partial class MainWindow
             return;
         }
 
+        if (TryCreateFolderUnder(parent, out var dest))
+        {
+            LibraryBrowser.RefreshExplorer();
+            LibraryBrowser.FocusExplorerFolder(dest);
+        }
+    }
+
+    /// <summary>親フォルダ直下に名前入力して作成。成功したら dest を返す。</summary>
+    private bool TryCreateFolderUnder(string parent, out string dest)
+    {
+        dest = string.Empty;
+        if (!Directory.Exists(parent))
+        {
+            ShowLibraryFailure(new DirectoryNotFoundException(parent));
+            return false;
+        }
+
         while (true)
         {
             var typed = LibraryNameWindow.Ask(this, UiStrings.LibraryNewFolderTitle, string.Empty, selectStem: false);
             if (typed is null)
             {
-                return;
+                return false;
             }
 
             if (!LibraryFileTransfer.TryAcceptName(typed, directoryName: true, currentName: string.Empty, out var name, out var error))
@@ -772,7 +835,7 @@ public partial class MainWindow
                 continue;
             }
 
-            var dest = Path.Combine(parent, name);
+            dest = Path.Combine(parent, name);
             if (File.Exists(dest) || Directory.Exists(dest))
             {
                 ShowLibraryMessage(UiStrings.ErrorFileNameExists, MessageBoxImage.Information);
@@ -786,12 +849,10 @@ public partial class MainWindow
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {
                 ShowLibraryFailure(ex);
-                return;
+                return false;
             }
 
-            LibraryBrowser.RefreshExplorer();
-            LibraryBrowser.FocusExplorerFolder(dest);
-            return;
+            return true;
         }
     }
 
@@ -927,6 +988,11 @@ public partial class MainWindow
 
     private void DeletePlaylistFiles()
     {
+        if (LibraryBrowser.IsBrowsePreviewActive)
+        {
+            return;
+        }
+
         var sessions = LibraryBrowser.SelectedSessions;
         if (sessions.Length == 0)
         {

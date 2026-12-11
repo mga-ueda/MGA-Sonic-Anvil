@@ -387,6 +387,13 @@ internal sealed partial class LibraryBrowserView
 
     private static void ApplyFileNameMarker(LibraryFileRow row)
     {
+        // 簡易表示はミュート見た目のまま。名前色マーカーも付けない。
+        if (row.IsBrowsePreview)
+        {
+            row.SetFileNameMarker(-1, string.Empty);
+            return;
+        }
+
         var path = row.Tag is DocumentSession session ? session.Document.SourcePath : null;
         if (FileNameColorResolve.TryResolve(row.Name, path, out var index, out var pattern))
         {
@@ -404,7 +411,10 @@ internal sealed partial class LibraryBrowserView
             ApplyFileNameMarker(row);
         }
 
-        if (_group == LibraryFileGroup.Color && _grid.ItemsSource is not null)
+        // 簡易表示中はグループ再バインドしない（本読み込み行の Color グループ用）。
+        if (!_browsePreviewActive
+            && _group == LibraryFileGroup.Color
+            && _grid.ItemsSource is not null)
         {
             var active = SelectedSession;
             var selected = SelectedSessions;

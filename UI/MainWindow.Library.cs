@@ -52,6 +52,9 @@ public partial class MainWindow
     private bool? _pendingLibraryWashHadArt;
     private bool _libraryPlayOnArrowRelease;
     private bool _libraryPlayOnTrackKeyRelease;
+    /// <summary>ツリー ↑↓ 押し中は簡易表示を保留し、キーを離してから出す。</summary>
+    private bool _browsePreviewPendingAfterTreeNav;
+    private bool _explorerPathSavePending;
     /// <summary>
     /// テンキー 5／4／6 やカーソルの曲送りを合流待ち（<see cref="LibraryPlayerMode.InteractivePlayCoalesceMs"/>）
     /// してから 1 回だけ本再生するためのタイマーと予約内容。連打で曲頭が重なるのを防ぐ。
@@ -367,6 +370,8 @@ public partial class MainWindow
                     _activeSession,
                     rebuild: playlistStale);
                 ShowLibraryArtworkOrClear(_activeSession);
+                // 空のまま入ったときは、復元済みツリー選択の軽量プレビューを出す。
+                EnsureBrowsePreviewIfPlaylistEmpty();
             }
 
             if (playlistStale)
@@ -1231,8 +1236,10 @@ public partial class MainWindow
         var editor = !IsLibraryMaximized;
         var allowsRegions = editor && doc is { AllowsRegionsAndLoops: true };
         var hasSampleLoop = allowsRegions && doc is { SampleLoop.IsEmpty: false };
+        // 簡易表示ではツールバー再生は出さない（Space／Enter／ダブルクリックは別経路）。
+        var canPlay = doc is not null;
         Transport.SetCommandsEnabled(
-            doc is not null,
+            canPlay,
             allowEdit: editor,
             new TransportBar.CommandAvailability(
                 HasMarkers: TransportHasMarkers(),
@@ -2205,6 +2212,9 @@ public partial class MainWindow
         _ = PlayLibrarySessionAsync(session);
     }
 
+    private void LibraryBrowser_BrowsePreviewPlayRequested(object? sender, EventArgs e) =>
+        TryLoadBrowsePreviewAndPlay();
+
     /// <summary>
     /// リスト選択をプレイリストから外す。ファイルの削除はしない。
     /// 未編集はまとめて外す。1 件ずつ閉じるとタブとリストの再構築が曲数分走る。
@@ -2756,6 +2766,12 @@ public partial class MainWindow
         }
 
         _libraryPlayOnArrowRelease = false;
+        // 簡易表示の矢印移動は本読み込みしない（Space／Enter／ダブルクリックで読み込む）。
+        if (LibraryBrowser.IsBrowsePreviewActive)
+        {
+            return;
+        }
+
         var session = LibraryBrowser.SelectedSession ?? _activeSession;
         if (!ContinuesLibraryPlaylistPlayback())
         {
@@ -3121,7 +3137,59 @@ public partial class MainWindow
     private void LibraryBrowser_ExplorerFolderChanged(object? sender, string path)
     {
         AppStorage.Settings.ApplyLibraryExplorerPath(path);
+        // 進行中の本読み込みがプレビューを上書きしないよう世代を進める。
+        CancelLibraryFolderShow();
+
+        // ↑↓ 押し続け中は毎段の列挙・ItemsSource 張り直し・設定保存をせず、離してから一度だけ。
+        if (IsExplorerNavKeyHeld())
+        {
+            _browsePreviewPendingAfterTreeNav = true;
+            _explorerPathSavePending = true;
+            return;
+        }
+
         AppStorage.Save();
+        // 複数選択なら直下を合体して簡易表示する。
+        LibraryBrowser.ShowSelectedExplorerBrowsePreview();
+        RefreshTransportCommandsEnabled();
+    }
+
+    private static bool IsExplorerNavKeyHeld() =>
+        Keyboard.IsKeyDown(Key.Up)
+        || Keyboard.IsKeyDown(Key.Down)
+        || Keyboard.IsKeyDown(Key.PageUp)
+        || Keyboard.IsKeyDown(Key.PageDown)
+        || Keyboard.IsKeyDown(Key.Home)
+        || Keyboard.IsKeyDown(Key.End);
+
+    /// <summary>ツリー移動キーを離したあと、保留中の簡易表示とパス保存を出す。</summary>
+    private void TryFlushBrowsePreviewAfterTreeNav()
+    {
+        if (!_browsePreviewPendingAfterTreeNav && !_explorerPathSavePending)
+        {
+            return;
+        }
+
+        if (IsExplorerNavKeyHeld())
+        {
+            return;
+        }
+
+        var save = _explorerPathSavePending;
+        var preview = _browsePreviewPendingAfterTreeNav;
+        _explorerPathSavePending = false;
+        _browsePreviewPendingAfterTreeNav = false;
+
+        if (save)
+        {
+            AppStorage.Save();
+        }
+
+        if (preview && IsLibraryMaximized)
+        {
+            LibraryBrowser.ShowSelectedExplorerBrowsePreview();
+            RefreshTransportCommandsEnabled();
+        }
     }
 
     private void LibraryBrowser_ExplorerExpandedChanged(object? sender, IReadOnlyList<string> paths)
@@ -3550,6 +3618,12 @@ public partial class MainWindow
             return;
         }
 
+        // ツリー軽量プレビュー中は本プレイリストを触らず、同じフォルダを読み直す。
+        if (LibraryBrowser.TryRefreshBrowsePreview())
+        {
+            return;
+        }
+
         ProbeLibraryTags();
         LibraryBrowser.SetSessions(
             _sessions,
@@ -3725,7 +3799,28 @@ public partial class MainWindow
             return;
         }
 
+        EnsureBrowsePreviewIfPlaylistEmpty();
         LibraryBrowser.RequestExplorerFocus();
+    }
+
+    /// <summary>
+    /// プレイリストが空なら、ツリーで選ばれているフォルダの軽量プレビューを出す。
+    /// 起動時のツリー復元は SelectedItemChanged を飛ばすので、ここから明示する。
+    /// </summary>
+    private void EnsureBrowsePreviewIfPlaylistEmpty()
+    {
+        if (!IsLibraryMaximized || _sessions.Count != 0 || _libraryHoldJacketWash)
+        {
+            return;
+        }
+
+        if (LibraryShellFiles.ExistingPaths(LibraryBrowser.SelectedExplorerFolders).Length == 0)
+        {
+            return;
+        }
+
+        LibraryBrowser.ShowSelectedExplorerBrowsePreview();
+        RefreshTransportCommandsEnabled();
     }
 
     /// <summary>

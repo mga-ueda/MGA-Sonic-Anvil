@@ -501,6 +501,11 @@ public partial class MainWindow
         }
 
         _libraryStopAfterTrack = false;
+        if (TryLoadBrowsePreviewAndPlay())
+        {
+            return;
+        }
+
         if (_document is not null)
         {
             _ = ResumeLibraryDocumentPlaybackAsync();
@@ -1064,6 +1069,11 @@ public partial class MainWindow
             }
 
             _libraryStopAfterTrack = false;
+            return;
+        }
+
+        if (TryLoadBrowsePreviewAndPlay())
+        {
             return;
         }
 
