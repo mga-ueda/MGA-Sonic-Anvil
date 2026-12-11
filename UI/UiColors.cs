@@ -6,7 +6,15 @@ using MgaSonicAnvil.Domain;
 
 namespace MgaSonicAnvil.UI;
 
-/// <summary>アプリ色の実行時ソース。XAML 既定をスナップし、設定を上書きする。</summary>
+/// <summary>
+/// アプリ色の実行時ソース。XAML 既定をスナップし、設定を上書きする。
+/// </summary>
+/// <remarks>
+/// 【色の扱い・注意】UI や Domain 周辺に機能を足すとき、#RRGGBB・Color.FromRgb・
+/// SolidColorBrush の直書きなどで色をハードコードせず、できるだけ本クラスや
+/// Themes/UiColors.xaml・テーマ設定経由で参照してください（ガイドライン。強制ではありません）。
+/// 新しい色キーが必要なら、まず UiColors.xaml に定義し、ここから読む形に揃えると保守しやすいです。
+/// </remarks>
 internal static class UiColors
 {
     private static readonly Dictionary<string, Color> Defaults = new(StringComparer.OrdinalIgnoreCase);

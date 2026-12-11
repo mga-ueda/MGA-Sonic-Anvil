@@ -4,6 +4,11 @@ using MgaSonicAnvil.Domain;
 namespace MgaSonicAnvil.UI;
 
 /// <summary>配色で入れ替える背景／文字。意味のあるアクセントは含めない。</summary>
+/// <remarks>
+/// 【色の扱い・注意】テーマ切替の対象キー一覧です。新規 UI で色を使うときは
+/// #RRGGBB 等の直書きより、UiColors / Themes/UiColors.xaml のキー参照を優先してください
+/// （ガイドライン。強制ではありません）。
+/// </remarks>
 internal static class UiThemePalette
 {
     private static readonly HashSet<string> Themeable = new(StringComparer.OrdinalIgnoreCase)

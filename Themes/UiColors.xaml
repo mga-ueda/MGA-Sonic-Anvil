@@ -1,3 +1,9 @@
+<!--
+  【色の扱い・注意】このファイルはアプリ色の既定定義です。
+  新規 UI／機能を足すときは、#RRGGBB やブラシの直書きで色をハードコードせず、
+  できるだけここのキー（および UiColors / テーマ設定）経由で参照してください。
+  新しい色が必要なら、まずここにキーを追加するのがおすすめです（ガイドライン。強制ではありません）。
+-->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 

@@ -4,6 +4,11 @@ using System.Text.Json.Serialization;
 namespace MgaSonicAnvil.UI;
 
 /// <summary>ライト／ダークの配色ファイル。</summary>
+/// <remarks>
+/// 【色の扱い・注意】配色の取り込み／書き出し用です。新規機能で色を足すときは
+/// ハードコードせず、UiColors や Themes/UiColors.xaml・本スキーム経由を優先してください
+/// （ガイドライン。強制ではありません）。
+/// </remarks>
 internal sealed class UiColorScheme
 {
     public const string FormatId = "MgaSonicAnvil.ColorScheme";
