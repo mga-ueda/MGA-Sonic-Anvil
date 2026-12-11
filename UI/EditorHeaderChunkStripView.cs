@@ -176,6 +176,11 @@ internal sealed class EditorHeaderChunkStripView : Border
     /// <summary>選択中チャンク。未選択なら null。</summary>
     public WaveStructureNode? SelectedNode { get; private set; }
 
+    /// <summary>
+    /// 読込直後に1行目詳細を載せるか。全画面では false（ツリーだけ出し、チャンク選択で詳細）。
+    /// </summary>
+    public bool AutoSelectFirstRowDetail { get; set; } = true;
+
     /// <summary>チャンク列の希望幅（枠・余白込み。高水位込み）。</summary>
     public double TreeFittedWidth => Math.Max(_treeHeldWidth, _treeFittedWidth);
 
@@ -1111,14 +1116,14 @@ internal sealed class EditorHeaderChunkStripView : Border
             first ??= item;
         }
 
-        if (first is not null)
+        if (first is not null && AutoSelectFirstRowDetail)
         {
             SelectFirstRowDetail();
         }
         else
         {
-            SelectedNode = null;
-            SetDetailText(string.Empty);
+            // 全画面など: ツリーだけ残し、詳細はチャンク選択まで出さない。
+            ClearSelectedDetail(notify: false);
             FitContentWidth();
         }
     }
@@ -1141,6 +1146,31 @@ internal sealed class EditorHeaderChunkStripView : Border
         // IsSelected だけだと SelectedItemChanged が飛ばず詳細が空のまま残ることがある。
         first.IsSelected = true;
         ApplyNodeDetail(first);
+    }
+
+    /// <summary>
+    /// ツリーは残し、チャンク選択と詳細本文だけ外す。
+    /// 全画面で詳細列を勝手に出さないときに使う。
+    /// </summary>
+    public void ClearSelectedDetail(bool notify = true)
+    {
+        _chunkApplyDeferred = false;
+        _chunkApplyTicket++;
+        ClearMultiSelect();
+        _selectionAnchor = null;
+        if (_tree.SelectedItem is TreeViewItem selected)
+        {
+            selected.IsSelected = false;
+        }
+
+        SelectedNode = null;
+        SetDetailText(string.Empty, notify: false);
+        ApplyInlineDetailLayout();
+        FitContentWidth();
+        if (notify)
+        {
+            DetailChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private void RefreshSelectedDetail()

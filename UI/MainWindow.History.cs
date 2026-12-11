@@ -885,7 +885,12 @@ public partial class MainWindow
         MarkLibraryPlaylistStaleFromEditor();
         HeaderChunkStrip.InvalidateLoadedCache();
         RefreshEditorHeaderChunks(show: AppStorage.Settings.EditorShowHeaderStructure && !_tileMode);
-        HeaderChunkStrip.SelectFirstRowDetail();
+        // 全画面はチャンク選択まで詳細を出さない。
+        if (!IsWaveformMaximized)
+        {
+            HeaderChunkStrip.SelectFirstRowDetail();
+        }
+
         SyncEditorHeaderDetailPlacement();
     }
 
@@ -1124,6 +1129,7 @@ public partial class MainWindow
     /// <summary>
     /// ヘッダ情報の詳細。帯右に載る余裕があればインライン、無ければ波形とレベルメーターのあいだ。
     /// 全画面（F11／F12 のレイアウト全画面オン）は常にサイド列。
+    /// 全画面ではチャンク未選択なら詳細列自体を出さない（ツリーだけ）。
     /// </summary>
     private void SyncEditorHeaderDetailPlacement()
     {
@@ -1133,6 +1139,9 @@ public partial class MainWindow
         {
             return;
         }
+
+        // 全画面は読込直後の1行目自動詳細を抑止。チャンク選択で初めて出す。
+        HeaderChunkStrip.AutoSelectFirstRowDetail = !IsWaveformMaximized;
 
         var showChunks = !IsLibraryMaximized
             && AppStorage.Settings.EditorShowHeaderStructure;
@@ -1162,6 +1171,48 @@ public partial class MainWindow
         {
             ShowEditorHeaderDetailSide(HeaderChunkStrip.SelectedNode, detail);
         }
+    }
+
+    /// <summary>全画面入場時。詳細列を消し、以降はチャンク選択まで出さない。</summary>
+    private void PrepareEditorHeaderDetailForFullscreenEnter()
+    {
+        HeaderChunkStrip.AutoSelectFirstRowDetail = false;
+        if (HeaderChunkStrip.Visibility == Visibility.Collapsed)
+        {
+            return;
+        }
+
+        HeaderChunkStrip.ClearSelectedDetail();
+    }
+
+    /// <summary>
+    /// 波形エリアクリックで詳細だけ閉じる。チャンクツリーは残す。
+    /// </summary>
+    private void DismissEditorHeaderDetailFromWaveformClick()
+    {
+        if (IsLibraryMaximized
+            || HeaderChunkStrip.Visibility == Visibility.Collapsed
+            || (string.IsNullOrEmpty(HeaderChunkStrip.DetailText)
+                && EditorHeaderDetailSideHost.Visibility != Visibility.Visible))
+        {
+            return;
+        }
+
+        HeaderChunkStrip.ClearSelectedDetail();
+    }
+
+    /// <summary>全画面解除時。通常どおり1行目詳細を載せる。</summary>
+    private void PrepareEditorHeaderDetailForFullscreenLeave()
+    {
+        HeaderChunkStrip.AutoSelectFirstRowDetail = true;
+        if (IsLibraryMaximized
+            || !AppStorage.Settings.EditorShowHeaderStructure
+            || HeaderChunkStrip.Visibility == Visibility.Collapsed)
+        {
+            return;
+        }
+
+        HeaderChunkStrip.SelectFirstRowDetail();
     }
 
     private bool CanFitEditorHeaderDetailInline()
@@ -1436,6 +1487,8 @@ public partial class MainWindow
 
         LibraryScrollReveal.AttachOnHover(EditorHeaderDetailSideScroll);
         EditorHeaderDetailSideScroll.ScrollChanged += EditorHeaderDetailSideScroll_ScrollChanged;
+        // TextBox／TreeView がホイールを食って外側 ScrollViewer が動かないのを防ぐ。
+        EditorHeaderDetailSideHost.PreviewMouseWheel += EditorHeaderDetailSideHost_PreviewMouseWheel;
         EditorHeaderDetailSideXml.AddHandler(
             TreeViewItem.ExpandedEvent,
             new RoutedEventHandler((_, _) => SyncEditorHeaderDetailSideVerticalAlign()),
@@ -1446,6 +1499,40 @@ public partial class MainWindow
             handledEventsToo: true);
         _editorHeaderDetailSideScrollStyled = true;
         SyncEditorHeaderDetailSideFocusChrome();
+    }
+
+    /// <summary>
+    /// サイド詳細のホイール。子の TextBox／TreeView が Handled する前に外側へ渡す。
+    /// </summary>
+    private void EditorHeaderDetailSideHost_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (e.Handled
+            || EditorHeaderDetailSideHost.Visibility != Visibility.Visible
+            || EditorHeaderDetailSideScroll.ScrollableHeight <= 0.5)
+        {
+            return;
+        }
+
+        var notches = e.Delta / Mouse.MouseWheelDeltaForOneLine;
+        if (notches == 0)
+        {
+            notches = e.Delta > 0 ? 1 : -1;
+        }
+
+        for (var i = 0; i < Math.Abs(notches); i++)
+        {
+            if (notches > 0)
+            {
+                EditorHeaderDetailSideScroll.LineUp();
+            }
+            else
+            {
+                EditorHeaderDetailSideScroll.LineDown();
+            }
+        }
+
+        LibraryScrollReveal.RevealTemporarily(EditorHeaderDetailSideScroll);
+        e.Handled = true;
     }
 
     private void EditorHeaderDetailSideScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)

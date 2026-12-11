@@ -3096,6 +3096,8 @@ public partial class MainWindow
             RememberWindowFrameBeforeFullscreen(fromLibrary: IsLibraryMaximized);
             ApplyWaveformFullscreenFrame();
             SyncShellFullscreen();
+            // 入場時は詳細列を消し、チャンク選択まで出さない。
+            PrepareEditorHeaderDetailForFullscreenEnter();
             SyncEditorHeaderDetailPlacement();
             return;
         }
@@ -3104,6 +3106,7 @@ public partial class MainWindow
         {
             RestoreWaveformWindowChrome();
             // 位置は ApplyLayoutPreset 側で非全画面スロットから戻す。
+            PrepareEditorHeaderDetailForFullscreenLeave();
         }
 
         SyncShellFullscreen();
@@ -3312,6 +3315,16 @@ public partial class MainWindow
         }
 
         // 全画面オン／オフでヘッダ情報の置き場（帯右⇔波形右上）を切り替える。
+        // 入場時は詳細列を消し、解除時は1行目詳細へ戻す。
+        if (wantFullscreen && !wasFullscreen)
+        {
+            PrepareEditorHeaderDetailForFullscreenEnter();
+        }
+        else if (!wantFullscreen && wasFullscreen)
+        {
+            PrepareEditorHeaderDetailForFullscreenLeave();
+        }
+
         SyncEditorHeaderDetailPlacement();
 
         if (mode == WaveformMaximizeMode.Library)

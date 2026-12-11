@@ -3507,8 +3507,13 @@ public partial class MainWindow
         SyncEditorChromeFade();
         if (show)
         {
-            // H のたびに1行目詳細。Clear→再読込でも Collapse 中 Sync を避けるため Visible 後にもう一度。
-            HeaderChunkStrip.SelectFirstRowDetail();
+            // 通常は1行目詳細。全画面はツリーだけ（チャンク選択で詳細）。
+            // Clear→再読込でも Collapse 中 Sync を避けるため Visible 後にもう一度。
+            if (!IsWaveformMaximized)
+            {
+                HeaderChunkStrip.SelectFirstRowDetail();
+            }
+
             SyncEditorHeaderDetailPlacement();
             // Load／Fit 後にフォーカス（プレイヤー側の Loaded 遅延と同じ）。
             Dispatcher.BeginInvoke(

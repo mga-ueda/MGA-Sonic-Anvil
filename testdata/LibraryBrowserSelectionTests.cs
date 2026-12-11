@@ -4951,6 +4951,73 @@ public sealed class LibraryBrowserSelectionTests
     }
 
     [Fact]
+    public void EditorHeaderChunkStrip_AutoSelectFirstRowDetail_CanDeferUntilChunkSelection()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var path = Path.Combine(
+                Path.GetTempPath(),
+                "mga-editor-header-defer-" + Guid.NewGuid().ToString("N") + ".wav");
+            WriteMinimalWav(path);
+            var strip = new EditorHeaderChunkStripView();
+            var window = new Window
+            {
+                Content = strip,
+                Width = 480,
+                Height = 200,
+                ShowInTaskbar = false,
+                WindowStyle = WindowStyle.ToolWindow,
+            };
+            try
+            {
+                window.Show();
+                Flush();
+
+                // 全画面相当: ツリーだけ。詳細はチャンク選択まで空。
+                strip.AutoSelectFirstRowDetail = false;
+                strip.LoadFromPath(path);
+                Flush();
+                Assert.True(strip.Tree.Items.Count >= 1);
+                Assert.True(string.IsNullOrEmpty(strip.DetailText));
+                Assert.Null(strip.SelectedNode);
+
+                var visible = EditorHeaderChunkStripView.FlattenVisibleTreeItems(strip.Tree.Items);
+                Assert.True(visible.Count >= 1);
+                visible[0].IsSelected = true;
+                Flush();
+                Assert.False(string.IsNullOrEmpty(strip.DetailText));
+                Assert.NotNull(strip.SelectedNode);
+
+                strip.ClearSelectedDetail();
+                Flush();
+                Assert.True(string.IsNullOrEmpty(strip.DetailText));
+                Assert.Null(strip.SelectedNode);
+
+                // 通常: 読込で1行目詳細。
+                strip.AutoSelectFirstRowDetail = true;
+                strip.InvalidateLoadedCache();
+                strip.LoadFromPath(path);
+                Flush();
+                Assert.False(string.IsNullOrEmpty(strip.DetailText));
+                Assert.NotNull(strip.SelectedNode);
+            }
+            finally
+            {
+                window.Close();
+                try
+                {
+                    File.Delete(path);
+                }
+                catch
+                {
+                    // ignore
+                }
+            }
+        });
+    }
+
+    [Fact]
     public void HeaderStructure_PrefersWaveContainerPathOverSource()
     {
         RunSta(() =>

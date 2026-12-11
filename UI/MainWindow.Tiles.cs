@@ -1180,6 +1180,7 @@ public partial class MainWindow
         view.PenStrokeUpdated += OnPenStrokeUpdated;
         view.PenStrokeCompleted += OnPenStrokeCompleted;
         view.CrossfadeDraftChanged += OnWaveformCrossfadeDraftChanged;
+        view.PreviewMouseLeftButtonDown += OnWaveformPreviewMouseLeftButtonDown;
         view.CrossfadeWavePreviewRebuilt += (_, _) =>
         {
             if (IsCrossfadeEditMode)
@@ -1212,6 +1213,18 @@ public partial class MainWindow
         view.PenStrokeUpdated -= OnPenStrokeUpdated;
         view.PenStrokeCompleted -= OnPenStrokeCompleted;
         view.CrossfadeDraftChanged -= OnWaveformCrossfadeDraftChanged;
+        view.PreviewMouseLeftButtonDown -= OnWaveformPreviewMouseLeftButtonDown;
+    }
+
+    /// <summary>波形クリックでヘッダ詳細エリアを閉じる（ツリーは残す）。</summary>
+    private void OnWaveformPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!IsLiveWaveform(sender))
+        {
+            return;
+        }
+
+        DismissEditorHeaderDetailFromWaveformClick();
     }
 
     private bool IsLiveWaveform(object? sender) =>
