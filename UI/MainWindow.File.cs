@@ -2615,8 +2615,34 @@ public partial class MainWindow
         SpeakerMenu.SetResourceReference(Control.ForegroundProperty, "PrimaryForeBrush");
         SpeakerMenuFrame.BorderBrush = Brushes.Transparent;
         ApplySpeakerMenuFillAlert(conflict);
-        SpeakerMenu.ToolTip = conflict ? UiStrings.TipSpeakerLayoutPreviewConflict : null;
-        SpeakerMenuFrame.ToolTip = SpeakerMenu.ToolTip;
+        var tip = conflict
+            ? UiStrings.TipSpeakerLayoutPreviewConflict
+            : SelectedSpeakerRouteTip();
+        AttachSpeakerMenuToolTip(SpeakerMenu, tip);
+        AttachSpeakerMenuToolTip(SpeakerMenuFrame, tip);
+    }
+
+    private string? SelectedSpeakerRouteTip()
+    {
+        if (TryGetSpeakerChoice(SpeakerMenu.SelectedItem, out var choice)
+            && !string.IsNullOrWhiteSpace(choice.RouteTip))
+        {
+            return choice.RouteTip;
+        }
+
+        var speaker = AppStorage.Settings.FindSpeaker(AppStorage.Settings.ActiveSpeakerPresetId);
+        return speaker is null ? null : AudioOutputRouteTip.Format(speaker);
+    }
+
+    private static void AttachSpeakerMenuToolTip(FrameworkElement target, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            target.ToolTip = null;
+            return;
+        }
+
+        TransportToolTip.Attach(target, text);
     }
 
     private void ApplySpeakerMenuFillAlert(bool conflict)
@@ -2641,10 +2667,23 @@ public partial class MainWindow
         try
         {
             SpeakerMenu.Items.Clear();
-            SpeakerChoice? selected = null;
+            ComboBoxItem? selected = null;
+            var deviceCache = new Dictionary<AudioOutputApi, IReadOnlyList<AudioOutputDeviceInfo>>();
             foreach (var preset in presets)
             {
-                var item = new SpeakerChoice(preset.Id, preset.DisplayName());
+                var choice = new SpeakerChoice(
+                    preset.Id,
+                    preset.DisplayName(),
+                    AudioOutputRouteTip.Format(preset, deviceCache));
+                var item = new ComboBoxItem
+                {
+                    Content = choice,
+                    ToolTip = choice.RouteTip,
+                };
+                ToolTipService.SetIsEnabled(item, true);
+                ToolTipService.SetInitialShowDelay(item, 400);
+                ToolTipService.SetBetweenShowDelay(item, 0);
+                ToolTipService.SetShowDuration(item, 20000);
                 SpeakerMenu.Items.Add(item);
                 if (preset.Id.Equals(activeId, StringComparison.OrdinalIgnoreCase))
                 {
@@ -2664,7 +2703,7 @@ public partial class MainWindow
 
     private void SpeakerMenu_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_syncingSpeakers || SpeakerMenu.SelectedItem is not SpeakerChoice item)
+        if (_syncingSpeakers || !TryGetSpeakerChoice(SpeakerMenu.SelectedItem, out var item))
         {
             return;
         }
@@ -2672,7 +2711,23 @@ public partial class MainWindow
         ApplySpeakerPreset(item.Id, persist: true);
     }
 
-    private sealed record SpeakerChoice(string Id, string Label)
+    private static bool TryGetSpeakerChoice(object? item, out SpeakerChoice choice)
+    {
+        switch (item)
+        {
+            case SpeakerChoice direct:
+                choice = direct;
+                return true;
+            case ComboBoxItem { Content: SpeakerChoice nested }:
+                choice = nested;
+                return true;
+            default:
+                choice = null!;
+                return false;
+        }
+    }
+
+    private sealed record SpeakerChoice(string Id, string Label, string RouteTip)
     {
         public override string ToString() => Label;
     }
