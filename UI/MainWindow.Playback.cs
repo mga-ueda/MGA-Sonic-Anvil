@@ -2054,7 +2054,10 @@ public partial class MainWindow
     {
         var speaker = AppStorage.Settings.ResolvedSpeaker();
         _player.SetOutputMap(speaker.PlaybackOutputMap);
-        _player.SetFileChannelMap(speaker.FileChannelMap, speaker.Channels);
+        _player.SetFileChannelMap(
+            speaker.FileChannelMap,
+            speaker.Channels,
+            speaker.ToLayout().Labels);
         ApplyChannelSolo();
     }
 
@@ -2111,6 +2114,7 @@ public partial class MainWindow
         LevelMeter.Apply(_meter.Snapshot);
         ApplyMeterColumnWidth(_meterColumnPreferred);
         VectorScope.InvalidateVisual();
+        MonitorToggles.SetSourceChannels(channels);
     }
 
     private void OnScrubStarted(long frame)

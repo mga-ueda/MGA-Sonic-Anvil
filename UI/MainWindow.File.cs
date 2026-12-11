@@ -2511,7 +2511,8 @@ public partial class MainWindow
             && _player.TryApplyRouteLive(
                 speaker.PlaybackOutputMap,
                 speaker.FileChannelMap,
-                speaker.Channels))
+                speaker.Channels,
+                speaker.ToLayout().Labels))
         {
             ApplyChannelSolo();
         }

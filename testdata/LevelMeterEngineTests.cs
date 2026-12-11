@@ -276,6 +276,46 @@ public sealed class LevelMeterEngineTests
     }
 
     [Fact]
+    public void PlaybackProvider_MonitorMono_IgnoredWhenSourceHasMoreThanTwoChannels()
+    {
+        var samples = new float[6];
+        samples[0] = 0.5f;
+        samples[1] = -0.1f;
+        var document = new AudioDocument(samples, 48000, 6, 24, AudioFileKind.Wave, null);
+        var provider = new PlaybackSampleProvider();
+        // 出力／スピーカーがステレオでも、ソースが多chなら MONO 不可。
+        provider.ConfigureOutput(
+            deviceChannels: 2,
+            map: null,
+            fileChannelMap: [0, 1],
+            speakerChannels: 2,
+            speakerLabels: ["L", "R"]);
+        provider.Bind(document, 0, null, loop: false);
+        provider.SetMonitorMono(true);
+        Assert.False(provider.MonitorMono);
+        Assert.False(PlaybackSampleProvider.CanMonitorMono(6));
+        Assert.True(PlaybackSampleProvider.CanMonitorMono(2));
+        Assert.True(PlaybackSampleProvider.CanMonitorMono(1));
+    }
+
+    [Fact]
+    public void PlaybackProvider_MonitorMono_ClearedWhenReboundToMultiChannel()
+    {
+        var stereo = new float[] { 0.5f, -0.1f };
+        var stereoDoc = new AudioDocument(stereo, 48000, 2, 24, AudioFileKind.Wave, null);
+        var provider = new PlaybackSampleProvider();
+        provider.ConfigureOutput(2, null);
+        provider.Bind(stereoDoc, 0, null, loop: false);
+        provider.SetMonitorMono(true);
+        Assert.True(provider.MonitorMono);
+
+        var surround = new float[6];
+        var surroundDoc = new AudioDocument(surround, 48000, 6, 24, AudioFileKind.Wave, null);
+        provider.Bind(surroundDoc, 0, null, loop: false);
+        Assert.False(provider.MonitorMono);
+    }
+
+    [Fact]
     public void PlaybackProvider_MonitorDim_AttenuatesOutputByDefaultDb()
     {
         var frames = 4;

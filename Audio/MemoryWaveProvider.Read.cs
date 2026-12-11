@@ -2175,6 +2175,20 @@ internal sealed partial class PlaybackSampleProvider
             }
 
             var logical = ToSpeakerFrame(source);
+            if (_monitorMono)
+            {
+                // スピーカー役割ラベル（無ければ従来インデックス）で畳んで L/R へ鏡写し。
+                dest.Clear();
+                var mid = ChannelMixMatrix.FoldToMono(logical, _playbackStereoFold) * playGain;
+                var leftPort = Math.Clamp(_monoLeftPort, 0, dest.Length - 1);
+                var rightPort = Math.Clamp(_monoRightPort, 0, dest.Length - 1);
+                dest[leftPort] = mid;
+                dest[rightPort] = mid;
+                MixRangeClick(buffer, offset, writtenFrames, outCh, clickSourceFrame, mixClicks);
+                ApplyMonitorLowCut(dest);
+                return;
+            }
+
             ChannelRouter.Scatter(logical, dest, _routeMap);
             if (playGain != 1f)
             {
@@ -2184,17 +2198,12 @@ internal sealed partial class PlaybackSampleProvider
                 }
             }
 
-            if (_monitorMono)
-            {
-                CollapseOutputToMono(dest);
-            }
-
             MixRangeClick(buffer, offset, writtenFrames, outCh, clickSourceFrame, mixClicks);
             ApplyMonitorLowCut(dest);
             return;
         }
 
-        ChannelMix.Downmix(ToSpeakerFrame(source), out var left, out var right);
+        ChannelMixMatrix.FoldToStereo(ToSpeakerFrame(source), _playbackStereoFold, out var left, out var right);
         if (playGain != 1f)
         {
             left *= playGain;
@@ -2324,21 +2333,6 @@ internal sealed partial class PlaybackSampleProvider
         s1 = _lowCutB1 * x - _lowCutA1 * y + s2;
         s2 = _lowCutB2 * x - _lowCutA2 * y;
         return y;
-    }
-
-    private void CollapseOutputToMono(Span<float> dest)
-    {
-        if (dest.Length <= 1)
-        {
-            return;
-        }
-
-        var leftPort = Math.Clamp(_monoLeftPort, 0, dest.Length - 1);
-        var rightPort = Math.Clamp(_monoRightPort, 0, dest.Length - 1);
-        var mid = 0.5f * (dest[leftPort] + dest[rightPort]);
-        dest.Clear();
-        dest[leftPort] = mid;
-        dest[rightPort] = mid;
     }
 
     private void MixRangeClick(

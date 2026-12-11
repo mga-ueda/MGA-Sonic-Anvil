@@ -158,20 +158,28 @@ internal sealed class ChannelMixMatrix
             return Identity(sourceChannels);
         }
 
-        if (destChannels == 1)
-        {
-            var mono = StereoToMono(sourceLabels).Resize(sourceChannels, 1);
-            if (HasAnyGain(mono))
-            {
-                return mono;
-            }
-        }
-        else if (destChannels == 2)
+        if (destChannels == 2)
         {
             var stereo = Surround51ToStereo(sourceLabels).Resize(sourceChannels, 2);
             if (HasAnyGain(stereo))
             {
                 return stereo;
+            }
+        }
+        else if (destChannels == 1)
+        {
+            // 2ch 以下は L+R。3ch 以上はラベル対応の再生畳みをモノラルへ（L+R だけだと C が消える）。
+            if (sourceChannels <= 2)
+            {
+                var mono = StereoToMono(sourceLabels).Resize(sourceChannels, 1);
+                if (HasAnyGain(mono))
+                {
+                    return mono;
+                }
+            }
+            else
+            {
+                return FoldStereoMatrixToMono(BuildPlaybackStereoFold(sourceChannels, sourceLabels));
             }
         }
 
@@ -409,6 +417,78 @@ internal sealed class ChannelMixMatrix
         left = foundL;
         right = foundR;
         return true;
+    }
+
+    /// <summary>
+    /// 再生モニター用 N→2。ラベルがあれば役割で割当、無ければ（または全部 Unknown なら）
+    /// <see cref="BuildDefaultDownmix"/> のインデックス畳み。
+    /// </summary>
+    public static ChannelMixMatrix BuildPlaybackStereoFold(
+        int sourceChannels,
+        IReadOnlyList<string>? sourceLabels = null)
+    {
+        sourceChannels = Math.Clamp(sourceChannels < 1 ? 1 : sourceChannels, 1, ChannelLayout.MaxChannels);
+        if (sourceLabels is { Count: > 0 })
+        {
+            var labeled = Surround51ToStereo(sourceLabels).Resize(sourceChannels, 2);
+            if (HasAnyGain(labeled))
+            {
+                return labeled;
+            }
+        }
+
+        return BuildDefaultDownmix(sourceChannels, 2);
+    }
+
+    public static void FoldToStereo(
+        ReadOnlySpan<float> frame,
+        ChannelMixMatrix stereo,
+        out float left,
+        out float right)
+    {
+        left = 0f;
+        right = 0f;
+        if (stereo.DestChannels < 2)
+        {
+            if (stereo.DestChannels == 1)
+            {
+                var n = Math.Min(frame.Length, stereo.SourceChannels);
+                for (var s = 0; s < n; s++)
+                {
+                    left += frame[s] * stereo[0, s];
+                }
+
+                right = left;
+            }
+
+            return;
+        }
+
+        var count = Math.Min(frame.Length, stereo.SourceChannels);
+        for (var s = 0; s < count; s++)
+        {
+            var sample = frame[s];
+            left += sample * stereo[0, s];
+            right += sample * stereo[1, s];
+        }
+    }
+
+    public static float FoldToMono(ReadOnlySpan<float> frame, ChannelMixMatrix stereo)
+    {
+        FoldToStereo(frame, stereo, out var left, out var right);
+        return 0.5f * (left + right);
+    }
+
+    /// <summary>2ch 行の L/R 平均で 1ch 行列にする（再生 MONO / BuildDefaultDownmix N→1 と同じ畳み）。</summary>
+    private static ChannelMixMatrix FoldStereoMatrixToMono(ChannelMixMatrix stereo)
+    {
+        var mono = new ChannelMixMatrix(stereo.SourceChannels, 1);
+        for (var s = 0; s < stereo.SourceChannels; s++)
+        {
+            mono[0, s] = 0.5f * (stereo[0, s] + stereo[1, s]);
+        }
+
+        return mono;
     }
 
     private static ChannelMixMatrix BuildPlaybackDownmixToStereo(int sourceChannels)

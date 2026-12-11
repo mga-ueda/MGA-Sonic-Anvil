@@ -15,6 +15,7 @@ internal sealed class AudioPlayer : IDisposable
     private int[] _outputMap = [];
     private int[] _fileChannelMap = [];
     private int _speakerChannels;
+    private string[] _speakerLabels = [];
     private int _deviceRate;
     private int _deviceChannels;
     private int _lockedDeviceRate;
@@ -271,22 +272,31 @@ internal sealed class AudioPlayer : IDisposable
 
     public void SetOutputMap(int[]? map) => _outputMap = map ?? [];
 
-    public void SetFileChannelMap(int[]? map, int speakerChannels)
+    public void SetFileChannelMap(
+        int[]? map,
+        int speakerChannels,
+        IReadOnlyList<string>? speakerLabels = null)
     {
         _fileChannelMap = map ?? [];
         _speakerChannels = speakerChannels < 1 ? 0 : speakerChannels;
+        _speakerLabels = SnapshotSpeakerLabels(speakerLabels, _speakerChannels);
     }
 
     /// <summary>
     /// 出力デバイスを作り直さず再生ルートだけ差し替える。
     /// WaveFormat のチャンネル数が変わる（ダウンミックス切替など）ときは false。
     /// </summary>
-    public bool TryApplyRouteLive(int[]? outputMap, int[]? fileChannelMap, int speakerChannels)
+    public bool TryApplyRouteLive(
+        int[]? outputMap,
+        int[]? fileChannelMap,
+        int speakerChannels,
+        IReadOnlyList<string>? speakerLabels = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _outputMap = outputMap ?? [];
         _fileChannelMap = fileChannelMap ?? [];
         _speakerChannels = speakerChannels < 1 ? 0 : speakerChannels;
+        _speakerLabels = SnapshotSpeakerLabels(speakerLabels, _speakerChannels);
 
         var deviceChannels = _deviceChannels;
         if (deviceChannels < 1)
@@ -306,6 +316,23 @@ internal sealed class AudioPlayer : IDisposable
 
         ConfigureProviderOutput(deviceChannels);
         return _output is null || _provider.WaveFormat.Channels == _deviceChannels;
+    }
+
+    private static string[] SnapshotSpeakerLabels(IReadOnlyList<string>? labels, int channels)
+    {
+        if (labels is null || labels.Count == 0 || channels < 1)
+        {
+            return [];
+        }
+
+        var n = Math.Min(labels.Count, Math.Clamp(channels, 1, ChannelLayout.MaxChannels));
+        var copy = new string[n];
+        for (var i = 0; i < n; i++)
+        {
+            copy[i] = labels[i] ?? string.Empty;
+        }
+
+        return copy;
     }
 
     public void SetSoloMask(int mask) => _provider.SetSoloMask(mask);
@@ -1457,7 +1484,12 @@ internal sealed class AudioPlayer : IDisposable
     }
 
     private void ConfigureProviderOutput(int deviceChannels) =>
-        _provider.ConfigureOutput(deviceChannels, _outputMap, _fileChannelMap, _speakerChannels);
+        _provider.ConfigureOutput(
+            deviceChannels,
+            _outputMap,
+            _fileChannelMap,
+            _speakerChannels,
+            _speakerLabels);
 
     private void EnsureDeviceMatchesProvider()
     {

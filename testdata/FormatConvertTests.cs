@@ -704,6 +704,47 @@ public sealed class FormatConvertTests
     }
 
     [Fact]
+    public void Playback_ConvertedMono_WithMonitorMono_StillMirrorsSameSample()
+    {
+        var document = MakeDocument(frames: 2, sampleRate: 48000);
+        document.Interleaved[0] = 0.8f;
+        document.Interleaved[1] = -0.2f;
+        new EditHistory().Do(document, ProcessEdits.ConvertChannels(document, 1)!);
+
+        var provider = new PlaybackSampleProvider();
+        provider.ConfigureOutput(2, null);
+        provider.Bind(document, 0, null, loop: false);
+        provider.SetMonitorMono(true);
+        var buffer = new float[4];
+        Assert.Equal(4, provider.Read(buffer, 0, buffer.Length));
+        var expected = 0.5f * (0.8f + -0.2f);
+        Assert.Equal(expected, buffer[0], 5);
+        Assert.Equal(expected, buffer[1], 5);
+    }
+
+    [Fact]
+    public void Playback_Converted51ToMono_IncludesCenter_ThenMonitorMonoOk()
+    {
+        var samples = new float[6];
+        samples[2] = 0.8f; // Center
+        var document = new AudioDocument(samples, 48000, 6, 24, AudioFileKind.Wave, null);
+        new EditHistory().Do(
+            document,
+            ProcessEdits.ConvertChannels(document, ChannelMixMatrix.BuildDefaultDownmix(6, 1))!);
+        Assert.Equal(1, document.Channels);
+        Assert.True(Math.Abs(document.Interleaved[0]) > 0.1f);
+
+        var provider = new PlaybackSampleProvider();
+        provider.ConfigureOutput(8, null);
+        provider.Bind(document, 0, null, loop: false);
+        provider.SetMonitorMono(true);
+        var buffer = new float[8];
+        Assert.Equal(8, provider.Read(buffer, 0, buffer.Length));
+        Assert.Equal(document.Interleaved[0], buffer[0], 5);
+        Assert.Equal(document.Interleaved[0], buffer[1], 5);
+    }
+
+    [Fact]
     public void ConvertChannels_StereoToMono()
     {
         var document = MakeDocument(frames: 4, sampleRate: 48000);

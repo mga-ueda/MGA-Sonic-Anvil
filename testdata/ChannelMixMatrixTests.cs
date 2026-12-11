@@ -55,6 +55,54 @@ public sealed class ChannelMixMatrixTests
     }
 
     [Fact]
+    public void BuildAutoFill_ToMono_With51Labels_IncludesCenter()
+    {
+        var labels = new[] { "L", "R", "C", "LFE", "Ls", "Rs" };
+        var matrix = ChannelMixMatrix.BuildAutoFill(6, 1, labels);
+        var centerOnly = new float[] { 0f, 0f, 0.8f, 0f, 0f, 0f };
+        var remixed = FormatConvert.Remix(centerOnly, matrix);
+        Assert.True(Math.Abs(remixed[0]) > 0.1f);
+
+        var leftOnly = new float[] { 0.8f, 0f, 0f, 0f, 0f, 0f };
+        remixed = FormatConvert.Remix(leftOnly, matrix);
+        Assert.Equal(0.4f, remixed[0], 5);
+    }
+
+    [Fact]
+    public void BuildDefaultDownmix_ToMono_IncludesCenter()
+    {
+        var matrix = ChannelMixMatrix.BuildDefaultDownmix(6, 1);
+        var centerOnly = new float[] { 0f, 0f, 0.8f, 0f, 0f, 0f };
+        var remixed = FormatConvert.Remix(centerOnly, matrix);
+        var expected = ChannelMix.Mid(centerOnly);
+        Assert.Equal(expected, remixed[0], 5);
+        Assert.True(Math.Abs(remixed[0]) > 0.1f);
+    }
+
+    [Fact]
+    public void BuildPlaybackStereoFold_UsesLabelsFor30Layout()
+    {
+        var labels = new[] { "L", "C", "R" };
+        var fold = ChannelMixMatrix.BuildPlaybackStereoFold(3, labels);
+        var centerOnly = new float[] { 0f, 0.8f, 0f };
+        ChannelMixMatrix.FoldToStereo(centerOnly, fold, out var left, out var right);
+        Assert.Equal(0.8f * ChannelMixMatrix.CenterDbGain, left, 5);
+        Assert.Equal(0.8f * ChannelMixMatrix.CenterDbGain, right, 5);
+        Assert.NotEqual(ChannelMix.Mid(centerOnly), ChannelMixMatrix.FoldToMono(centerOnly, fold), 5);
+    }
+
+    [Fact]
+    public void BuildPlaybackStereoFold_WithoutLabels_MatchesChannelMix()
+    {
+        var frame = new float[] { 0.40f, -0.20f, 0.80f, 0.50f, 0.10f, -0.30f };
+        ChannelMix.Downmix(frame, out var left, out var right);
+        var fold = ChannelMixMatrix.BuildPlaybackStereoFold(6);
+        ChannelMixMatrix.FoldToStereo(frame, fold, out var foldedL, out var foldedR);
+        Assert.Equal(left, foldedL, 5);
+        Assert.Equal(right, foldedR, 5);
+    }
+
+    [Fact]
     public void BuildAutoFill_SameChannelCount_IsIdentity()
     {
         var matrix = ChannelMixMatrix.BuildAutoFill(4, 4, ["L", "R", "Ls", "Rs"]);

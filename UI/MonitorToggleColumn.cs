@@ -24,6 +24,7 @@ internal sealed class MonitorToggleColumn : StackPanel
     private readonly MonitorLatchButton _dim;
     private readonly MonitorLatchButton _lowCut;
     private AudioPlayer? _player;
+    private int _sourceChannels = 2;
     private int _bpmPlayerGeneration = int.MinValue;
     private BpmMonitorMode _bpmMode = BpmMonitorMode.Off;
     private bool _washThrough;
@@ -144,7 +145,7 @@ internal sealed class MonitorToggleColumn : StackPanel
         _dim.LatchLabel = UiStrings.LabelMonitorDim;
         _lowCut.LatchLabel = UiStrings.LabelMonitorLowCut;
         TransportToolTip.Attach(_bpm, UiStrings.TooltipMonitorBpm);
-        TransportToolTip.Attach(_mono, UiStrings.TooltipMonitorMono);
+        ApplyMonoTooltip();
         TransportToolTip.Attach(
             _dim,
             UiStrings.TooltipMonitorDim(AppStorage.Settings.ResolvedMonitorDimDb()));
@@ -154,6 +155,21 @@ internal sealed class MonitorToggleColumn : StackPanel
         ApplyUniformButtonWidth();
         ApplyBpmChrome();
         RefreshAppearance();
+    }
+
+    /// <summary>ソース ch 数に合わせて MONO の可否を更新（ステレオ以下のみ）。</summary>
+    public void SetSourceChannels(int channels)
+    {
+        _sourceChannels = Math.Max(1, channels);
+        var allowed = PlaybackSampleProvider.CanMonitorMono(_sourceChannels);
+        _mono.IsEnabled = allowed;
+        if (!allowed)
+        {
+            ClearMonoIfNeeded();
+        }
+
+        ApplyMonoTooltip();
+        SyncFromPlayer();
     }
 
     /// <summary>配色変更時の再描画（オフ面の LatchToggle 色・オン面アクセントなど）。</summary>
@@ -228,8 +244,16 @@ internal sealed class MonitorToggleColumn : StackPanel
         _lowCut.IsLatched = _player.MonitorLowCut;
     }
 
-    /// <summary>MONO 切替（ボタン／Alt+Shift+M）。</summary>
-    public void ToggleMono() => Mono_Click(_mono, new RoutedEventArgs());
+    /// <summary>MONO 切替（ボタン／Alt+Shift+M）。多チャンネルでは無効。</summary>
+    public void ToggleMono()
+    {
+        if (!_mono.IsEnabled)
+        {
+            return;
+        }
+
+        Mono_Click(_mono, new RoutedEventArgs());
+    }
 
     /// <summary>DIM 切替（ボタン／Alt+Shift+D）。</summary>
     public void ToggleDim() => Dim_Click(_dim, new RoutedEventArgs());
@@ -242,13 +266,33 @@ internal sealed class MonitorToggleColumn : StackPanel
 
     private void Mono_Click(object sender, RoutedEventArgs e)
     {
-        if (_player is null)
+        if (_player is null || !_mono.IsEnabled)
         {
             return;
         }
 
         _player.SetMonitorMono(!_player.MonitorMono);
         _mono.IsLatched = _player.MonitorMono;
+    }
+
+    private void ClearMonoIfNeeded()
+    {
+        if (_player is null || !_player.MonitorMono)
+        {
+            return;
+        }
+
+        _player.SetMonitorMono(false);
+        _mono.IsLatched = false;
+    }
+
+    private void ApplyMonoTooltip()
+    {
+        TransportToolTip.Attach(
+            _mono,
+            PlaybackSampleProvider.CanMonitorMono(_sourceChannels)
+                ? UiStrings.TooltipMonitorMono
+                : UiStrings.TooltipMonitorMonoUnavailable);
     }
 
     private void Dim_Click(object sender, RoutedEventArgs e)

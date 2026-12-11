@@ -74,11 +74,13 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     private int[] _fileMap = [];
     private int[] _routeMap = [];
     private int _speakerChannels;
+    private string[] _speakerLabels = [];
+    private ChannelMixMatrix _playbackStereoFold = ChannelMixMatrix.BuildDefaultDownmix(2, 2);
     private int _soloMask;
     private float[] _soloScratch = [];
     private int _monoLeftPort;
     private int _monoRightPort = 1;
-    /// <summary>オンなら出力を L+R 合算のモノラル監視にする（メーターは元のまま）。</summary>
+    /// <summary>オンなら出力をスピーカー役割でモノラル監視する（メーターは元のまま）。</summary>
     private bool _monitorMono;
     /// <summary>オンなら出力だけ DIM（メーターは元のまま）。</summary>
     private bool _monitorDim;
@@ -434,11 +436,15 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         }
     }
 
+    /// <summary>MONO モニターはステレオ以下のソースのみ。</summary>
+    public static bool CanMonitorMono(int sourceChannels) =>
+        Math.Max(1, sourceChannels) <= 2;
+
     public void SetMonitorMono(bool enabled)
     {
         lock (_gate)
         {
-            _monitorMono = enabled;
+            _monitorMono = enabled && CanMonitorMono(_channels);
         }
     }
 
@@ -650,7 +656,12 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     private static float DbToLinear(double db) =>
         (float)Math.Pow(10, db / 20.0);
 
-    public void ConfigureOutput(int deviceChannels, int[]? map, int[]? fileChannelMap = null, int speakerChannels = 0)
+    public void ConfigureOutput(
+        int deviceChannels,
+        int[]? map,
+        int[]? fileChannelMap = null,
+        int speakerChannels = 0,
+        IReadOnlyList<string>? speakerLabels = null)
     {
         lock (_gate)
         {
@@ -658,6 +669,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
             _outputMap = map ?? [];
             _fileChannelMap = fileChannelMap ?? [];
             _speakerChannels = speakerChannels < 1 ? 0 : speakerChannels;
+            _speakerLabels = SnapshotSpeakerLabels(speakerLabels, _speakerChannels > 0 ? _speakerChannels : 0);
             ApplyOutputConfig();
         }
     }
@@ -683,8 +695,33 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
 
         _routeMap = ChannelRouter.Normalize(_outputMap, logical, _outputChannels);
         (_monoLeftPort, _monoRightPort) = ChannelRouter.MonoPorts(_outputChannels, _outputMap);
+        _playbackStereoFold = ChannelMixMatrix.BuildPlaybackStereoFold(
+            logical,
+            _speakerLabels.Length > 0 ? _speakerLabels : null);
+        if (!CanMonitorMono(_channels))
+        {
+            _monitorMono = false;
+        }
+
         WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(_deviceRate, Math.Max(1, _outputChannels));
         ResetLowCutStateNoLock();
+    }
+
+    private static string[] SnapshotSpeakerLabels(IReadOnlyList<string>? labels, int channels)
+    {
+        if (labels is null || labels.Count == 0 || channels < 1)
+        {
+            return [];
+        }
+
+        var n = Math.Min(labels.Count, Math.Clamp(channels, 1, ChannelLayout.MaxChannels));
+        var copy = new string[n];
+        for (var i = 0; i < n; i++)
+        {
+            copy[i] = labels[i] ?? string.Empty;
+        }
+
+        return copy;
     }
 
     public bool IsBoundTo(AudioDocument document)

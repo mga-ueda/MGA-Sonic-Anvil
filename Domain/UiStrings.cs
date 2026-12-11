@@ -971,8 +971,12 @@ internal static partial class UiStrings
     public static string LabelMonitorMono => Get("MONO", "MONO");
 
     public static string TooltipMonitorMono => Get(
-        "MONO：L+R を合算して聴く（クリック／Alt+Shift+M）",
-        "MONO: listen to L+R summed (click / Alt+Shift+M)");
+        "MONO：ステレオをモノラルに畳んで聴く（クリック／Alt+Shift+M）",
+        "MONO: fold stereo to mono (click / Alt+Shift+M)");
+
+    public static string TooltipMonitorMonoUnavailable => Get(
+        "MONO：ステレオソースのみ（スピーカー設定に関係なく、ソースが多チャンネル）",
+        "MONO: stereo sources only (multi-channel source, regardless of speaker setup)");
 
     public static string LabelMonitorDim => Get("DIM", "DIM");
 
