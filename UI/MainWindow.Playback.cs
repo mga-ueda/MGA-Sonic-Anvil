@@ -2980,8 +2980,15 @@ public partial class MainWindow
                 {
                     _pendingLayoutModeToastSlot = slot;
                 }
-                else if (!(wasLibrary && IsLibraryMaximized))
+                else if (!(wasLibrary && IsLibraryMaximized)
+                    && !SuppressesLayoutModeToastForFullscreenOnlyToggle(
+                        sameSlot,
+                        preset.ResolvedFullscreenMode(),
+                        wasFullscreen,
+                        nextFullscreen))
                 {
+                    // 同一スロットの全画面トグルだけなら出さない（モード自体は変わらず、
+                    // プラグインも載せ直さない見た目だけの切替）。
                     _pendingLayoutModeToastSlot = null;
                     ShowLayoutModeToast(slot);
                 }

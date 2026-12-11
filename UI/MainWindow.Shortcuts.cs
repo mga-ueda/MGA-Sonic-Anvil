@@ -4260,6 +4260,18 @@ public partial class MainWindow
         return title + "\n" + FormatOptionToggleToast("Fullscreen", fullscreenOn);
     }
 
+    /// <summary>
+    /// 同一スロットで全画面オン／オフだけが変わるトグル。モード名トーストは出さない。
+    /// </summary>
+    internal static bool SuppressesLayoutModeToastForFullscreenOnlyToggle(
+        bool sameSlot,
+        LayoutFullscreenMode fullscreenMode,
+        bool wasFullscreen,
+        bool nextFullscreen) =>
+        sameSlot
+        && fullscreenMode == LayoutFullscreenMode.Toggle
+        && wasFullscreen != nextFullscreen;
+
     private bool TryHandleVideoLaunchScaleKey(Key key, ModifierKeys modifiers, bool isRepeat)
     {
         if (LibraryPlayerMode.IsZoomInKey(key, modifiers))

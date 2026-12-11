@@ -110,6 +110,12 @@ public partial class MainWindow
     private bool _deferVstInsertSyncForEditorEnter;
 
     /// <summary>
+    /// 直前の ApplyLibraryChrome がプレイヤー表示だったか。
+    /// 全画面トグルなど同モード内の再適用で Leave／Enter を繰り返さない。
+    /// </summary>
+    private bool _libraryChromeActive;
+
+    /// <summary>
     /// Leave 開始時点のモード名トースト世代。これより進んだら「この復帰のトースト」。
     /// </summary>
     private int _editorEnterToastEpochBaseline;
@@ -274,6 +280,10 @@ public partial class MainWindow
     private void ApplyLibraryChrome()
     {
         var show = IsLibraryMaximized;
+        var enteredLibrary = show && !_libraryChromeActive;
+        var leftLibrary = !show && _libraryChromeActive;
+        _libraryChromeActive = show;
+
         ApplyStatusFieldChrome();
         SyncEditorOnlyStatusLatches();
         LibraryBrowser.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -320,13 +330,13 @@ public partial class MainWindow
 
         RefreshTransportCommandsEnabled();
         ApplyLibraryWaapi(show);
-        if (show)
+        if (enteredLibrary)
         {
             RestoreParkedPlaylist();
         }
 
         ApplyLibraryPlayerHost(show);
-        if (show)
+        if (enteredLibrary)
         {
             // プレイヤー入りはすぐアンロード。退出時の後追い復元はキャンセル。
             _editorEnterBackgroundTicket++;
@@ -371,7 +381,7 @@ public partial class MainWindow
             ScheduleLibraryWaveformPaint();
             RefreshDisplayedPlaylistPosition();
         }
-        else
+        else if (leftLibrary)
         {
             // エディタへ出るとき進行中のプレイリスト計測を止める（復帰時に世代だけ進んで空振りしない）。
             LibraryBrowser.CancelPlaylistBackgroundWork();
@@ -831,7 +841,7 @@ public partial class MainWindow
                 return;
             }
 
-            // モード名トーストが消えてからすりガラス／プラグイン読み込み。
+            // モード名トーストが消えてからプラグイン読み込み。
             // ApplyLayoutPreset はトーストより先に LeaveLibraryMaximize を始めるので、
             // 「まだ出ていない」うちに待ちを終えないこと。
             await WaitForLayoutModeToastToSettleAsync().ConfigureAwait(true);
@@ -867,7 +877,9 @@ public partial class MainWindow
     private async Task WaitForLayoutModeToastToSettleAsync()
     {
         var needEpoch = _editorEnterToastEpochBaseline + 1;
-        var appearDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(2.5);
+        // トースト無し（同一スロット全画面トグル抑制など）で長く待ち続けない。
+        // pending／表示の猶予だけ見て、来なければすぐ Sync へ進む。
+        var appearDeadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(350);
 
         // 1) pending 予約またはこの復帰用 ShowLayoutModeToast を待つ。来なければトースト無しで進む。
         while (DateTime.UtcNow < appearDeadline
@@ -970,7 +982,7 @@ public partial class MainWindow
 
     /// <summary>
     /// エディタ復帰時にプラグイン実体を載せる必要があるか。
-    /// 全スロットがバイパスならエンジンも create しないのですりガラスは出さない。
+    /// 全スロットがバイパス／既に live なら create しないのですりガラスは出さない。
     /// </summary>
     private bool EditorEnterNeedsVstInsertLoad()
     {
@@ -979,15 +991,60 @@ public partial class MainWindow
             return false;
         }
 
+        var needsLoad = false;
         foreach (var session in _sessions)
         {
-            if (session.VstInserts.HasProcessableSlot)
+            if (!session.VstInserts.HasProcessableSlot)
             {
-                return true;
+                continue;
+            }
+
+            needsLoad = true;
+            if (!ReferenceEquals(session, _activeSession))
+            {
+                continue;
+            }
+
+            // アクティブは既にエンジンへ載っていれば、全画面トグル等の再入でガラスを出さない。
+            if (ActiveProcessableVstInsertsAreLive(session))
+            {
+                return false;
             }
         }
 
+        if (needsLoad)
+        {
+            return true;
+        }
+
         return DocumentSessionStore.SnapshotHasAnyProcessablePlugin(AppStorage.Settings.DefaultVstInserts);
+    }
+
+    /// <summary>アクティブ文書の処理対象スロットが、パス一致の live で揃っているか。</summary>
+    private bool ActiveProcessableVstInsertsAreLive(DocumentSession session)
+    {
+        var slots = session.VstInserts.Slots;
+        var any = false;
+        for (var i = 0; i < VstInsertChain.MaxSlots; i++)
+        {
+            var slot = slots[i];
+            if (slot.IsEmpty || slot.Bypassed || slot.Faulted)
+            {
+                continue;
+            }
+
+            any = true;
+            var live = _player.VstInserts.TryGetLive(i);
+            if (live is null
+                || live.Faulted
+                || !string.Equals(live.PluginPath, slot.PluginPath, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(live.ClassId ?? string.Empty, slot.ClassId ?? string.Empty, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return any;
     }
 
     /// <summary>

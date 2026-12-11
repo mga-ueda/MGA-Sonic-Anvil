@@ -3599,6 +3599,36 @@ public sealed class LibraryBrowserSelectionTests
     }
 
     [Fact]
+    public void SuppressesLayoutModeToastForFullscreenOnlyToggle_SameSlotToggleOnly()
+    {
+        Assert.True(MainWindow.SuppressesLayoutModeToastForFullscreenOnlyToggle(
+            sameSlot: true,
+            LayoutFullscreenMode.Toggle,
+            wasFullscreen: false,
+            nextFullscreen: true));
+        Assert.True(MainWindow.SuppressesLayoutModeToastForFullscreenOnlyToggle(
+            sameSlot: true,
+            LayoutFullscreenMode.Toggle,
+            wasFullscreen: true,
+            nextFullscreen: false));
+        Assert.False(MainWindow.SuppressesLayoutModeToastForFullscreenOnlyToggle(
+            sameSlot: false,
+            LayoutFullscreenMode.Toggle,
+            wasFullscreen: false,
+            nextFullscreen: true));
+        Assert.False(MainWindow.SuppressesLayoutModeToastForFullscreenOnlyToggle(
+            sameSlot: true,
+            LayoutFullscreenMode.On,
+            wasFullscreen: false,
+            nextFullscreen: true));
+        Assert.False(MainWindow.SuppressesLayoutModeToastForFullscreenOnlyToggle(
+            sameSlot: true,
+            LayoutFullscreenMode.Toggle,
+            wasFullscreen: true,
+            nextFullscreen: true));
+    }
+
+    [Fact]
     public void AcrylicToastHost_SplitLines_DropsEmptySecondLine()
     {
         AcrylicToastHost.SplitLines("Player mode 1\n", out var primary, out var secondary);

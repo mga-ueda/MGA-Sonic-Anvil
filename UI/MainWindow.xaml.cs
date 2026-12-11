@@ -685,7 +685,7 @@ public partial class MainWindow : Window
         UpdateLayout();
         Waveform.Refresh();
         Overview.InvalidateVisual();
-        // すりガラスを見せるため、プラグイン読み込みより先にメイン窓を出す。
+        // プラグイン読み込みより先にメイン窓を出す。
         if (WindowPaintReveal.IsPending(this))
         {
             if (IsWaveformMaximized)

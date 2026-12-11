@@ -251,14 +251,6 @@ internal static partial class UiStrings
         "バウンス中: {0}",
         "Bouncing: {0}",
         name);
-    public static string OverlayVstInsertLoading => Get("プラグインをインサート中", "Inserting plug-in");
-    public static string OverlayVstInsertLoadingPlugin(string name) => Format(
-        "インサート中: {0}",
-        "Inserting: {0}",
-        name);
-    public static string OverlayVstPluginStartupLoading => Get(
-        "プラグイン読み込み中",
-        "Loading plug-ins");
     public static string LabelToolbarBounce => WithoutAccessKey(WaveMenuBounce);
     public static string TooltipBounce => TooltipVstInsertBounce;
     public static string LabelVstInsert => Get("インサート(_I)", "_Insert");
