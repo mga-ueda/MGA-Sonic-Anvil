@@ -1746,7 +1746,8 @@ internal sealed class VstInsertRackView : Grid
 
     private static void OpenContextMenu(ContextMenu menu, UIElement? placement)
     {
-        // スロットボタンは Bold なので、継承でメニュー文字が太くならないよう切る。
+        // スロットは 10/Bold。DarkContextMenuStyle でも抑えるが、ここでも明示する。
+        menu.FontSize = 12;
         menu.FontWeight = FontWeights.Normal;
         if (placement is not null)
         {

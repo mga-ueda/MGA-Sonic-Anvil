@@ -1253,6 +1253,11 @@
         <!-- Acrylic 用。完全 Transparent だと行の空白がヒットせず文字上だけ反応する。 -->
         <Setter Property="Background" Value="{DynamicResource MenuPopupBackBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource PrimaryForeBrush}" />
+        <!-- PlacementTarget（ステータス時刻の Consolas/13、VST スロットの 10/Bold 等）から
+             継承しないよう、ウィンドウ既定（App.xaml / Yu Gothic UI / 12）に固定する。 -->
+        <Setter Property="FontFamily" Value="Yu Gothic UI" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="Normal" />
         <Setter Property="BorderBrush" Value="{DynamicResource PlayerComboDropBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Padding" Value="0,2" />
