@@ -1847,6 +1847,7 @@ public sealed class LibraryBrowserSelectionTests
                 UiStrings.WaveMenuCatTimeline,
                 UiStrings.WaveMenuCatTabs,
                 UiStrings.WaveMenuCatPlayback,
+                UiStrings.WaveMenuCatPlaylist,
                 UiStrings.WaveMenuCatAudio,
                 UiStrings.WaveMenuCatVideo,
                 UiStrings.WaveMenuCatWwise,
@@ -1857,9 +1858,8 @@ public sealed class LibraryBrowserSelectionTests
             var listFormat = view.OpenContextMenuItems[4];
             var listExport = view.OpenContextMenuItems[5];
             var listPlayback = view.OpenContextMenuItems[9];
-            var listOther = view.OpenContextMenuItems[13];
-            var listPlaylist = listPlayback.Items.OfType<MenuItem>()
-                .First(item => (string)item.Header == UiStrings.WaveMenuCatPlaylist);
+            var listPlaylist = view.OpenContextMenuItems[10];
+            var listOther = view.OpenContextMenuItems[14];
             Assert.Equal(MenuGestures.PreviousTrack, ((MenuItem)listPlaylist.Items[0]).InputGestureText);
             Assert.Equal(MenuGestures.NextTrack, ((MenuItem)listPlaylist.Items[1]).InputGestureText);
             Assert.Equal(MenuGestures.RestartTrack, ((MenuItem)listPlaylist.Items[2]).InputGestureText);
@@ -1889,9 +1889,9 @@ public sealed class LibraryBrowserSelectionTests
             Assert.IsType<Separator>(listOther.Items[3]);
             Assert.Equal(UiStrings.WaveMenuSettings, (string)((MenuItem)listOther.Items[4]).Header);
             // Wwise はプレイヤーでは実行不可でもカテゴリ自体は残してグレーアウト。
-            Assert.False(view.OpenContextMenuItems[12].IsEnabled);
-            Assert.Equal(UiStrings.WaveMenuCatWwise, (string)view.OpenContextMenuItems[12].Header);
-            Assert.Equal(UiStrings.WaveMenuCatVideo, (string)view.OpenContextMenuItems[11].Header);
+            Assert.False(view.OpenContextMenuItems[13].IsEnabled);
+            Assert.Equal(UiStrings.WaveMenuCatWwise, (string)view.OpenContextMenuItems[13].Header);
+            Assert.Equal(UiStrings.WaveMenuCatVideo, (string)view.OpenContextMenuItems[12].Header);
             WaveMenuCommand? waveCommand = null;
             view.PlaylistWaveMenuRequested += (_, command) => waveCommand = command;
             var sampleRateItem = (MenuItem)listFormat.Items[0];

@@ -476,6 +476,7 @@ internal static class WaveformContextMenuBuilder
         items.Add(Sub(UiStrings.WaveMenuCatTimeline, TimelineItems(m)));
         items.Add(Sub(UiStrings.WaveMenuCatTabs, TabItems(m)));
         items.Add(Sub(UiStrings.WaveMenuCatPlayback, PlaybackItems(m)));
+        items.Add(Sub(UiStrings.WaveMenuCatPlaylist, PlaylistItems(m)));
         items.Add(Sub(UiStrings.WaveMenuCatAudio, AudioItems(m)));
         items.Add(Sub(UiStrings.WaveMenuCatVideo, VideoChromeItems(m)));
         items.Add(Sub(UiStrings.WaveMenuCatWwise, WwiseItems(m)));
@@ -1073,7 +1074,6 @@ internal static class WaveformContextMenuBuilder
             WaveMenuCommand.FocusTime,
             "G",
             SingleFileOnly(m) && m.HasDocument && !m.IsBusy && !m.LibraryMaximized),
-        Sub(UiStrings.WaveMenuCatPlaylist, PlaylistPlaybackItems(m)),
         WaveMenuSeparatorEntry.Instance,
         Cmd(UiStrings.WaveMenuPreroll, WaveMenuCommand.Preroll, "Ctrl+Space", SingleFileOnly(m) && m.CanNavigate),
         Cmd(UiStrings.WaveMenuRestart, WaveMenuCommand.Restart, "Alt+Enter", SingleFileOnly(m) && m.CanNavigate),
@@ -1082,7 +1082,8 @@ internal static class WaveformContextMenuBuilder
         Check(UiStrings.WaveMenuRangeClick, WaveMenuCommand.RangeClick, "Q", m.RangeClick, SingleFileOnly(m) && CanEditTimelineMeta(m)),
     ];
 
-    private static IReadOnlyList<WaveMenuEntry> PlaylistPlaybackItems(WaveformContextMenuModel m) =>
+    /// <summary>トップレベル「プレイリスト」。再生カテゴリから独立。</summary>
+    private static IReadOnlyList<WaveMenuEntry> PlaylistItems(WaveformContextMenuModel m) =>
     [
         Cmd(
             UiStrings.WaveMenuPreviousTrack,

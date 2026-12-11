@@ -290,24 +290,26 @@ public sealed class WaveformContextMenuTests
             Assert.Contains(WaveMenuCommand.AutoLoop, CommandsIn(tree, UiStrings.WaveMenuCatPlayback));
             Assert.Equal("Alt+Shift+L", Find(tree, WaveMenuCommand.AutoLoop)?.Gesture);
             Assert.True(Find(tree, WaveMenuCommand.AutoLoop)?.Checkable);
-            Assert.Contains(WaveMenuCommand.Shuffle, CommandsIn(tree, UiStrings.WaveMenuCatPlayback));
+            Assert.Contains(UiStrings.WaveMenuCatPlaylist, headers);
+            Assert.Contains(WaveMenuCommand.Shuffle, CommandsIn(tree, UiStrings.WaveMenuCatPlaylist));
             Assert.Equal("Alt+Shift+R", Find(tree, WaveMenuCommand.Shuffle)?.Gesture);
-            Assert.Contains(WaveMenuCommand.AutoPlayNext, CommandsIn(tree, UiStrings.WaveMenuCatPlayback));
+            Assert.Contains(WaveMenuCommand.AutoPlayNext, CommandsIn(tree, UiStrings.WaveMenuCatPlaylist));
             Assert.Equal("Alt+Shift+N", Find(tree, WaveMenuCommand.AutoPlayNext)?.Gesture);
-            Assert.Contains(WaveMenuCommand.AutoPlay, CommandsIn(tree, UiStrings.WaveMenuCatPlayback));
+            Assert.Contains(WaveMenuCommand.AutoPlay, CommandsIn(tree, UiStrings.WaveMenuCatPlaylist));
             Assert.Equal("Alt+Shift+P", Find(tree, WaveMenuCommand.AutoPlay)?.Gesture);
-            Assert.Contains(WaveMenuCommand.CheckSelectMode, CommandsIn(tree, UiStrings.WaveMenuCatPlayback));
+            Assert.Contains(WaveMenuCommand.CheckSelectMode, CommandsIn(tree, UiStrings.WaveMenuCatPlaylist));
             Assert.Equal("Shift+Space", Find(tree, WaveMenuCommand.CheckSelectMode)?.Gesture);
             Assert.True(Find(tree, WaveMenuCommand.CheckSelectMode)?.Checkable);
-            Assert.Contains(WaveMenuCommand.InvertPlaylistSelection, CommandsIn(tree, UiStrings.WaveMenuCatPlayback));
+            Assert.Contains(WaveMenuCommand.InvertPlaylistSelection, CommandsIn(tree, UiStrings.WaveMenuCatPlaylist));
             Assert.Equal(
                 MenuGestures.InvertPlaylistSelection,
                 Find(tree, WaveMenuCommand.InvertPlaylistSelection)?.Gesture);
-            Assert.Contains(WaveMenuCommand.SelectByGroupUp, CommandsIn(tree, UiStrings.WaveMenuCatPlayback));
+            Assert.Contains(WaveMenuCommand.SelectByGroupUp, CommandsIn(tree, UiStrings.WaveMenuCatPlaylist));
             Assert.Equal(MenuGestures.SelectByGroupUp, Find(tree, WaveMenuCommand.SelectByGroupUp)?.Gesture);
-            Assert.Contains(WaveMenuCommand.SelectByGroupDown, CommandsIn(tree, UiStrings.WaveMenuCatPlayback));
+            Assert.Contains(WaveMenuCommand.SelectByGroupDown, CommandsIn(tree, UiStrings.WaveMenuCatPlaylist));
             Assert.Equal(MenuGestures.SelectByGroupDown, Find(tree, WaveMenuCommand.SelectByGroupDown)?.Gesture);
             Assert.DoesNotContain(WaveMenuCommand.SelectSameColor, CommandsIn(tree, UiStrings.WaveMenuCatPlayback));
+            Assert.DoesNotContain(WaveMenuCommand.Shuffle, CommandsIn(tree, UiStrings.WaveMenuCatPlayback));
             var view = Category(tree, UiStrings.WaveMenuCatView).Children!;
             Assert.Contains(UiStrings.WaveMenuCatAnalysis, view.OfType<WaveMenuItemEntry>().Select(item => item.Header));
             Assert.Contains(UiStrings.WaveMenuCatScreen, view.OfType<WaveMenuItemEntry>().Select(item => item.Header));
@@ -429,7 +431,8 @@ public sealed class WaveformContextMenuTests
             CanSelectSameColor = true,
             CanStepPlaylist = true,
         });
-        Assert.Contains(WaveMenuCommand.SelectSameColor, CommandsIn(player, UiStrings.WaveMenuCatPlayback));
+        Assert.Contains(WaveMenuCommand.SelectSameColor, CommandsIn(player, UiStrings.WaveMenuCatPlaylist));
+        Assert.DoesNotContain(WaveMenuCommand.SelectSameColor, CommandsIn(player, UiStrings.WaveMenuCatPlayback));
         Assert.DoesNotContain(WaveMenuCommand.SelectSameColor, CommandsIn(player, UiStrings.WaveMenuCatTabs));
         Assert.True(Find(player, WaveMenuCommand.SelectSameColor)?.Enabled);
     }
@@ -761,8 +764,12 @@ public sealed class WaveformContextMenuTests
         Assert.True(Category(idle, UiStrings.WaveMenuCatOther).Enabled);
 
         var ready = WaveformContextMenuBuilder.Build(WaveformContextMenuModel.AllEnabledForTests());
+        // プレイリストはプレイヤー専用。エディタ相当の AllEnabled では子が全部無効→カテゴリも無効。
+        Assert.False(Category(ready, UiStrings.WaveMenuCatPlaylist).Enabled);
         Assert.All(
-            ready.OfType<WaveMenuItemEntry>().Where(item => item.Children is { Count: > 0 }),
+            ready.OfType<WaveMenuItemEntry>()
+                .Where(item => item.Children is { Count: > 0 }
+                    && item.Header != UiStrings.WaveMenuCatPlaylist),
             item => Assert.True(item.Enabled));
 
         var player = WaveformContextMenuBuilder.Build(new WaveformContextMenuModel
@@ -772,6 +779,7 @@ public sealed class WaveformContextMenuTests
             LibraryMaximized = true,
             HasMarkers = true,
             CanExportMp3 = true,
+            CanStepPlaylist = true,
         });
         Assert.True(Category(player, UiStrings.WaveMenuCatFormat).Enabled);
         Assert.False(Category(player, UiStrings.WaveMenuCatWwise).Enabled);
@@ -779,6 +787,7 @@ public sealed class WaveformContextMenuTests
         Assert.True(Category(player, UiStrings.WaveMenuCatAudio).Enabled);
         Assert.True(Category(player, UiStrings.WaveMenuCatTimeline).Enabled);
         Assert.True(Category(player, UiStrings.WaveMenuCatExport).Enabled);
+        Assert.True(Category(player, UiStrings.WaveMenuCatPlaylist).Enabled);
     }
 
     [Fact]
@@ -890,6 +899,7 @@ public sealed class WaveformContextMenuTests
                 Assert.Equal(UiStrings.WaveMenuCatTimeline, byKey['T']);
                 Assert.Equal(UiStrings.WaveMenuCatTabs, byKey['B']);
                 Assert.Equal(UiStrings.WaveMenuCatPlayback, byKey['P']);
+                Assert.Equal(UiStrings.WaveMenuCatPlaylist, byKey['Y']);
                 Assert.Equal(UiStrings.WaveMenuCatAudio, byKey['A']);
                 Assert.Equal(UiStrings.WaveMenuCatVideo, byKey['Q']);
                 Assert.Equal(UiStrings.WaveMenuCatWwise, byKey['W']);
@@ -902,6 +912,7 @@ public sealed class WaveformContextMenuTests
                 Assert.Contains('B', byKey.Keys); // タブ（アプリは Alt+Shift+B）
                 Assert.Contains('N', byKey.Keys); // 変換（アプリは Alt+Shift+N）
                 Assert.Contains('P', byKey.Keys); // 再生（アプリは Alt+Shift+P）
+                Assert.Contains('Y', byKey.Keys); // プレイリスト
                 Assert.Contains('F', byKey.Keys);
                 Assert.Contains('V', byKey.Keys);
                 Assert.Contains('X', byKey.Keys);

@@ -31,6 +31,7 @@ internal static partial class UiStrings
     /// <summary>表示の中。時間ズームと振幅ズーム。</summary>
     public static string WaveMenuCatZoom => Get("ズーム(_Z)", "_Zoom");
     /// <summary>再生の中。プレイヤーの曲送りと自動再生。</summary>
+    /// <summary>トップレベル。再生(_P) と並ぶ。アクセスキー Y。</summary>
     public static string WaveMenuCatPlaylist => Get("プレイリスト(_Y)", "Playlist (_Y)");
     /// <summary>再生の中。ファイル端と画面端への移動。</summary>
     public static string WaveMenuCatSeek => Get("移動(_S)", "_Seek");
@@ -126,11 +127,11 @@ internal static partial class UiStrings
     public static string WaveMenuAutoPlayNext => Get("次の曲を自動再生(_M)", "Auto ne_xt");
     /// <summary>再生カテゴリ内。ショートカット表示は Alt+Shift+P。チェックはライブラリの Auto Play と同じ。</summary>
     public static string WaveMenuAutoPlay => Get("追加時に自動再生(_I)", "Auto Play on Add (_I)");
-    /// <summary>プレイリストサブメニュー。録音(C) と階層が違うので C。ショートカット表示は Shift+Space。</summary>
+    /// <summary>プレイリストメニュー。録音(C) と階層が違うので C。ショートカット表示は Shift+Space。</summary>
     public static string WaveMenuCheckSelectMode => Get("チェックボックス表示(_C)", "Show _Checkboxes");
-    /// <summary>プレイリストサブメニュー。選択反転。チェック(C)・グループ(G/W)・同色(Y)と重ならない V。ショートカットは Ctrl+Shift+Space。</summary>
-    public static string WaveMenuInvertPlaylistSelection => Get("選択を反転(_V)", "_Invert Selection");
-    /// <summary>プレイリストサブメニュー。グループ単位の範囲選択。ショートカットは Ctrl+Shift+↑↓（エディタの振幅ズームとは別）。頭出し(D) と重ならないよう下は W。</summary>
+    /// <summary>プレイリストメニュー。選択反転。チェック(C)・グループ(G/W)・同色(Y)と重ならない V。ショートカットは Ctrl+Shift+Space。</summary>
+    public static string WaveMenuInvertPlaylistSelection => Get("選択を反転(_V)", "In_vert Selection");
+    /// <summary>プレイリストメニュー。グループ単位の範囲選択。ショートカットは Ctrl+Shift+↑↓（エディタの振幅ズームとは別）。頭出し(D) と重ならないよう下は W。</summary>
     public static string WaveMenuSelectByGroupUp => Get("グループごとに選択（上）(_G)", "Select by _Group Up");
     public static string WaveMenuSelectByGroupDown => Get("グループごとに選択（下）(_W)", "Select by Group Do_wn");
     /// <summary>プレイリスト／タブ。キャレットと同じ色のファイルを全選択。閉じる(S)・コピー名(E)・チェック(C)と重ならないよう Y。ショートカットは Shift+C。</summary>
