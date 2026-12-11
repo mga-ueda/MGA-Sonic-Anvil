@@ -507,10 +507,12 @@ internal static class DocumentSessionStore
             return;
         }
 
-        var n = Math.Min(chain.Slots.Length, snapshot.Slots.Length);
+        var resolved = NormalizeDefaultInserts(snapshot.Slots);
+        VstPluginPathResolver.ResolveSnapshots(resolved);
+        var n = Math.Min(chain.Slots.Length, resolved.Length);
         for (var i = 0; i < n; i++)
         {
-            var src = snapshot.Slots[i];
+            var src = resolved[i];
             if (src is null || string.IsNullOrWhiteSpace(src.PluginPath))
             {
                 continue;
@@ -741,6 +743,7 @@ internal static class DocumentSessionStore
     {
         ArgumentNullException.ThrowIfNull(chain);
         var normalized = NormalizeDefaultInserts(slots);
+        VstPluginPathResolver.ResolveSnapshots(normalized);
         var changed = false;
         for (var i = 0; i < VstInsertChain.MaxSlots; i++)
         {
@@ -1091,6 +1094,7 @@ internal static class DocumentSessionStore
         }
 
         var normalized = NormalizeDefaultInserts(defaults);
+        VstPluginPathResolver.ResolveSnapshots(normalized);
         var changed = false;
         var n = Math.Min(chain.Slots.Length, normalized.Length);
         for (var i = 0; i < n; i++)

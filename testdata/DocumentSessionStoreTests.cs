@@ -464,6 +464,8 @@ public sealed class DocumentSessionStoreTests
     public void InsertsSidecar_RoundTripsPluginPathAndState()
     {
         var root = NewTempDir("inserts");
+        // 実機の vst-plugins.json によるパス再解決を避ける。
+        Vst3PluginList.UseDirectoryForTests(root);
         try
         {
             var path = Path.Combine(root, DocumentSessionStore.InsertsFileNameForIndex(0));
@@ -494,6 +496,7 @@ public sealed class DocumentSessionStoreTests
         }
         finally
         {
+            Vst3PluginList.ResetForTests();
             TryDeleteDir(root);
         }
     }

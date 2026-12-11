@@ -744,6 +744,219 @@ public sealed class Vst3PluginScannerTests : IDisposable
     }
 
     [Fact]
+    public void SteinbergHostCache_EnumerateExistingBundles_SkipsMissingPaths()
+    {
+        var live = Path.Combine(_dir, "LiveCache.vst3");
+        Directory.CreateDirectory(live);
+        var dead = Path.Combine(_dir, "DeadCache.vst3");
+        var liveBinary = Path.Combine(live, "Contents", "x86_64-win", "LiveCache.vst3").Replace('\\', '/');
+        var deadBinary = Path.Combine(dead, "Contents", "x86_64-win", "DeadCache.vst3").Replace('\\', '/');
+        var cache = Vst3SteinbergHostCache.FromXml($$"""
+            <?xml version="1.0"?>
+            <plugins>
+              <plugin>
+                <path>{{liveBinary}}</path>
+                <class>
+                  <category>Audio Module Class</category>
+                  <name>Live</name>
+                  <subCategories>Fx</subCategories>
+                  <cid>5653544C697665000000000000000001</cid>
+                </class>
+              </plugin>
+              <plugin>
+                <path>{{deadBinary}}</path>
+                <class>
+                  <category>Audio Module Class</category>
+                  <name>Dead</name>
+                  <subCategories>Fx</subCategories>
+                </class>
+              </plugin>
+            </plugins>
+            """);
+
+        var existing = cache.EnumerateExistingBundles().ToArray();
+        Assert.Equal([Path.GetFullPath(live)], existing);
+        Assert.True(cache.TryFind(live, out var entry));
+        Assert.False(string.IsNullOrEmpty(entry.ClassId));
+        Assert.True(Vst3SteinbergHostCache.TryParseClassId(
+            "5653544C697665000000000000000001",
+            out var parsed));
+        Assert.Equal(entry.ClassId, parsed);
+    }
+
+    [Fact]
+    public void MergeHostCacheBundles_AddsCacheOnlyPathsAndDeduplicates()
+    {
+        var fsRoot = Path.Combine(_dir, "FsOnly");
+        Directory.CreateDirectory(fsRoot);
+        File.WriteAllBytes(Path.Combine(fsRoot, "FromFs.vst3"), [0]);
+
+        var cacheOnly = Path.Combine(_dir, "FromCache.vst3");
+        Directory.CreateDirectory(cacheOnly);
+        var alreadyOnFs = Path.Combine(fsRoot, "FromFs.vst3");
+        var cache = Vst3SteinbergHostCache.FromXml($$"""
+            <?xml version="1.0"?>
+            <plugins>
+              <plugin>
+                <path>{{Path.Combine(cacheOnly, "Contents", "x86_64-win", "FromCache.vst3").Replace('\\', '/')}}</path>
+                <class>
+                  <category>Audio Module Class</category>
+                  <name>FromCache</name>
+                  <subCategories>Fx|Delay</subCategories>
+                </class>
+              </plugin>
+              <plugin>
+                <path>{{alreadyOnFs.Replace('\\', '/')}}</path>
+                <class>
+                  <category>Audio Module Class</category>
+                  <name>FromFs</name>
+                  <subCategories>Fx</subCategories>
+                </class>
+              </plugin>
+              <plugin>
+                <path>{{Path.Combine(_dir, "Missing.vst3", "Contents", "x86_64-win", "Missing.vst3").Replace('\\', '/')}}</path>
+                <class>
+                  <category>Audio Module Class</category>
+                  <name>Missing</name>
+                  <subCategories>Fx</subCategories>
+                </class>
+              </plugin>
+            </plugins>
+            """);
+
+        var fromFs = Vst3PluginScanner.Scan([fsRoot]);
+        var merged = Vst3PluginScanner.MergeHostCacheBundles(fromFs, cache);
+
+        Assert.Equal(2, merged.Count);
+        Assert.Contains(merged, p => p.Name == "FromFs");
+        Assert.Contains(merged, p => string.Equals(p.Path, Path.GetFullPath(cacheOnly), StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(merged, p => p.Name.Contains("Missing", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ScanWithMetadata_HostCacheMergesBeforeEnrich()
+    {
+        var emptyRoot = Path.Combine(_dir, "EmptyScanRoot");
+        Directory.CreateDirectory(emptyRoot);
+        var cacheBundle = Path.Combine(_dir, "CacheEnrich.vst3");
+        Directory.CreateDirectory(Path.Combine(cacheBundle, "Contents", "x86_64-win"));
+        File.WriteAllBytes(Path.Combine(cacheBundle, "Contents", "x86_64-win", "CacheEnrich.vst3"), [0x4D, 0x5A, 0, 0]);
+
+        var cache = Vst3SteinbergHostCache.FromXml($$"""
+            <?xml version="1.0"?>
+            <plugins>
+              <plugin>
+                <path>{{Path.Combine(cacheBundle, "Contents", "x86_64-win", "CacheEnrich.vst3").Replace('\\', '/')}}</path>
+                <vendor>CacheVendor</vendor>
+                <class>
+                  <category>Audio Module Class</category>
+                  <name>Cache Enrich</name>
+                  <subCategories>Fx|Reverb</subCategories>
+                  <vendor>CacheVendor</vendor>
+                  <version>1.2</version>
+                </class>
+              </plugin>
+            </plugins>
+            """);
+
+        var found = Vst3PluginScanner.ScanWithMetadata([emptyRoot], progress: null, CancellationToken.None, cache);
+        Assert.Single(found);
+        Assert.Equal("Cache Enrich", found[0].Metadata.Name);
+        Assert.Equal("Fx|Reverb", found[0].Metadata.Category);
+        Assert.Equal("CacheVendor", found[0].Metadata.Vendor);
+    }
+
+    [Fact]
+    public void VstPluginPathResolver_ResolvesByClassIdThenName()
+    {
+        var local = Path.Combine(_dir, "LocalDelay.vst3");
+        Directory.CreateDirectory(local);
+        const string classId = "AQIDBAUGBwgJCgsMDQ4PEA==";
+        var list = new Vst3PluginListDocument
+        {
+            Plugins =
+            [
+                new Vst3PluginEntry
+                {
+                    Name = "Local Delay",
+                    Path = local,
+                    ClassId = classId,
+                    Recognition = Vst3RecognitionKind.Recognized,
+                },
+            ],
+        };
+
+        Assert.True(VstPluginPathResolver.TryResolve(
+            @"D:\OtherPc\Plugins\OldDelay.vst3",
+            classId,
+            "Local Delay",
+            list,
+            out var byClass,
+            out var resolvedClass));
+        Assert.Equal(Path.GetFullPath(local), Path.GetFullPath(byClass));
+        Assert.Equal(classId, resolvedClass);
+
+        Assert.True(VstPluginPathResolver.TryResolve(
+            @"D:\OtherPc\Plugins\Local Delay.vst3",
+            classId: null,
+            displayName: "Local Delay",
+            list,
+            out var byName,
+            out _));
+        Assert.Equal(Path.GetFullPath(local), Path.GetFullPath(byName));
+
+        // ClassId 不一致のときは名前があってもフォールバックしない。
+        Assert.False(VstPluginPathResolver.TryResolve(
+            @"D:\OtherPc\Missing.vst3",
+            "nope",
+            "Local Delay",
+            list,
+            out _,
+            out _));
+    }
+
+    [Fact]
+    public void ApplyPersistedInserts_RemapsDeadPathViaClassId()
+    {
+        Vst3PluginList.UseDirectoryForTests(_dir);
+        var local = Path.Combine(_dir, "RemapMe.vst3");
+        Directory.CreateDirectory(local);
+        const string classId = "EQIDBAUGBwgJCgsMDQ4PEA==";
+        Assert.True(Vst3PluginList.Save(new Vst3PluginListDocument
+        {
+            ScannedAtUtc = DateTimeOffset.UtcNow,
+            Plugins =
+            [
+                new Vst3PluginEntry
+                {
+                    Name = "Remap Me",
+                    Path = local,
+                    ClassId = classId,
+                    Recognition = Vst3RecognitionKind.Recognized,
+                },
+            ],
+        }));
+
+        var settings = new AppSettings
+        {
+            DefaultVstInserts =
+            [
+                new VstInsertSlotSnapshot(),
+                new VstInsertSlotSnapshot
+                {
+                    PluginPath = @"E:\Foreign\RemapMe.vst3",
+                    ClassId = classId,
+                    DisplayName = "Remap Me",
+                },
+            ],
+        };
+        var chain = new VstInsertChain();
+        Assert.True(DocumentSessionStore.ApplyPersistedInserts(chain, settings.DefaultVstInserts));
+        Assert.Equal(Path.GetFullPath(local), Path.GetFullPath(chain.Slots[1].PluginPath!));
+        Assert.Equal(classId, chain.Slots[1].ClassId);
+    }
+
+    [Fact]
     public void FactoryProbe_IsUnavailableUnderTestHost() =>
         Assert.False(Vst3FactoryProbe.IsOutOfProcessAvailable());
 

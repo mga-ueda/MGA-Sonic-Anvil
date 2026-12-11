@@ -626,7 +626,8 @@ internal sealed class AppSettings
     public string[] Vst3SearchPaths { get; set; } = [];
 
     /// <summary>
-    /// Cubase / Nuendo の vst3plugins.xml を種別取得に使うか。既定オフ（無い環境と同じ経路で確認できるようにする）。
+    /// Cubase / Nuendo の vst3plugins.xml をスキャン列挙の合流と種別取得に使うか。
+    /// 既定オフ（無い環境と同じ経路で確認できるようにする）。他マシン配布用ではない。
     /// </summary>
     public bool Vst3UseSteinbergHostCache { get; set; }
 

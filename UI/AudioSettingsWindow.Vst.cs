@@ -19,7 +19,7 @@ internal partial class AudioSettingsWindow
 {
     public string[] SelectedVst3SearchPaths { get; private set; } = [];
 
-    /// <summary>Cubase / Nuendo の vst3plugins.xml を使うか。既定オフ。</summary>
+    /// <summary>Cubase / Nuendo の vst3plugins.xml を列挙合流＋メタデータに使うか。既定オフ。</summary>
     public bool SelectedVst3UseSteinbergHostCache { get; private set; }
 
     private CancellationTokenSource? _vstScanCts;

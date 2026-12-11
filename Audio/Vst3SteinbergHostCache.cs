@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Xml;
 using MgaSonicAnvil.Domain;
@@ -6,11 +7,12 @@ namespace MgaSonicAnvil.Audio;
 
 /// <summary>
 /// Cubase / Nuendo が工場問い合わせの結果を書き込んだ vst3plugins.xml。
-/// オプションで有効にしたときだけ読み、種別などを埋める（無い環境と同じ経路を確認できるよう既定オフ）。
+/// オプションで有効にしたときだけ読み、列挙ソースの合流と種別などのメタデータに使う
+/// （無い環境と同じ経路を確認できるよう既定オフ。他マシンの配布には使わない）。
 /// </summary>
 internal sealed class Vst3SteinbergHostCache
 {
-    public sealed record Entry(string Name, string Vendor, string Category, string Version);
+    public sealed record Entry(string Name, string Vendor, string Category, string Version, string? ClassId = null);
 
     private readonly Dictionary<string, Entry> _byBundle = new(StringComparer.OrdinalIgnoreCase);
 
@@ -48,6 +50,21 @@ internal sealed class Vst3SteinbergHostCache
         }
 
         return _byBundle.TryGetValue(root, out entry!);
+    }
+
+    /// <summary>
+    /// キャッシュに載っていて、このマシン上に実体があるバンドル根。
+    /// 死んだ path・読めない path は飛ばす。
+    /// </summary>
+    public IEnumerable<string> EnumerateExistingBundles()
+    {
+        foreach (var root in _byBundle.Keys)
+        {
+            if (BundleExists(root))
+            {
+                yield return root;
+            }
+        }
     }
 
     /// <summary>テスト用。XML 文字列から構築する。</summary>
@@ -113,6 +130,76 @@ internal sealed class Vst3SteinbergHostCache
 
         root = found;
         return true;
+    }
+
+    /// <summary>
+    /// Steinberg の cid（32 桁 hex や GUID）を本アプリの ClassId（16 バイト Base64）へ。
+    /// 既に Base64 ならそのまま。
+    /// </summary>
+    internal static bool TryParseClassId(string? raw, out string classId)
+    {
+        classId = string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        if (TryDecodeBase64Cid(trimmed, out classId))
+        {
+            return true;
+        }
+
+        var hex = trimmed.Trim('{', '}').Replace("-", string.Empty, StringComparison.Ordinal);
+        if (hex.Length != 32)
+        {
+            return false;
+        }
+
+        Span<byte> bytes = stackalloc byte[16];
+        for (var i = 0; i < 16; i++)
+        {
+            if (!byte.TryParse(hex.AsSpan(i * 2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out bytes[i]))
+            {
+                return false;
+            }
+        }
+
+        classId = Vst3HostNative.ClassIdToBase64(bytes);
+        return true;
+    }
+
+    private static bool TryDecodeBase64Cid(string trimmed, out string classId)
+    {
+        classId = string.Empty;
+        try
+        {
+            var bytes = Convert.FromBase64String(trimmed);
+            if (bytes.Length != 16)
+            {
+                return false;
+            }
+
+            classId = Convert.ToBase64String(bytes);
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private static bool BundleExists(string root)
+    {
+        try
+        {
+            return Directory.Exists(root) || File.Exists(root);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException)
+        {
+            return false;
+        }
     }
 
     private static IEnumerable<string> EnumerateCacheFiles()
@@ -192,13 +279,15 @@ internal sealed class Vst3SteinbergHostCache
                     continue;
                 }
 
+                TryParseClassId(child["cid"]?.InnerText, out var cid);
                 usable.Add((
                     factoryCategory,
                     new Entry(
                         child["name"]?.InnerText?.Trim() ?? string.Empty,
                         FirstNonEmpty(child["vendor"]?.InnerText, plugin["vendor"]?.InnerText),
                         sub,
-                        child["version"]?.InnerText?.Trim() ?? string.Empty)));
+                        child["version"]?.InnerText?.Trim() ?? string.Empty,
+                        string.IsNullOrEmpty(cid) ? null : cid)));
             }
 
             if (usable.Count == 0)
@@ -214,7 +303,8 @@ internal sealed class Vst3SteinbergHostCache
                 preferred.Entry.Name,
                 preferred.Entry.Vendor,
                 Vst3EffectClass.MergeSubCategories(usable.Select(u => u.Entry.Category)),
-                preferred.Entry.Version);
+                preferred.Entry.Version,
+                preferred.Entry.ClassId);
 
             if (!_byBundle.TryGetValue(root, out var existing)
                 || merged.Category.Length > existing.Category.Length

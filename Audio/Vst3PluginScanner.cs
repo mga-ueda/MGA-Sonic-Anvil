@@ -107,29 +107,77 @@ internal static class Vst3PluginScanner
     /// <summary>進捗のうち列挙に充てる割合。残りは付帯情報の読み取り（1 件ごと）。</summary>
     public const double EnumerateProgressShare = 0.15;
 
-    /// <summary><see cref="Scan"/> のあと、各プラグインの付帯情報を読む（ロードはしない）。</summary>
+    /// <summary>
+    /// <see cref="Scan"/> のあと、各プラグインの付帯情報を読む（ロードはしない）。
+    /// <paramref name="useSteinbergHostCache"/> が true のときは、ローカルの vst3plugins.xml に載り
+    /// 実体があるバンドルも列挙に合流し、同じキャッシュでメタデータを埋める。
+    /// </summary>
     public static IReadOnlyList<Vst3ScannedPlugin> ScanWithMetadata(
         IEnumerable<string>? roots,
         IProgress<Vst3ScanProgress>? progress = null,
         CancellationToken cancellationToken = default,
         bool useSteinbergHostCache = false)
     {
+        var hostCache = useSteinbergHostCache
+            ? Vst3SteinbergHostCache.Load(cancellationToken)
+            : Vst3SteinbergHostCache.Empty;
+        return ScanWithMetadata(roots, progress, cancellationToken, hostCache);
+    }
+
+    /// <summary>ホストキャッシュを渡す版（テスト／1 回ロードの再利用）。</summary>
+    public static IReadOnlyList<Vst3ScannedPlugin> ScanWithMetadata(
+        IEnumerable<string>? roots,
+        IProgress<Vst3ScanProgress>? progress,
+        CancellationToken cancellationToken,
+        Vst3SteinbergHostCache hostCache)
+    {
+        ArgumentNullException.ThrowIfNull(hostCache);
         progress?.Report(new Vst3ScanProgress(0, 0, 0));
         var found = Scan(
             roots,
             progress is null ? null : f => progress.Report(new Vst3ScanProgress(f * EnumerateProgressShare, 0, 0)),
             cancellationToken);
+        if (hostCache.Count > 0)
+        {
+            found = MergeHostCacheBundles(found, hostCache, cancellationToken);
+        }
+
         var enrichProgress = progress is null
             ? null
             : new MappedProgress(progress, p => p with
             {
                 Fraction = EnumerateProgressShare + (1 - EnumerateProgressShare) * p.Fraction,
             });
-        return Vst3PluginMetadata.Enrich(
-            found,
-            enrichProgress,
-            cancellationToken,
-            useSteinbergHostCache);
+        return Vst3PluginMetadata.Enrich(found, hostCache, enrichProgress, cancellationToken);
+    }
+
+    /// <summary>ファイルシステム結果へ、実在するホストキャッシュ バンドルを足す（重複なし・名前順）。</summary>
+    internal static IReadOnlyList<Vst3PluginInfo> MergeHostCacheBundles(
+        IReadOnlyList<Vst3PluginInfo> found,
+        Vst3SteinbergHostCache hostCache,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(found);
+        ArgumentNullException.ThrowIfNull(hostCache);
+        if (hostCache.Count == 0)
+        {
+            return found;
+        }
+
+        var merged = new List<Vst3PluginInfo>(found);
+        var seen = new HashSet<string>(found.Select(p => p.Path), StringComparer.OrdinalIgnoreCase);
+        foreach (var bundle in hostCache.EnumerateExistingBundles())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            TryAdd(bundle, merged, seen);
+        }
+
+        merged.Sort(static (a, b) =>
+        {
+            var byName = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
+            return byName != 0 ? byName : StringComparer.OrdinalIgnoreCase.Compare(a.Path, b.Path);
+        });
+        return merged;
     }
 
     /// <summary>Progress&lt;T&gt; と違い同期で渡す（UI スレッドへの転送は受け手側の Progress に任せる）。</summary>

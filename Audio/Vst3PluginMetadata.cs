@@ -19,6 +19,7 @@ internal readonly record struct Vst3ScanProgress(double Fraction, int Current, i
 /// moduleinfo.json →（オプション）Cubase/Nuendo の vst3plugins.xml →
 /// 別プロセスの GetPluginFactory 問い合わせ → バイナリ埋め込み／名前推定。
 /// ホストキャッシュは設定で明示オンしたときだけ使う（既定オフ）。
+/// オン時はスキャナ側で実在バンドルの列挙合流にも使う（他マシン配布用ではない）。
 /// ブランドや種別が空なのは失敗ではない。FailureReason が入っているときだけ認識失敗。
 /// </summary>
 internal sealed record Vst3PluginMetadata(
