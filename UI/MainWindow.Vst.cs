@@ -1825,6 +1825,22 @@ public partial class MainWindow
         _vstEditors.Clear();
     }
 
+    /// <summary>
+    /// 終了直後の見た目用。プラグイン破棄の前に VST 窓だけ画面から外す。
+    /// </summary>
+    private void HideAllVstEditorsVisuallyForExit()
+    {
+        foreach (var window in _vstEditors.Values)
+        {
+            CloakAndHideWindow(window);
+        }
+
+        foreach (var window in _orphanedVstEditors)
+        {
+            CloakAndHideWindow(window);
+        }
+    }
+
     /// <summary>アプリ終了時。Owner 無しのプラグイン窓／Orphan を確実に閉じる。</summary>
     internal void CloseAllVstEditorsForAppExit()
     {

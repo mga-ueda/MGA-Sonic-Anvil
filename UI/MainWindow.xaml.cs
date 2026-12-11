@@ -1506,20 +1506,33 @@ public partial class MainWindow : Window
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        StopRecording();
-        if (IsUiBusy)
-        {
-            e.Cancel = true;
-            return;
-        }
-
         if (_exitAfterFlush)
         {
             return;
         }
 
+        // Ctrl+F5 カタログ温め中は CTS を止め、終了を通す（すりガラスだけが IsUiBusy のとき
+        // Ctrl+Q が無視される経路）。本処理の Format／Export 等の busy は従来どおり拒否。
+        if (_libraryCatalogWarmupBusy)
+        {
+            _libraryCatalogWarmupCts?.Cancel();
+        }
+
+        if (IsUiBusy && !_libraryCatalogWarmupBusy)
+        {
+            e.Cancel = true;
+            return;
+        }
+
         e.Cancel = true;
         _closing = true;
+
+        // 終了が重いときでも「即消えた」ように見せる。VST Dispose・録音確定・配置保存より先に
+        // トースト／子窓／本体を画面から外す（たまに遅延して見える経路の主因だった）。
+        HideAllAcrylicOverlays();
+        HideTransientWindowsForExit();
+        HideFromTaskAndFocus();
+
         // 終了中はメディアキーをほかのアプリへ返す。
         _mediaKeyHook?.Dispose();
         _mediaKeyHook = null;
@@ -1527,6 +1540,8 @@ public partial class MainWindow : Window
         SingleInstance.MarkExiting();
         // 未保存の録音 WAV 書き出しより先に実音を止める。保存を先にすると長く鳴り続ける。
         _player.BeginShutdownFlush();
+        // 録音確定は画面を消したあと（長い take でも窓が残らないように）。
+        StopRecording();
         if (_videoLaunchPlacement && IsLibraryMaximized && !_playlistVideoFullscreen)
         {
             WindowPlacement.CaptureVideoLaunchPosition(this, AppStorage.Settings);
@@ -1544,8 +1559,7 @@ public partial class MainWindow : Window
             PersistCurrentWindowPlacement();
         }
 
-        // Hide の前に子ツール窓・VST エディタ・Acrylic トーストを閉じる
-        // （Owner 無しのプラグイン UI がプロセス終了まで残らないように）。
+        // 表示は既に消してある。ここで本当に閉じ／プラグインを破棄する。
         CloseToolWindowsForExit();
         try
         {
@@ -1555,8 +1569,6 @@ public partial class MainWindow : Window
         {
         }
 
-        HideAllAcrylicOverlays();
-        HideFromTaskAndFocus();
         StopMeterRendering();
         VectorScope.StopTicks();
         Spectrum.StopTicks();
@@ -1642,11 +1654,107 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// 終了時、本体より先に残るトースト以外の一時窓を即画面外へ。
+    /// Dispose／Close は後段の <see cref="CloseToolWindowsForExit"/> 等に任せる。
+    /// </summary>
+    private void HideTransientWindowsForExit()
+    {
+        try
+        {
+            if (_crossfadeWindow is not null)
+            {
+                CloakAndHideWindow(_crossfadeWindow);
+            }
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            if (_colorDevPanel is not null)
+            {
+                CloakAndHideWindow(_colorDevPanel);
+            }
+        }
+        catch
+        {
+        }
+
+        Window[] owned;
+        try
+        {
+            owned = OwnedWindows.OfType<Window>().ToArray();
+        }
+        catch
+        {
+            owned = [];
+        }
+
+        foreach (var child in owned)
+        {
+            if (ReferenceEquals(child, this))
+            {
+                continue;
+            }
+
+            try
+            {
+                CloakAndHideWindow(child);
+            }
+            catch
+            {
+            }
+        }
+
+        try
+        {
+            HideAllVstEditorsVisuallyForExit();
+        }
+        catch
+        {
+        }
+    }
+
+    private static void CloakAndHideWindow(Window window)
+    {
+        DarkWindowChrome.TrySetCloaked(window, true);
+        try
+        {
+            window.ShowInTaskbar = false;
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            if (window.IsVisible)
+            {
+                window.Hide();
+            }
+        }
+        catch
+        {
+        }
+    }
+
     private void HideFromTaskAndFocus()
     {
-        Topmost = false;
+        // DWM クロークは WPF Hide の合成待ちより先に画面から外す。
+        DarkWindowChrome.TrySetCloaked(this, true);
         ShowInTaskbar = false;
-        Hide();
+        try
+        {
+            Hide();
+        }
+        catch
+        {
+        }
+
+        // Hide より先に Topmost を外すと、最前面解除が一瞬見えてしまう。
+        Topmost = false;
     }
 
     private async Task FinishExitAfterFlushAsync()

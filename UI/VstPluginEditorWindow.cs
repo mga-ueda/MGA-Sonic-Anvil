@@ -156,6 +156,20 @@ internal sealed class VstPluginEditorWindow : Window
     public void ForceCloseForAppExit()
     {
         ResumeAudioOnClose = false;
+        // IPlugView Dispose より先に画面から外す（プラグインによって破棄が数秒かかることがある）。
+        try
+        {
+            DarkWindowChrome.TrySetCloaked(this, true);
+            ShowInTaskbar = false;
+            if (IsVisible)
+            {
+                Hide();
+            }
+        }
+        catch
+        {
+        }
+
         try
         {
             DetachPluginNow();
