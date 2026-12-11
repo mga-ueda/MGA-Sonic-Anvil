@@ -1240,6 +1240,7 @@
               <RowDefinition Height="Auto" />
               <RowDefinition Height="Auto" />
               <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
               <RowDefinition Height="2*" MinHeight="180" />
             </Grid.RowDefinitions>
             <TextBlock x:Name="Vst3SearchPathsHeader"
@@ -1297,7 +1298,14 @@
                       Content="{x:Static domain:UiStrings.LabelVstUseSteinbergHostCache}"
                       HorizontalAlignment="Left"
                       Margin="0,16,0,0" />
-            <StackPanel Grid.Row="4"
+            <TextBlock Grid.Row="4"
+                       Text="{x:Static domain:UiStrings.HintVstSteinbergHostCache}"
+                       FontSize="11.333"
+                       Foreground="{DynamicResource MutedForeBrush}"
+                       TextWrapping="Wrap"
+                       Margin="0,6,0,0"
+                       HorizontalAlignment="Left" />
+            <StackPanel Grid.Row="5"
                         Orientation="Horizontal"
                         Margin="0,12,0,0"
                         HorizontalAlignment="Left">
@@ -1314,7 +1322,7 @@
                                 Padding="12,0"
                                 Click="VstClearButton_Click" />
             </StackPanel>
-            <StackPanel Grid.Row="5" Margin="0,16,0,4">
+            <StackPanel Grid.Row="6" Margin="0,16,0,4">
               <TextBlock x:Name="VstPluginListHeader"
                          Text="{x:Static domain:UiStrings.LabelVstPluginList}"
                          FontWeight="Bold"
@@ -1333,7 +1341,7 @@
                          HorizontalAlignment="Left" />
             </StackPanel>
             <!-- ツールバーのカスタマイズと同じ左右振り分け。左＝認識しない（手動／認識失敗）、右＝認識する。 -->
-            <Grid Grid.Row="6">
+            <Grid Grid.Row="7">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -1439,6 +1447,59 @@
                          VerticalAlignment="Center"
                          Margin="8,0,0,0" />
             </Grid>
+          </StackPanel>
+        </TabItem>
+
+        <TabItem x:Name="BackupAndResetTab"
+                 Header="{x:Static domain:UiStrings.LabelSettingsTabBackupAndReset}">
+          <StackPanel MaxWidth="{x:Static ui:DesignMetrics.SettingsPanelWidth}"
+                      HorizontalAlignment="Left">
+            <TextBlock x:Name="SettingsBackupHeader"
+                       Text="{x:Static domain:UiStrings.LabelSettingsBackup}"
+                       FontWeight="Bold"
+                       FontSize="11.333"
+                       Margin="0,0,0,6"
+                       HorizontalAlignment="Left" />
+            <TextBlock Text="{x:Static domain:UiStrings.HintSettingsBackup}"
+                       FontSize="11.333"
+                       Foreground="{DynamicResource MutedForeBrush}"
+                       TextWrapping="Wrap"
+                       Margin="0,0,0,8"
+                       HorizontalAlignment="Left" />
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+              <ui:RoundedButton x:Name="SettingsExportButton"
+                                Content="{x:Static domain:UiStrings.ButtonSettingsExport}"
+                                Height="{x:Static ui:DesignMetrics.AudioInputHeight}"
+                                MinWidth="96"
+                                Padding="12,0"
+                                Margin="0,0,8,0"
+                                Click="SettingsExportButton_Click" />
+              <ui:RoundedButton x:Name="SettingsImportButton"
+                                Content="{x:Static domain:UiStrings.ButtonSettingsImport}"
+                                Height="{x:Static ui:DesignMetrics.AudioInputHeight}"
+                                MinWidth="96"
+                                Padding="12,0"
+                                Click="SettingsImportButton_Click" />
+            </StackPanel>
+            <TextBlock x:Name="EnvironmentResetHeader"
+                       Text="{x:Static domain:UiStrings.LabelEnvironmentReset}"
+                       FontWeight="Bold"
+                       FontSize="11.333"
+                       Margin="0,0,0,6"
+                       HorizontalAlignment="Left" />
+            <TextBlock Text="{x:Static domain:UiStrings.HintEnvironmentReset}"
+                       FontSize="11.333"
+                       Foreground="{DynamicResource MutedForeBrush}"
+                       TextWrapping="Wrap"
+                       Margin="0,0,0,8"
+                       HorizontalAlignment="Left" />
+            <ui:RoundedButton x:Name="EnvironmentResetButton"
+                              Content="{x:Static domain:UiStrings.ButtonEnvironmentReset}"
+                              Height="{x:Static ui:DesignMetrics.AudioInputHeight}"
+                              MinWidth="128"
+                              Padding="12,0"
+                              HorizontalAlignment="Left"
+                              Click="EnvironmentResetButton_Click" />
           </StackPanel>
         </TabItem>
       </TabControl>

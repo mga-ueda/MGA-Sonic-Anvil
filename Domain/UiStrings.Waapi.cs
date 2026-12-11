@@ -45,7 +45,7 @@ internal static partial class UiStrings
         "Play -E (Alt+Shift+E)");
     public static string ButtonExport => Get("EXPORT", "EXPORT");
 
-    public static string StatusChecking => Get("確認中…", "Checking…");
+    public static string StatusChecking => Get("確認中", "Checking");
     public static string StatusDisconnected => Get("未接続", "Disconnected");
     public static string StatusNoneSelected => Get("（未選択）", "(none selected)");
     public static string StatusNoProject => Get("(プロジェクトなし)", "(no project)");

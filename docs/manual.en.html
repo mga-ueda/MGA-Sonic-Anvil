@@ -111,6 +111,7 @@
           <ol>
             <li><a href="#auto-speaker">Auto speaker selection</a></li>
             <li><a href="#mp3-downmix">MP3 downmix</a></li>
+            <li><a href="#settings-backup">Settings backup</a></li>
             <li><a href="#settings-vst">VST</a></li>
           </ol>
         </li>
@@ -209,7 +210,7 @@
           <li>In Settings, New, and save-confirm dialogs, <kbd>Tab</kbd> also moves to the buttons.</li>
           <li>Confirm Settings with <kbd>Alt</kbd>+<kbd>O</kbd> (underlined O on OK). <kbd>Enter</kbd> right after opening does not confirm. <kbd>Esc</kbd> closes it.</li>
           <li><kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>PageDown</kbd> goes to the next tab, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>PageUp</kbd> to the previous (wraps from the end to the start; key-repeat pauses at the ends).</li>
-          <li>Width follows the Audio tab. Tabs are General / Layout / Shown / Color / Audio / Player / Editing / Export · Paths / VST / Wwise.</li>
+          <li>Width follows the Audio tab. Tabs are General / Layout / Shown / Color / Audio / Player / Editing / Export · Paths / VST / Wwise / Backup &amp; reset.</li>
         </ul>
         <h4>General</h4>
         <ul>
@@ -234,7 +235,7 @@
           <li><strong>Show menu bar</strong> — on by default. Top-of-window menu (same tree as the waveform right-click; Here uses the playhead). Off hides it. Applies as soon as you change it; Cancel restores it. Always hidden during F9 minimal chrome, regardless of this setting. With the bar visible, <kbd>Alt</kbd>+letter opens a top-level menu (app toggles use <kbd>Alt</kbd>+<kbd>Shift</kbd>+letter; see <a href="#shortcuts-accesskeys">Shortcuts</a>). The neighboring <strong>Align</strong> control (left / center / right) sets how the menu items are grouped (default left). Changes apply immediately; Cancel restores them.</li>
           <li><strong>Show toolbar</strong> — on by default. Off hides the toolbar. Applies as soon as you change it; Cancel restores it.</li>
           <li><strong>Icon size</strong> — toolbar icons only at 100 / 125 / 150 / 175 / 200% (default 100%; max 200%). Separate from <strong>UI scale</strong> on General. Available only while the toolbar is shown. Applies as soon as you change it; Cancel restores it.</li>
-          <li><strong>Customize toolbar…</strong> — choose which buttons appear (unavailable while the toolbar is off). <span class="ui">Add</span> from the left list, <span class="ui">Remove</span> from the right (double-click works too). Order and separators are automatic (see <a href="#layout-transport">Toolbar</a>). Selecting an item shows its description below. <span class="ui">Reset to default</span> brings back every button. Changes show on the toolbar right away; Cancel restores it.</li>
+          <li><strong>Customize toolbar</strong> — choose which buttons appear (unavailable while the toolbar is off). <span class="ui">Add</span> from the left list, <span class="ui">Remove</span> from the right (double-click works too). Order and separators are automatic (see <a href="#layout-transport">Toolbar</a>). Selecting an item shows its description below. <span class="ui">Reset to default</span> brings back every button. Changes show on the toolbar right away; Cancel restores it.</li>
           <li>
             <p><strong>F9–F12 presets</strong> — per-mode chrome, used when you enter a mode via Startup mode or the <kbd>F9</kbd>–<kbd>F12</kbd> keys.</p>
             <ul>
@@ -329,6 +330,12 @@
         </ul>
         <h4>Wwise</h4>
         <p>Music Track timing for EXPORT. Streaming is always on. Prefetch Length and Look-ahead Time both start at 500 ms (0 to 10000). Prefetch is on the first track; look-ahead is on later tracks. The first track’s look-ahead stays 50 ms.</p>
+
+        <h4>Backup &amp; reset</h4>
+        <ul>
+          <li><strong>Settings backup</strong> — Export / Import. See <a href="#settings-backup">Settings and language → Settings backup</a>.</li>
+          <li><strong>Reset all environment</strong> — confirm with OK in the dialog. Restores defaults including proxy caches (cannot be undone).</li>
+        </ul>
       </article>
 
       <article class="part" id="layout-overview">
@@ -603,7 +610,7 @@
       <article class="part" id="layout-loading">
         <h3>Loading</h3>
         <ul>
-          <li>A slow single-file load shows <span class="ui">Now Loading ...</span> in the center.</li>
+          <li>A slow single-file load shows <span class="ui">Now Loading</span> in the center.</li>
           <li>Two or more files get a dim overlay with an overall bar and a bar per file. <kbd>Esc</kbd> stops the load and keeps files already opened.</li>
         </ul>
       </article>
@@ -711,7 +718,7 @@
         <p>Icon buttons for the main menu commands. Hover a button to see its name and shortcut.</p>
         <ul>
           <li><strong>Order</strong> — buttons are grouped by menu category, with the playback group first and the rest in menu order. Each group sits on a rounded backdrop; thin lines inside a group mark the menu’s separators and submenu breaks. The bar wraps when the window is narrow.</li>
-          <li><strong>Buttons shown</strong> — all of them by default. Remove some in Settings → Layout → <span class="ui">Customize toolbar…</span>. The order cannot be changed. The sample loop is one toggle button (clear icon while a loop is set; same family as the menu Set / Clear and <kbd>Shift</kbd>+<kbd>L</kbd>).</li>
+          <li><strong>Buttons shown</strong> — all of them by default. Remove some in Settings → Layout → <span class="ui">Customize toolbar</span>. The order cannot be changed. The sample loop is one toggle button (clear icon while a loop is set; same family as the menu Set / Clear and <kbd>Shift</kbd>+<kbd>L</kbd>).</li>
           <li><strong>Icon size</strong> — Settings → Layout → <span class="ui">Icon size</span> scales toolbar icons 100–200% (separate from UI scale; unavailable while the toolbar is off).</li>
           <li><strong>Position</strong> — top (under the menu bar) / bottom (above the status bar) and left / center / right, chosen per F9–F12 mode (Settings → Layout presets; default top, center).</li>
           <li><strong>Unavailable buttons</strong> — buttons that cannot be used right now are dimmed (for example editor-only commands in the player). In the editor, Previous Point / Next Point stay available with no markers, because they can still land on a file edge. Marker delete is dimmed when there are no markers. A group with no usable button is hidden entirely.</li>
@@ -1170,7 +1177,7 @@
       </div>
 
       <h2 id="settings">10. Settings and language</h2>
-      <p>Settings are the gear on the toolbar, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>. Tabs are General / Layout / Shown / Color / Audio / Player / Editing / Export · Paths / VST / Wwise. Details for each item are under <a href="#layout-settings">Layout → Settings</a>. <kbd>Esc</kbd> closes the window.</p>
+      <p>Settings are the gear on the toolbar, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>. Tabs are General / Layout / Shown / Color / Audio / Player / Editing / Export · Paths / VST / Wwise / Backup &amp; reset. Details for each item are under <a href="#layout-settings">Layout → Settings</a>. <kbd>Esc</kbd> closes the window.</p>
       <ul>
         <li>Language is on General. The default is <span class="ui">Auto</span> (Japanese if the PC is Japanese, otherwise English). The Japanese UI may still show some English labels.</li>
         <li>Wallpaper, background animation speed, and GUI corner radius are on Layout. Wallpaper is none by default. It covers the window over the animated background while keeping its aspect ratio. Details are under <a href="#layout-settings">Layout → Settings</a>.</li>
@@ -1204,12 +1211,16 @@
       </table>
       <p>This matches 5.1 (L / R / C / LFE / Ls / Rs). Atmos height speakers or unusual layouts can come out unbalanced.</p>
 
+      <h3 id="settings-backup">10-2a. Settings backup</h3>
+      <p>On the Settings <strong>Backup &amp; reset</strong> tab (rightmost). Export themes / UI colors, speaker layouts, toolbar layout, the VST plug-in list (<code>vst-plugins.json</code>), search folders, default inserts, and more to a <code>.anvilsettings.json</code> file, then import on another PC. Color settings are machine-independent and import as-is. Unavailable audio device names and absolute paths / plug-ins that do not exist here are skipped on import, and the skipped list is shown in a dialog. Open-document sessions and library-tree expansion state are not included (expansion is restored only on the same PC after restart).</p>
+      <p>The same tab has <strong>Reset all environment</strong>. It restores settings, the VST list, sessions, and video-proxy / library caches to defaults. The button alone does nothing—you must confirm the warning dialog with OK (cannot be undone).</p>
+
       <h3 id="settings-vst">10-3. VST</h3>
       <p>VST3 search folders and the list of plug-ins available for inserts. How the rack works is under <a href="#layout-vst">Layout → VST inserts</a>.</p>
       <ul>
-        <li><strong>Use Cubase / Nuendo plug-in cache</strong> — when on, candidates come from Steinberg’s host cache so you can skip adding search folders.</li>
-        <li><strong>VST3 search folders</strong> — empty means the default folders. Add / remove / reorder with the buttons.</li>
-        <li><strong>Scan</strong> — rebuilds the list only when you press it (opening Settings does not scan). Instruments and OnlyARA go to Not recognized automatically. Failed or instrument entries can still be forced with Add &gt;&gt; (re-checked on the next scan).</li>
+        <li><strong>Use Cubase / Nuendo plug-in cache</strong> — when on, scan also adds plug-ins listed in this PC’s Steinberg host cache (<code>vst3plugins.xml</code>) if they still exist on disk. Missing paths are ignored.</li>
+        <li><strong>VST3 search folders</strong> — empty means the default folders. Add custom locations on each PC. Add / remove / reorder with the buttons.</li>
+        <li><strong>Scan</strong> — rebuilds the list only when you press it (opening Settings does not scan). Scan once on each PC. Instruments and OnlyARA go to Not recognized automatically. Failed or instrument entries can still be forced with Add &gt;&gt; (re-checked on the next scan).</li>
         <li><strong>Recognized / Not recognized</strong> — controls what appears in the insert picker. Clear list empties it until you scan again.</li>
       </ul>
 

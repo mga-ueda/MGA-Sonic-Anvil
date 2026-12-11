@@ -2363,6 +2363,12 @@ public partial class MainWindow
             return;
         }
 
+        if (dialog.ImportedSettingsApplied || dialog.EnvironmentResetApplied)
+        {
+            ApplyLiveSettingsFromAppStorage();
+            return;
+        }
+
         settings.UiLanguage = UiStrings.ToStoredValue(dialog.SelectedLanguage);
         UiStrings.SetLanguage(UiStrings.ResolveLanguage(dialog.SelectedLanguage));
         settings.UiTheme = "dark";
@@ -2467,6 +2473,55 @@ public partial class MainWindow
         SyncMonitorLayout();
         ApplyOutputSettings(dialog.SelectedSettings);
         TryApplyAutoSpeaker();
+    }
+
+    /// <summary>設定バックアップ読み込み後。AppStorage.Settings は既に更新済み。</summary>
+    private void ApplyLiveSettingsFromAppStorage()
+    {
+        var settings = AppStorage.Settings;
+        UiStrings.SetLanguage(UiStrings.ResolveLanguage(UiStrings.ParseLanguageChoice(settings.UiLanguage)));
+        LibraryBrowser.SetExplorerRoots(settings.ResolvedLibraryExplorerRoots());
+        LibraryBrowser.SetVisibleColumnPresets(
+            settings.ResolvedLibraryListColumnsWave(),
+            settings.ResolvedLibraryListColumnsMp3(),
+            settings.ResolvedLibraryListColumnsMixed(),
+            mixedCustomized: settings.LibraryListColumnsMixed.Length > 0,
+            videoColumns: settings.ResolvedLibraryListColumnsVideo());
+        LibraryBrowser.ApplyWallpaper(settings.ResolvedWallpaperPath(), settings.ResolvedWallpaperOpacity());
+        LibraryBrowser.ApplyBackgroundAnimationSetting();
+        DesignMetrics.ApplyControlCornerRadius(settings.ResolvedControlCornerRadius());
+        Mp3Gapless.Enabled = settings.GaplessPlayback;
+        EnsureMainMenuBar();
+        if (_activeLayoutSlot is { } activeSlot)
+        {
+            ApplyLayoutPreset(activeSlot, forceReapply: true);
+        }
+
+        LibraryPlaylistDocuments.ApplyFromSettings(settings);
+        VideoProxy.PruneExpired(settings.ResolvedVideoProxyRetentionDays(), DateTime.UtcNow);
+        DropPlaylistDocumentSessionsIfDisabled();
+        LibraryBrowser.SetPlaylistWaveformOptions(
+            settings.ResolvedLibraryPlaylistWaveformSizeWave(),
+            settings.ResolvedLibraryPlaylistWaveformSizeMp3());
+        UiThemeService.ApplyFromSettings(force: true);
+        UiScaleService.ApplyFromSettings();
+        LibraryBrowser.RefreshFileNameMarkers();
+        RefreshTabHeaders();
+        RefreshPlaylistVideoFileName();
+        ApplySpectrogramColorPalettePreview(settings.ResolvedSpectrogramColorPalette());
+        LibraryBrowser.SetDefaultAudioFormat(settings.ResolvedDefaultAudioFormat());
+        RefreshStatus();
+        ApplyPlayerRoute();
+        LoudnessMeter.ApplyTargetFromSettings();
+        LibraryBrowser.ApplyLoudnessTarget(settings.ResolvedLoudnessTargetLufs());
+        ForEachWaveform(view => view.LoudnessTargetLufs = settings.ResolvedLoudnessTargetLufs());
+        ApplyMonitorMixFromSettings();
+        ApplySilentSkipFromSettings();
+        RefreshSpeakerMenu();
+        SyncMonitorLayout();
+        ApplyOutputSettings(settings.ToAudioOutputSettings());
+        TryApplyAutoSpeaker();
+        AppStorage.Save();
     }
 
     private void ApplySpeakerPreset(string id, bool persist)

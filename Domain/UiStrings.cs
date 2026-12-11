@@ -198,6 +198,7 @@ internal static partial class UiStrings
     public static string LabelSettingsTabExport => Get("書き出し・パス", "Export · Paths");
     public static string LabelSettingsTabWwise => Get("Wwise", "Wwise");
     public static string LabelSettingsTabVst => Get("VST", "VST");
+    public static string LabelSettingsTabBackupAndReset => Get("バックアップと初期化", "Backup & reset");
     public static string TooltipVstInsertBounce => Get(
         "選択タブ（無ければアクティブ）のインサートを波形へバウンスし、スロットをバイパスします (Ctrl+Shift+B)",
         "Bounce inserts on the selected tabs (or the active tab if none), then bypass those slots (Ctrl+Shift+B)");
@@ -411,8 +412,8 @@ internal static partial class UiStrings
     /// <summary>設定・レイアウトプリセット。ツールバー位置コンボの見出し。</summary>
     public static string LabelTransportToolbarDock => Get("ツールバー", "Toolbar");
     public static string ButtonTransportToolbarCustomize => Get(
-        "ツールバーをカスタマイズ…",
-        "Customize toolbar…");
+        "ツールバーをカスタマイズ",
+        "Customize toolbar");
     public static string DialogTransportToolbarCustomizeTitle => Get(
         "ツールバーのユーザー設定",
         "Customize Toolbar");
@@ -601,7 +602,7 @@ internal static partial class UiStrings
     public static string InfoVideoProxyCleared(int count) => count <= 0
         ? Get("削除するプロキシはありません。", "There are no proxies to delete.")
         : Format("{0} 件削除しました。", "Deleted {0} file(s).", count);
-    public static string ButtonLibraryExplorerRootAdd => Get("登録…", "Add…");
+    public static string ButtonLibraryExplorerRootAdd => Get("登録", "Add");
     public static string TitleLibraryExplorerRootAdd => Get("フォルダを追加", "Add folder");
     public static string ButtonLibraryExplorerRootRemove => Get("削除", "Remove");
     public static string ButtonLibraryExplorerRootUp => Get("上へ", "Up");
@@ -616,19 +617,112 @@ internal static partial class UiStrings
     public static string InfoLibraryCatalogCleared => Get(
         "ライブラリ索引を消去しました。",
         "Cleared the library catalog.");
+    public static string LabelSettingsBackup => Get("設定のバックアップ", "Settings backup");
+    public static string HintSettingsBackup => Get(
+        "テーマ／配色、スピーカー配置、VST 一覧などをファイルに書き出し、別の PC で読み込めます。使えないデバイスやパスは読み込み時にスキップします。",
+        "Export themes / colors, speaker layouts, the VST list, and other settings to a file, then import on another PC. Unavailable devices and paths are skipped on import.");
+    public static string ButtonSettingsExport => Get("書き出し", "Export");
+    public static string ButtonSettingsImport => Get("読み込み", "Import");
+    public static string TitleSettingsExport => Get("設定を書き出し", "Export settings");
+    public static string TitleSettingsImport => Get("設定を読み込み", "Import settings");
+    public static string FilterSettingsTransfer => Get(
+        "Sonic Anvil 設定 (*.anvilsettings.json)|*.anvilsettings.json|JSON (*.json)|*.json|すべてのファイル (*.*)|*.*",
+        "Sonic Anvil settings (*.anvilsettings.json)|*.anvilsettings.json|JSON (*.json)|*.json|All files (*.*)|*.*");
+    public static string InfoSettingsExported => Get(
+        "設定を書き出しました。",
+        "Settings exported.");
+    public static string ErrorSettingsExportFailed => Get(
+        "設定の書き出しに失敗しました。",
+        "Could not export settings.");
+    public static string ErrorSettingsImportFailed => Get(
+        "設定ファイルを読めませんでした。",
+        "Could not read the settings file.");
+    public static string InfoSettingsImported => Get(
+        "設定を読み込みました。",
+        "Settings imported.");
+    public static string InfoSettingsImportedWithSkips(int count) => Format(
+        "設定を読み込みました。この PC では使えないため {0} 件をスキップしました。",
+        "Settings imported. Skipped {0} item(s) that are unavailable on this PC.",
+        count);
+    public static string TitleSettingsImportSkips => Get(
+        "スキップした項目",
+        "Skipped items");
+    public static string SkipSettingsOpenDocuments => Get(
+        "開いていた／閉じたタブ（セッション）",
+        "Open / closed documents (session)");
+    public static string SkipSettingsSpeakerDevice(string preset, string device) => Format(
+        "スピーカー「{0}」のデバイス: {1}",
+        "Speaker \"{0}\" device: {1}",
+        preset,
+        device);
+    public static string SkipSettingsPlaybackDevice(string device) => Format(
+        "再生デバイス: {0}",
+        "Playback device: {0}",
+        device);
+    public static string SkipSettingsRecordDevice(string device) => Format(
+        "録音デバイス: {0}",
+        "Record device: {0}",
+        device);
+    public static string SkipSettingsPath(string label, string path) => Format(
+        "{0}: {1}",
+        "{0}: {1}",
+        label,
+        path);
+    public static string SkipSettingsPathLame => Get("LAME", "LAME");
+    public static string SkipSettingsPathFfmpeg => Get("FFmpeg", "FFmpeg");
+    public static string SkipSettingsPathWallpaper => Get("壁紙", "Wallpaper");
+    public static string SkipSettingsPathLibrary => Get("ライブラリの場所", "Library path");
+    public static string SkipSettingsPathLastOpen => Get("最後に開いたフォルダ", "Last open folder");
+    public static string SkipSettingsPathLastExport => Get("最後の書き出しフォルダ", "Last export folder");
+    public static string SkipSettingsPathLastBounce => Get("最後のバウンス", "Last bounce path");
+    public static string SkipSettingsPathLastDocument => Get("最後のドキュメント", "Last document");
+    public static string SkipSettingsPathWaapi => Get("Wwise パス", "Wwise path");
+    public static string SkipSettingsPathWaapiProject => Get("Wwise プロジェクト", "Wwise project");
+    public static string SkipSettingsPathWaapiOutput => Get("Wwise 出力", "Wwise output");
+    public static string SkipSettingsPathVst3 => Get("VST3 検索フォルダ", "VST3 search folder");
+    public static string SkipSettingsPathLibraryRoot => Get("ライブラリルート", "Library root");
+    public static string SkipSettingsPathLibraryFavorite => Get("お気に入り", "Library favorite");
+    public static string SkipSettingsPathFileColor => Get("ファイル色", "File color");
+    public static string SkipSettingsVstPath(string kind, string path) => Format(
+        "VST インサート（{0}）: {1}",
+        "VST insert ({0}): {1}",
+        kind,
+        path);
+    public static string SkipSettingsVstPluginList(string name, string path) => Format(
+        "VST プラグイン一覧「{0}」: {1}",
+        "VST plug-in list \"{0}\": {1}",
+        name,
+        path);
+
+    public static string LabelEnvironmentReset => Get("環境の全初期化", "Reset all environment");
+    public static string HintEnvironmentReset => Get(
+        "設定・VST 一覧・セッション・プロキシ／ライブラリキャッシュなどをすべて既定に戻します。元に戻せません。",
+        "Resets settings, the VST list, sessions, and proxy / library caches to defaults. This cannot be undone.");
+    public static string ButtonEnvironmentReset => Get("環境の全初期化", "Reset all environment");
+    public static string TitleEnvironmentReset => Get("環境の全初期化", "Reset all environment");
+    public static string MessageEnvironmentReset => Get(
+        "次をすべて削除または既定値に戻します。\n・アプリ設定（settings.json）\n・VST プラグイン一覧（vst-plugins.json）\n・編集セッション／未保存タブの保存データ\n・動画プロキシキャッシュ\n・ライブラリ索引・メディアキャッシュ\n・一時スペクトログラムキャッシュ\n\nこの操作は取り消せません。",
+        "This will delete or reset all of the following:\n• App settings (settings.json)\n• VST plug-in list (vst-plugins.json)\n• Edit sessions / saved open tabs\n• Video proxy cache\n• Library catalog and media cache\n• Temporary spectrogram cache\n\nThis cannot be undone.");
+    public static string InfoEnvironmentResetDone => Get(
+        "環境を初期化しました。設定画面を閉じます。",
+        "Environment reset. Settings will close.");
+
     public static string LabelVstUseSteinbergHostCache => Get(
-        "Cubase / Nuendo のプラグインキャッシュを使う（検索フォルダの追加は不要）",
-        "Use Cubase / Nuendo plug-in cache (no need to add search folders)");
+        "Cubase / Nuendo のプラグインキャッシュを使う（この PC の候補を足す）",
+        "Use Cubase / Nuendo plug-in cache (add candidates from this PC)");
     public static string LabelVst3SearchPaths => Get(
         "VST3 検索フォルダ（空なら既定のフォルダ）",
         "VST3 search folders (empty = default folders)");
     public static string TitleVst3SearchPathAdd => Get("VST3 フォルダを追加", "Add VST3 folder");
     public static string LabelVstPluginList => Get("見つかったプラグイン", "Discovered plug-ins");
+    public static string HintVstSteinbergHostCache => Get(
+        "オン時、この PC の Cubase / Nuendo キャッシュ（vst3plugins.xml）から実体があるプラグインをスキャン候補に足します。無い path は無視。各 PC でスキャンしてください。",
+        "When on, scan also adds plug-ins listed in this PC’s Cubase / Nuendo cache (vst3plugins.xml) if they still exist. Missing paths are ignored. Scan on each PC.");
     public static string HintVstInstrumentsAutoExcluded => Get(
         "Instrument 系（シンセ・サンプラーなど）と OnlyARA はスキャン時に自動で「認識しない」側へ振り分けます。",
         "Instrument plug-ins (synths, samplers, and so on) and OnlyARA plug-ins are moved to \"Not recognized\" automatically on scan.");
     public static string ButtonVstScan => Get("スキャン", "Scan");
-    public static string ButtonVstScanning => Get("スキャン中…", "Scanning…");
+    public static string ButtonVstScanning => Get("スキャン中", "Scanning");
     public static string ButtonVstClear => Get("一覧をクリア", "Clear list");
     public static string ConfirmVstClear => Get(
         "VST プラグイン一覧を消去しますか？ 再度スキャンするまで一覧は空になります。",
@@ -731,8 +825,8 @@ internal static partial class UiStrings
     public static string LabelSpeaker => Get("スピーカー", "Speakers");
     public static string LabelSpeakerIo => Get("スピーカーと入出力", "Speakers and I/O");
     public static string LabelSpeakerVisibility => Get("有効にするスピーカー定義", "Speaker definitions to enable");
-    public static string ButtonAddCustomSpeakerLayout => Get("カスタムを追加(_A)…", "Add _custom…");
-    public static string ButtonEditCustomSpeakerLayout => Get("編集(_E)…", "_Edit…");
+    public static string ButtonAddCustomSpeakerLayout => Get("カスタムを追加(_A)", "Add _custom");
+    public static string ButtonEditCustomSpeakerLayout => Get("編集(_E)", "_Edit");
     public static string ButtonRemoveCustomSpeakerLayout => Get("削除(_D)", "_Delete");
     public static string DialogCustomSpeakerLayoutAddTitle => Get(
         "カスタムスピーカー配置",
@@ -1363,7 +1457,7 @@ internal static partial class UiStrings
         "{0} tab(s) have unsaved changes. You can save or discard the rest at once.",
         remaining);
 
-    public static string LabelWaveformLoading => Get("Now Loading ...", "Now Loading ...");
+    public static string LabelWaveformLoading => Get("Now Loading", "Now Loading");
     public static string ErrorOpenFailed => Get("読み込みに失敗しました。", "Failed to open the file.");
     public static string StatusOpeningFiles(int current, int total, string name) => Format(
         "開いています {0} / {1}  {2}",
@@ -1978,8 +2072,8 @@ internal static partial class UiStrings
         "Could not parse as XML (showing raw text).");
     public static string WaveStructureDataTruncated(long total, int shown) =>
         Format(
-            "…続きあり（先頭 {0:#,0} / {1:#,0} バイトを表示。残りは未読）",
-            "…more follows (showing first {0:#,0} of {1:#,0} bytes; the rest is not read)",
+            "続きあり（先頭 {0:#,0} / {1:#,0} バイトを表示。残りは未読）",
+            "More follows (showing first {0:#,0} of {1:#,0} bytes; the rest is not read)",
             shown,
             total);
     public static string WaveStructureSelectNode => Get(
@@ -2046,8 +2140,8 @@ internal static partial class UiStrings
     public static string WaveChunkDeleteMenu => Get("チャンクを削除(_D)", "_Delete Chunk");
     public static string WaveChunkDeleteMenuMany => Get("選択チャンクを削除(_D)", "_Delete Selected Chunks");
     public static string WaveChannelLayoutEditMenu => Get(
-        "チャンネルレイアウトを編集(_L)…",
-        "Edit Channel _Layout…");
+        "チャンネルレイアウトを編集(_L)",
+        "Edit Channel _Layout");
     public static string DialogChannelLayoutEditTitle => Get(
         "チャンネルレイアウト",
         "Channel Layout");
@@ -2069,8 +2163,8 @@ internal static partial class UiStrings
         "対象ファイルのチャンネル数が揃っていません。先頭ファイルの本数で割り当てます。本数が違うファイルには同じマスクを書けません。",
         "Target files have different channel counts. Assignment uses the first file. Files with another count cannot take the same mask.");
     public static string WaveChannelLayoutOrderNoteWarning => Get(
-        "選んだ並びはビット昇順（WAVE/AIFF の標準解釈）と違います。マスクにはスピーカーの集合だけが書かれます。他ソフトは FL→FR→FC… の順で読むことがあります。",
-        "This order differs from ascending speaker bits (the WAVE/AIFF default reading order). Only the speaker set is stored in the mask; other apps may read channels as FL→FR→FC…");
+        "選んだ並びはビット昇順（WAVE/AIFF の標準解釈）と違います。マスクにはスピーカーの集合だけが書かれます。他ソフトは FL→FR→FC などの順で読むことがあります。",
+        "This order differs from ascending speaker bits (the WAVE/AIFF default reading order). Only the speaker set is stored in the mask; other apps may read channels as FL→FR→FC and so on.");
     public static string WaveChannelLayoutDuplicateWarning => Get(
         "同じスピーカーを複数のチャンネルに割り当てられません。",
         "Each speaker can be assigned to only one channel.");

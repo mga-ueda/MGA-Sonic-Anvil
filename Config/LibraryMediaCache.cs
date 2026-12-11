@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using MgaSonicAnvil.Audio;
@@ -446,6 +447,30 @@ internal static class LibraryMediaCache
         foreach (var file in CacheFiles(full))
         {
             TryDelete(file);
+        }
+    }
+
+    /// <summary>キャッシュフォルダ内のファイルをすべて消す（環境初期化用）。</summary>
+    public static void ClearAll()
+    {
+        lock (Gate)
+        {
+            var root = RootDirectory;
+            if (!Directory.Exists(root))
+            {
+                return;
+            }
+
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(root))
+                {
+                    TryDelete(file);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
         }
     }
 

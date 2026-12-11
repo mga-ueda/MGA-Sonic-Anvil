@@ -24,6 +24,12 @@ internal partial class AudioSettingsWindow : Window
 
     public AudioOutputSettings SelectedSettings { get; private set; }
 
+    /// <summary>設定バックアップを読み込み済み。OK 時はダイアログ値ではなく AppStorage を適用する。</summary>
+    public bool ImportedSettingsApplied { get; private set; }
+
+    /// <summary>環境の全初期化済み。OK 時は AppStorage の既定値を適用する。</summary>
+    public bool EnvironmentResetApplied { get; private set; }
+
     public FadeShape FadeInCurve => _fadeInRow.Curve;
 
     public FadeShape FadeOutCurve => _fadeOutRow.Curve;
@@ -435,6 +441,9 @@ internal partial class AudioSettingsWindow : Window
         ActionButtonLooks.ApplyClear(LibraryColumnsVideoResetButton);
         ActionButtonLooks.ApplyClear(AssociationAllOnButton);
         ActionButtonLooks.ApplyClear(AssociationAllOffButton);
+        ActionButtonLooks.ApplyClear(SettingsExportButton);
+        ActionButtonLooks.ApplyClear(SettingsImportButton);
+        ActionButtonLooks.ApplyClear(EnvironmentResetButton);
         ActionButtonLooks.ApplyClear(WallpaperBrowseButton);
         ActionButtonLooks.ApplyClear(WallpaperClearButton);
         ActionButtonLooks.ApplyClear(BackgroundAnimationSpeedResetButton);
@@ -458,6 +467,9 @@ internal partial class AudioSettingsWindow : Window
         AppDialogKeys.PrepareActionButton(LibraryCatalogClearButton);
         AppDialogKeys.PrepareActionButton(WallpaperBrowseButton);
         AppDialogKeys.PrepareActionButton(WallpaperClearButton);
+        AppDialogKeys.PrepareActionButton(SettingsExportButton);
+        AppDialogKeys.PrepareActionButton(SettingsImportButton);
+        AppDialogKeys.PrepareActionButton(EnvironmentResetButton);
         InitializeVstTab(vst3SearchPaths, vst3UseSteinbergHostCache);
         AppDialogKeys.AllowTabToLeave(SettingsTabs);
         AppDialogKeys.Attach(
@@ -1552,6 +1564,154 @@ internal partial class AudioSettingsWindow : Window
         }
 
         return column;
+    }
+
+    private void SettingsExportButton_Click(object sender, RoutedEventArgs e)
+    {
+        // 開いているダイアログの未確定値はまだ AppStorage に無いので、ディスク上の設定＋今の VST 一覧を出す。
+        var bundle = SettingsTransfer.CreateExport(AppStorage.Settings, Vst3PluginList.Load());
+        var dialog = new SaveFileDialog
+        {
+            Filter = UiStrings.FilterSettingsTransfer,
+            Title = UiStrings.TitleSettingsExport,
+            FileName = AppVersion.ProductName + SettingsTransfer.FileExtension,
+            AddExtension = true,
+            DefaultExt = "anvilsettings.json",
+        };
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            File.WriteAllText(dialog.FileName, SettingsTransfer.Serialize(bundle));
+            OwnerCenteredMessageBox.Show(
+                this,
+                UiStrings.InfoSettingsExported,
+                UiStrings.AppName,
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            OwnerCenteredMessageBox.Show(
+                this,
+                UiStrings.ErrorSettingsExportFailed + "\n" + ex.Message,
+                UiStrings.AppName,
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+    }
+
+    private void SettingsImportButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Filter = UiStrings.FilterSettingsTransfer,
+            Title = UiStrings.TitleSettingsImport,
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        string json;
+        try
+        {
+            json = File.ReadAllText(dialog.FileName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            OwnerCenteredMessageBox.Show(
+                this,
+                UiStrings.ErrorSettingsImportFailed + "\n" + ex.Message,
+                UiStrings.AppName,
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        if (!SettingsTransfer.TryDeserialize(json, out var bundle))
+        {
+            OwnerCenteredMessageBox.Show(
+                this,
+                UiStrings.ErrorSettingsImportFailed,
+                UiStrings.AppName,
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        var result = SettingsTransfer.Apply(AppStorage.Settings, bundle);
+        AppStorage.ReplaceSettings(result.Settings);
+        if (result.VstPlugins is not null)
+        {
+            Vst3PluginList.Save(result.VstPlugins);
+        }
+
+        VstPluginPathResolver.ResolveSnapshots(
+            AppStorage.Settings.DefaultVstInserts ?? [],
+            result.VstPlugins ?? Vst3PluginList.Load());
+        foreach (var preset in AppStorage.Settings.VstInsertChainPresets ?? [])
+        {
+            VstPluginPathResolver.ResolveSnapshots(preset.Slots ?? [], result.VstPlugins ?? Vst3PluginList.Load());
+        }
+
+        SpectrogramEngine.SetColorPalette(AppStorage.Settings.ResolvedSpectrogramColorPalette());
+        LibraryPlaylistDocuments.ApplyFromSettings(AppStorage.Settings);
+        AppStorage.Save();
+
+        var skips = result.Skipped;
+        if (skips.Count > 0)
+        {
+            var body = UiStrings.InfoSettingsImportedWithSkips(skips.Count)
+                + "\n\n"
+                + UiStrings.TitleSettingsImportSkips
+                + "\n"
+                + string.Join("\n", skips.Select(s => "• " + s));
+            OwnerCenteredMessageBox.Show(
+                this,
+                body,
+                UiStrings.AppName,
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        else
+        {
+            OwnerCenteredMessageBox.Show(
+                this,
+                UiStrings.InfoSettingsImported,
+                UiStrings.AppName,
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+
+        ImportedSettingsApplied = true;
+        DialogResult = true;
+        Close();
+    }
+
+    private void EnvironmentResetButton_Click(object sender, RoutedEventArgs e)
+    {
+        // ボタンだけでは実行しない。確認ダイアログで文言入力＋OK が必要。
+        if (!ConfirmEnvironmentResetWindow.Show(this))
+        {
+            return;
+        }
+
+        EnvironmentReset.Run();
+        OwnerCenteredMessageBox.Show(
+            this,
+            UiStrings.InfoEnvironmentResetDone,
+            UiStrings.AppName,
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
+        EnvironmentResetApplied = true;
+        ImportedSettingsApplied = true; // 同じ「AppStorage を正」経路でライブ適用
+        DialogResult = true;
+        Close();
     }
 
     private void AssociationAllOnButton_Click(object sender, RoutedEventArgs e) =>
@@ -3325,7 +3485,9 @@ internal partial class AudioSettingsWindow : Window
             UiStrings.LabelSettingsTabPlayer,
             UiStrings.LabelSettingsTabEditing,
             UiStrings.LabelSettingsTabExport,
+            UiStrings.LabelSettingsTabVst,
             UiStrings.LabelSettingsTabWwise,
+            UiStrings.LabelSettingsTabBackupAndReset,
         };
         var width = 0d;
         foreach (var header in headers)

@@ -17,6 +17,18 @@ internal static class AppStorage
 
     public static AppSettings Settings { get; private set; } = AppSettings.CreateDefault();
 
+    /// <summary>設定バックアップ読み込みなどでメモリ上の設定を差し替える。</summary>
+    public static void ReplaceSettings(AppSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        settings.SettingsGeneration = AppSettings.CurrentGeneration;
+        settings.EnsureSpeakerPresets();
+        settings.EnsureLayoutPresets();
+        TransportToolbarCatalog.NormalizeStoredSettings(settings);
+        Settings = settings;
+        Loaded = true;
+    }
+
     /// <summary>ディスクから読んだあとだけ Save する。未読の既定値で settings.json を潰さない。</summary>
     internal static bool Loaded { get; private set; }
 

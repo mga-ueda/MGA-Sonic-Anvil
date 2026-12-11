@@ -28,7 +28,7 @@ internal static partial class UiStrings
     public static string ColorDevAlpha => Get("透明", "Opacity");
     public static string ColorDevPickHint => Get(
         "左の一覧から色を選ぶと、ここで調整できます。透明度は「透明」スライダー（0=透明〜255=不透明）か、Hex の8桁（#AARRGGBB）で指定できます。明暗スライダーで明るさだけ変えられます。",
-        "Select a color on the left to edit it here. Set transparency with the Opacity slider (0=transparent…255=opaque) or an 8-digit Hex (#AARRGGBB). Use Brightness to lighten or darken only.");
+        "Select a color on the left to edit it here. Set transparency with the Opacity slider (0=transparent to 255=opaque) or an 8-digit Hex (#AARRGGBB). Use Brightness to lighten or darken only.");
     public static string ColorDevNoMatches => Get("一致する色がありません。", "No matching colors.");
 
     public static string ColorDevGroupShared => Get("共通", "Shared");
