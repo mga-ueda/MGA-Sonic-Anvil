@@ -825,6 +825,10 @@ internal static partial class UiStrings
     public static string LabelSpeaker => Get("スピーカー", "Speakers");
     public static string LabelSpeakerIo => Get("スピーカーと入出力", "Speakers and I/O");
     public static string LabelSpeakerVisibility => Get("有効にするスピーカー定義", "Speaker definitions to enable");
+    public static string LabelSpeakerPreferAutoSelect => Get("優先", "Prefer");
+    public static string TipSpeakerPreferAutoSelect => Get(
+        "自動スピーカー選択がオンのとき、同本数／同マスクの候補の中でこれを先に選びます。複数に付けると意図とずれることがあるので、よく使う定義だけにしてください。",
+        "When auto speaker selection is on, this layout is chosen first among same channel-count or same-mask candidates. Prefer only the layouts you use often if several would match.");
     public static string ButtonAddCustomSpeakerLayout => Get("カスタムを追加(_A)", "Add _custom");
     public static string ButtonEditCustomSpeakerLayout => Get("編集(_E)", "_Edit");
     public static string ButtonRemoveCustomSpeakerLayout => Get("削除(_D)", "_Delete");
@@ -846,8 +850,8 @@ internal static partial class UiStrings
         name);
     public static string LabelAutoSpeakerSelect => Get("自動スピーカー選択(_S)", "Auto _speaker selection");
     public static string TipAutoSpeakerSelect => Get(
-        "WAVE/AIFF のチャンネルマスクが有効なスピーカー配置（カスタム含む）に一致すれば、本数の推定より先にその配置へ切り替えます。",
-        "If the WAVE/AIFF channel mask matches an enabled speaker layout (including custom), that layout is chosen before falling back to channel-count matching.");
+        "WAVE/AIFF のチャンネルマスクが有効なスピーカー配置（カスタム含む）に一致すれば、本数の推定より先にその配置へ切り替えます。「優先」が付いた定義は、同本数／同マスクの規定より先に選びます。",
+        "If the WAVE/AIFF channel mask matches an enabled speaker layout (including custom), that layout is chosen before falling back to channel-count matching. Layouts marked Prefer win over the built-in same-count / same-mask default.");
     public static string TipSpeakerLayoutPreviewConflict => Get(
         "ファイルのチャンネルマスク／本数と、いまのスピーカー設定が一致しません。必要な配置が無効だと切り替えられず、プレビューや再生の割り当てがずれることがあります。",
         "The file’s channel mask or channel count does not match the current speaker layout. If the needed layout is disabled you cannot switch, and preview or playback routing may be wrong.");

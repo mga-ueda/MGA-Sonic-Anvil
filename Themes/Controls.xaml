@@ -1203,7 +1203,7 @@
                     <Grid VerticalAlignment="Center">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" MinWidth="0" />
                         </Grid.ColumnDefinitions>
                         <Border x:Name="Box"
                                 Grid.Column="0"

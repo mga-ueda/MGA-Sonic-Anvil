@@ -210,6 +210,72 @@ public sealed class SpeakerPresetTests
     }
 
     [Fact]
+    public void ResolveAutoSpeakerId_PreferAutoSelectBeatsBuiltInWithoutMask()
+    {
+        var custom = SpeakerPreset.CreateCustom("My 5.1", ["L", "R", "C", "LFE", "Ls", "Rs"]);
+        custom.PreferAutoSelect = true;
+        var settings = Visible("Stereo", "5.1");
+        settings.SpeakerPresets = SpeakerPreset.MergeCatalog([.. settings.SpeakerPresets, custom]);
+        settings.ApplyVisibleSpeakerIds(["Stereo", "5.1", custom.Id]);
+        settings.ActiveSpeakerPresetId = "Stereo";
+        Assert.Equal(custom.Id, AutoId(settings, 6));
+        settings.ActiveSpeakerPresetId = "5.1";
+        Assert.Equal(custom.Id, AutoId(settings, 6));
+        settings.ActiveSpeakerPresetId = custom.Id;
+        Assert.Null(AutoId(settings, 6));
+    }
+
+    [Fact]
+    public void ResolveAutoSpeakerId_PreferAutoSelectBeatsBuiltInOnMask()
+    {
+        var custom = SpeakerPreset.CreateCustom("LRC Side", ["FL", "FC", "FR", "SL", "SR", "LFE"]);
+        custom.PreferAutoSelect = true;
+        var settings = Visible("Stereo", "5.1", "5.1-Side");
+        settings.SpeakerPresets = SpeakerPreset.MergeCatalog([.. settings.SpeakerPresets, custom]);
+        settings.ApplyVisibleSpeakerIds(["Stereo", "5.1", "5.1-Side", custom.Id]);
+        settings.ActiveSpeakerPresetId = "5.1";
+        Assert.Equal(custom.Id, AutoId(settings, 6, channelMask: 0x60F));
+        settings.ActiveSpeakerPresetId = custom.Id;
+        Assert.Null(AutoId(settings, 6, channelMask: 0x60F));
+    }
+
+    [Fact]
+    public void ResolveAutoSpeakerId_MultiplePreferAutoSelect_PicksCatalogFirst()
+    {
+        var first = SpeakerPreset.CreateCustom("Studio A", ["L", "R", "C", "LFE", "Ls", "Rs"]);
+        var second = SpeakerPreset.CreateCustom("Studio B", ["L", "R", "C", "LFE", "Ls", "Rs"]);
+        first.PreferAutoSelect = true;
+        second.PreferAutoSelect = true;
+        var settings = Visible("Stereo", "5.1");
+        settings.SpeakerPresets = SpeakerPreset.MergeCatalog([.. settings.SpeakerPresets, first, second]);
+        settings.ApplyVisibleSpeakerIds(["Stereo", "5.1", first.Id, second.Id]);
+        settings.ActiveSpeakerPresetId = "Stereo";
+        Assert.Equal(first.Id, AutoId(settings, 6));
+        settings.ActiveSpeakerPresetId = second.Id;
+        Assert.Equal(first.Id, AutoId(settings, 6));
+    }
+
+    [Fact]
+    public void SettingsJson_RoundTripsPreferAutoSelect()
+    {
+        var custom = SpeakerPreset.CreateCustom("My 6ch", ["L", "R", "C", "LFE", "Ls", "Rs"]);
+        custom.PreferAutoSelect = true;
+        var settings = new AppSettings();
+        settings.EnsureSpeakerPresets();
+        settings.FindSpeaker("5.1")!.PreferAutoSelect = true;
+        settings.SpeakerPresets = SpeakerPreset.MergeCatalog([.. settings.SpeakerPresets, custom]);
+        settings.ReplaceSpeakerPresets(settings.SpeakerPresets, "Stereo");
+
+        var json = JsonSerializer.Serialize(settings, AppSettingsJsonContext.Default.AppSettings);
+        var back = JsonSerializer.Deserialize(json, AppSettingsJsonContext.Default.AppSettings);
+        Assert.NotNull(back);
+        back!.EnsureSpeakerPresets();
+        Assert.True(back.FindSpeaker("5.1")!.PreferAutoSelect);
+        Assert.True(back.FindSpeaker(custom.Id)!.PreferAutoSelect);
+        Assert.False(back.FindSpeaker("Stereo")!.PreferAutoSelect);
+    }
+
+    [Fact]
     public void ResolveAutoSpeakerId_UniqueSixChannelMatch()
     {
         var settings = Visible("Stereo", "5.1-Side");

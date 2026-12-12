@@ -384,9 +384,10 @@
         <TabItem x:Name="LayoutsTab" Header="{x:Static domain:UiStrings.LabelSettingsTabLayouts}">
           <Grid x:Name="LayoutsTabBody">
             <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*" MinWidth="120" />
+              <!-- スピーカー定義は内容幅。* / 2* だと短いシステム名基準の列にカスタム名が潰れる。 -->
+              <ColumnDefinition Width="Auto" MinWidth="120" />
               <ColumnDefinition Width="{x:Static ui:DesignMetrics.SettingsColumnGapGrid}" />
-              <ColumnDefinition Width="2*" MinWidth="280" />
+              <ColumnDefinition Width="*" MinWidth="280" />
             </Grid.ColumnDefinitions>
 
             <ScrollViewer Style="{StaticResource SettingsColumnScrollViewerStyle}">

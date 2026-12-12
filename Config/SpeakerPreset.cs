@@ -29,6 +29,12 @@ internal sealed class SpeakerPreset
     /// <summary>カスタム配置のスピーカーラベル。カタログは空。</summary>
     public string[] Labels { get; set; } = [];
 
+    /// <summary>
+    /// 自動スピーカー選択で、同本数／同マスクの候補より先に選ぶ。
+    /// 複数に付いていてもカタログ順の先頭を取る（付けすぎはユーザー任せ）。
+    /// </summary>
+    public bool PreferAutoSelect { get; set; }
+
     public bool IsCustom =>
         Id.StartsWith(CustomIdPrefix, StringComparison.OrdinalIgnoreCase)
         || (Labels is { Length: > 0 } && !ChannelLayout.TryGet(Id, out _));
@@ -123,6 +129,7 @@ internal sealed class SpeakerPreset
             PlaybackOutputMap = [.. PlaybackOutputMap ?? []],
             FileChannelMap = [.. FileChannelMap ?? []],
             Labels = [.. Labels ?? []],
+            PreferAutoSelect = PreferAutoSelect,
         };
 
     public SpeakerPreset Normalized()
@@ -269,7 +276,7 @@ internal sealed class SpeakerPreset
     /// <summary>
     /// 有効な定義の本数に合わせる。1〜2ch は Stereo。候補が無いか曖昧なら null。
     /// チャンネルマスクが有効な配置にだけ一致すればそれ（カスタム可）。複数候補で迷うとき、
-    /// またはマスクが無い／一致しないときは規定配置（PreferredForChannels）を優先。
+    /// PreferAutoSelect が付いた候補を規定配置より先に取る。無ければ規定（PreferredForChannels）。
     /// 規定が無効で同本数が複数あるときだけ現状維持（切り替えない）。
     /// </summary>
     public static string? ResolveAutoSpeakerId(
@@ -321,6 +328,11 @@ internal sealed class SpeakerPreset
             return null;
         }
 
+        if (FirstPreferAutoSelect(matches) is { } userPreferred)
+        {
+            return SameId(currentId, userPreferred.Id) ? null : userPreferred.Id;
+        }
+
         var preferredId = ChannelLayout.PreferredForChannels(fileChannels).Id;
         foreach (var match in matches)
         {
@@ -346,8 +358,8 @@ internal sealed class SpeakerPreset
 
     /// <summary>
     /// 同マスクの候補から勝者を一意に決める。現状が勝者なら null（切り替え不要）。
-    /// 候補が 1 つ（カスタム含む）ならそれが完全マッチ。複数で迷うときだけ規定を優先。
-    /// 「今の配置が候補なら維持」はしない（非勝者のカスタムに張り付いてタブ間がぶれるため）。
+    /// 候補が 1 つ（カスタム含む）ならそれが完全マッチ。複数で迷うときは PreferAutoSelect、
+    /// 無ければ規定を優先。「今の配置が候補なら維持」はしない（非勝者のカスタムに張り付いてタブ間がぶれるため）。
     /// </summary>
     private static bool TryResolveFromChannelMask(
         int channelMask,
@@ -384,13 +396,18 @@ internal sealed class SpeakerPreset
     }
 
     /// <summary>
-    /// マスク一致の勝者。唯一ならそれ（カスタム可）。複数なら KnownPresets → 組み込み → カタログ先頭。
+    /// マスク一致の勝者。唯一ならそれ（カスタム可）。複数なら PreferAutoSelect → KnownPresets → 組み込み → カタログ先頭。
     /// </summary>
     private static string PickChannelMaskWinnerId(int channelMask, List<SpeakerPreset> matches)
     {
         if (matches.Count == 1)
         {
             return matches[0].Id;
+        }
+
+        if (FirstPreferAutoSelect(matches) is { } userPreferred)
+        {
+            return userPreferred.Id;
         }
 
         // 規定とカスタムが同じマスク（スピーカー集合が同じ）→ 迷うので規定へ。
@@ -415,6 +432,20 @@ internal sealed class SpeakerPreset
         }
 
         return matches[0].Id;
+    }
+
+    /// <summary>候補のうち PreferAutoSelect の先頭（カタログ順）。無ければ null。</summary>
+    private static SpeakerPreset? FirstPreferAutoSelect(List<SpeakerPreset> matches)
+    {
+        foreach (var match in matches)
+        {
+            if (match.PreferAutoSelect)
+            {
+                return match;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -565,6 +596,7 @@ internal sealed class SpeakerPreset
             item.RecordInputMap = SnapshotMap(overlay.RecordInputMap, item.Channels);
             item.PlaybackOutputMap = SnapshotMap(overlay.PlaybackOutputMap, item.Channels);
             item.FileChannelMap = SnapshotMap(overlay.FileChannelMap, item.Channels);
+            item.PreferAutoSelect = overlay.PreferAutoSelect;
         }
 
         foreach (var extra in leftovers)

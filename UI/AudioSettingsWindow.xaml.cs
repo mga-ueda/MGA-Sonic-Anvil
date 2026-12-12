@@ -3379,14 +3379,7 @@ internal partial class AudioSettingsWindow : Window
                     widest = Math.Max(widest, MeasureCheckBoxContentWidth(box));
                     break;
                 case Grid row:
-                    foreach (var nested in row.Children)
-                    {
-                        if (nested is CheckBox nestedBox)
-                        {
-                            widest = Math.Max(widest, MeasureCheckBoxContentWidth(nestedBox) + DesignMetrics.From96(140));
-                        }
-                    }
-
+                    widest = Math.Max(widest, MeasureSpeakerVisibilityRowWidth(row));
                     break;
                 case FrameworkElement element:
                     widest = Math.Max(widest, ComboBoxFit.MeasureText(this, element is ContentControl c ? c.Content?.ToString() ?? string.Empty : string.Empty, 11.333) + 36);
@@ -3395,6 +3388,32 @@ internal partial class AudioSettingsWindow : Window
         }
 
         return widest;
+    }
+
+    /// <summary>名前＋編集／削除＋優先を足した行幅。固定加算だとカスタム名が潰れる。</summary>
+    private double MeasureSpeakerVisibilityRowWidth(Grid row)
+    {
+        var width = 0d;
+        foreach (var nested in row.Children)
+        {
+            switch (nested)
+            {
+                case CheckBox box:
+                    width += MeasureCheckBoxContentWidth(box) + box.Margin.Left + box.Margin.Right;
+                    break;
+                case ContentControl button:
+                    var label = button.Content?.ToString()?.Replace("_", "", StringComparison.Ordinal) ?? string.Empty;
+                    width += ComboBoxFit.MeasureText(this, label, 11.333)
+                        + button.Padding.Left
+                        + button.Padding.Right
+                        + button.Margin.Left
+                        + button.Margin.Right
+                        + 2;
+                    break;
+            }
+        }
+
+        return width;
     }
 
     private double MeasureLibraryColumnChecksWidth()
@@ -3551,13 +3570,30 @@ internal partial class AudioSettingsWindow : Window
             var usedAccessKeys = new HashSet<char>();
             foreach (var preset in _presets)
             {
+                var row = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                if (preset.IsCustom)
+                {
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                }
+
+                var displayName = preset.DisplayName();
+                var nameAccess = CreateCheckAccessContent(
+                    WithUniqueAccessKey(displayName, usedAccessKeys));
+                // 狭い列では省略。折り返しだと編集／優先とぶつかって見切れる。
+                nameAccess.TextWrapping = TextWrapping.NoWrap;
+                nameAccess.TextTrimming = TextTrimming.CharacterEllipsis;
                 var box = new CheckBox
                 {
-                    Content = CreateCheckAccessContent(
-                        WithUniqueAccessKey(preset.DisplayName(), usedAccessKeys)),
+                    Content = nameAccess,
                     IsChecked = _visibleIds.Contains(preset.Id),
                     VerticalContentAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    MinWidth = 0,
                     Tag = preset.Id,
+                    ToolTip = displayName,
                 };
                 if (style is not null)
                 {
@@ -3566,30 +3602,43 @@ internal partial class AudioSettingsWindow : Window
 
                 box.Checked += SpeakerVisibility_Changed;
                 box.Unchecked += SpeakerVisibility_Changed;
-
-                if (!preset.IsCustom)
-                {
-                    box.Margin = new Thickness(0, 0, 0, 6);
-                    SpeakerVisibilityHost.Children.Add(box);
-                    continue;
-                }
-
-                var row = new Grid { Margin = new Thickness(0, 0, 0, 6) };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 Grid.SetColumn(box, 0);
                 row.Children.Add(box);
 
-                var edit = CreateSpeakerVisibilityActionButton(UiStrings.ButtonEditCustomSpeakerLayout);
-                edit.Click += (_, _) => EditCustomSpeakerLayout(preset.Id);
-                Grid.SetColumn(edit, 1);
-                row.Children.Add(edit);
+                if (preset.IsCustom)
+                {
+                    var edit = CreateSpeakerVisibilityActionButton(UiStrings.ButtonEditCustomSpeakerLayout);
+                    edit.Click += (_, _) => EditCustomSpeakerLayout(preset.Id);
+                    Grid.SetColumn(edit, 1);
+                    row.Children.Add(edit);
 
-                var remove = CreateSpeakerVisibilityActionButton(UiStrings.ButtonRemoveCustomSpeakerLayout);
-                remove.Click += (_, _) => RemoveCustomSpeakerLayout(preset.Id);
-                Grid.SetColumn(remove, 2);
-                row.Children.Add(remove);
+                    var remove = CreateSpeakerVisibilityActionButton(UiStrings.ButtonRemoveCustomSpeakerLayout);
+                    remove.Click += (_, _) => RemoveCustomSpeakerLayout(preset.Id);
+                    Grid.SetColumn(remove, 2);
+                    row.Children.Add(remove);
+                }
+
+                // 行ごとに同じ文言なのでアクセスキーは付けない（有効チェック側のキーを食わない）。
+                // 編集／削除の右へ置き、名前列をできるだけ広くする。
+                var preferColumn = preset.IsCustom ? 3 : 1;
+                var prefer = new CheckBox
+                {
+                    Content = UiStrings.LabelSpeakerPreferAutoSelect,
+                    IsChecked = preset.PreferAutoSelect,
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(8, 0, 0, 0),
+                    Tag = preset,
+                    ToolTip = UiStrings.TipSpeakerPreferAutoSelect,
+                };
+                if (style is not null)
+                {
+                    prefer.Style = style;
+                }
+
+                prefer.Checked += SpeakerPreferAutoSelect_Changed;
+                prefer.Unchecked += SpeakerPreferAutoSelect_Changed;
+                Grid.SetColumn(prefer, preferColumn);
+                row.Children.Add(prefer);
 
                 SpeakerVisibilityHost.Children.Add(row);
             }
@@ -3610,6 +3659,16 @@ internal partial class AudioSettingsWindow : Window
         {
             _syncingVisibility = false;
         }
+    }
+
+    private void SpeakerPreferAutoSelect_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_syncingVisibility || sender is not CheckBox box || box.Tag is not SpeakerPreset preset)
+        {
+            return;
+        }
+
+        preset.PreferAutoSelect = box.IsChecked == true;
     }
 
     private RoundedButton CreateSpeakerVisibilityActionButton(string content)
@@ -3667,6 +3726,7 @@ internal partial class AudioSettingsWindow : Window
         edited.RecordInputMap = SpeakerPreset.SnapshotMap(existing.RecordInputMap, edited.Channels);
         edited.PlaybackOutputMap = SpeakerPreset.SnapshotMap(existing.PlaybackOutputMap, edited.Channels);
         edited.FileChannelMap = SpeakerPreset.SnapshotMap(existing.FileChannelMap, edited.Channels);
+        edited.PreferAutoSelect = existing.PreferAutoSelect;
 
         var index = _presets.FindIndex(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
         if (index >= 0)
@@ -3732,7 +3792,8 @@ internal partial class AudioSettingsWindow : Window
         FillDefaultAudioFormat();
         ComboBoxFit.Apply(SpeakerCombo);
         ComboBoxFit.Apply(DefaultChannelLayoutCombo);
-        FitSettingCombos();
+        // カスタム名の長さで表示項目タブ幅が変わる。
+        ReflowSettingsWindow();
     }
 
     private void SpeakerVisibility_Changed(object sender, RoutedEventArgs e)
@@ -3803,7 +3864,7 @@ internal partial class AudioSettingsWindow : Window
     {
         switch (child)
         {
-            case CheckBox box:
+            case CheckBox box when box.Tag is string:
                 yield return box;
                 break;
             case Panel panel:
