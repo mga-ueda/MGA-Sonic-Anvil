@@ -798,7 +798,22 @@ public partial class MainWindow
         {
             LibraryBrowser.FlushDeferredHeaderStructureRefresh();
             LibraryBrowser.FlushPlaylistMoveDefer();
+            FlushDeferredVstInsertSync();
             TryPlayLibraryAfterTrackKeyRelease();
+        }
+
+        if (key is Key.Tab
+            && (Keyboard.Modifiers & ModifierKeys.Control) == 0
+            && !Keyboard.IsKeyDown(Key.LeftCtrl)
+            && !Keyboard.IsKeyDown(Key.RightCtrl))
+        {
+            // Ctrl を先に離した場合でも、溜めたタブ送り Sync を確定する。
+            FlushDeferredVstInsertSync();
+        }
+
+        if (key is Key.LeftCtrl or Key.RightCtrl)
+        {
+            FlushDeferredVstInsertSync();
         }
 
         if (key is Key.Home or Key.End or Key.PageUp or Key.PageDown)
@@ -810,6 +825,7 @@ public partial class MainWindow
             LibraryBrowser.FlushPlaylistMoveDefer();
             HeaderChunkStrip.FlushDeferredChunkApply();
             TryFlushBrowsePreviewAfterTreeNav();
+            FlushDeferredVstInsertSync();
 
             if (!LibraryBrowser.PlaylistVisualIsPdf)
             {
@@ -3416,21 +3432,13 @@ public partial class MainWindow
 
         if (key == Key.Tab && modifiers == ModifierKeys.Control)
         {
-            if (!IsLibraryMaximized)
-            {
-                ActivateAdjacentTab(1, wrap: !isRepeat);
-            }
-
+            ActivateAdjacentTabFromShortcut(1, isRepeat);
             return true;
         }
 
         if (key == Key.Tab && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            if (!IsLibraryMaximized)
-            {
-                ActivateAdjacentTab(-1, wrap: !isRepeat);
-            }
-
+            ActivateAdjacentTabFromShortcut(-1, isRepeat);
             return true;
         }
 
@@ -3458,21 +3466,13 @@ public partial class MainWindow
 
         if (key == Key.PageDown && modifiers == ModifierKeys.Control)
         {
-            if (!IsLibraryMaximized)
-            {
-                ActivateAdjacentTab(1, wrap: !isRepeat);
-            }
-
+            ActivateAdjacentTabFromShortcut(1, isRepeat);
             return true;
         }
 
         if (key == Key.PageUp && modifiers == ModifierKeys.Control)
         {
-            if (!IsLibraryMaximized)
-            {
-                ActivateAdjacentTab(-1, wrap: !isRepeat);
-            }
-
+            ActivateAdjacentTabFromShortcut(-1, isRepeat);
             return true;
         }
 
@@ -3929,7 +3929,7 @@ public partial class MainWindow
                 }
                 else
                 {
-                    ActivateAdjacentTab(-1, wrap: !isRepeat);
+                    ActivateAdjacentTabFromShortcut(-1, isRepeat);
                 }
 
                 break;
@@ -3940,7 +3940,7 @@ public partial class MainWindow
                 }
                 else
                 {
-                    ActivateAdjacentTab(1, wrap: !isRepeat);
+                    ActivateAdjacentTabFromShortcut(1, isRepeat);
                 }
 
                 break;

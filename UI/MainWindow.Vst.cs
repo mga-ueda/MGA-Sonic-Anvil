@@ -35,6 +35,12 @@ public partial class MainWindow
     /// <summary>すりガラス読み込み中に来た Sync を、完了後へ持ち越す。</summary>
     private bool _vstSyncQueuedDuringEditorBusy;
 
+    /// <summary>
+    /// エディタのタブ送り（テンキー 4／6 等）押し中は Sync を溜め、離してから 1 回だけ適用する。
+    /// CaptureState／Apply がキーリピートのたびに UI を塞がないようにする。
+    /// </summary>
+    private bool _vstSyncDeferredForTabNav;
+
     private void SyncVstInsertEngine()
     {
         if (_deferVstInsertSyncForEditorEnter || _startupDeferVstSync)
@@ -49,8 +55,60 @@ public partial class MainWindow
             return;
         }
 
-        _ = SyncVstInsertEngineAsync(openEditorSlot: null, preferPlayback: false);
+        // タブ送り押し中は重い Sync を走らせず、進行中の Apply も epoch で無効化する。
+        if (IsEditorTabNavKeyHeld())
+        {
+            Interlocked.Increment(ref _vstApplyEpoch);
+            _vstSyncDeferredForTabNav = true;
+            return;
+        }
+
+        KickSyncVstInsertEngine(preferPlayback: false);
     }
+
+    /// <summary>テンキー 4／6・Ctrl+Tab／Page を離したあと、溜めたインサート Sync を 1 回走らせる。</summary>
+    private void FlushDeferredVstInsertSync()
+    {
+        if (!_vstSyncDeferredForTabNav)
+        {
+            return;
+        }
+
+        if (IsEditorTabNavKeyHeld())
+        {
+            return;
+        }
+
+        _vstSyncDeferredForTabNav = false;
+        if (_deferVstInsertSyncForEditorEnter || _startupDeferVstSync)
+        {
+            return;
+        }
+
+        if (_vstEditorEnterBusy || _vstAssignBusy)
+        {
+            _vstSyncQueuedDuringEditorBusy = true;
+            return;
+        }
+
+        // タブ送り直後は Wait カーソルを出さず、入力を先に通す。
+        KickSyncVstInsertEngine(preferPlayback: true);
+    }
+
+    private void KickSyncVstInsertEngine(bool preferPlayback) =>
+        _ = SyncVstInsertEngineAsync(openEditorSlot: null, preferPlayback: preferPlayback);
+
+    /// <summary>エディタのタブ送りキー押し中か（プレイヤー最大化中は常に false）。</summary>
+    private bool IsEditorTabNavKeyHeld() =>
+        !IsLibraryMaximized
+        && (Keyboard.IsKeyDown(Key.NumPad4)
+            || Keyboard.IsKeyDown(Key.NumPad6)
+            || (Keyboard.IsKeyDown(Key.Tab)
+                && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+            || (Keyboard.IsKeyDown(Key.PageDown)
+                && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+            || (Keyboard.IsKeyDown(Key.PageUp)
+                && (Keyboard.Modifiers & ModifierKeys.Control) != 0));
 
     private Task SyncVstInsertEngineAsync(int? openEditorSlot) =>
         SyncVstInsertEngineAsync(openEditorSlot, preferPlayback: false);
@@ -66,6 +124,32 @@ public partial class MainWindow
         }
 
         var epoch = Interlocked.Increment(ref _vstApplyEpoch);
+
+        // CaptureState／CloseEditors の前に必ず Yield。呼び出し元のタブ切替を塞がない。
+        if (preferPlayback)
+        {
+            await Dispatcher.Yield(DispatcherPriority.Input);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+        }
+        else
+        {
+            await Dispatcher.Yield(DispatcherPriority.Background);
+        }
+
+        if (epoch != _vstApplyEpoch
+            || _deferVstInsertSyncForEditorEnter
+            || _startupDeferVstSync)
+        {
+            return;
+        }
+
+        // Yield 後にタブ送りが始まったら、ここでの Apply もやめて離し待ちへ。
+        if (openEditorSlot is null && IsEditorTabNavKeyHeld())
+        {
+            _vstSyncDeferredForTabNav = true;
+            return;
+        }
+
         if (!IsVstInsertUiEnabled())
         {
             ApplyVstInsertsOnUiThread(null, null, playerBypass: true);
@@ -97,6 +181,11 @@ public partial class MainWindow
 
         CloseEditorsForPendingReload(session?.VstInserts);
 
+        if (epoch != _vstApplyEpoch)
+        {
+            return;
+        }
+
         var showWait = !preferPlayback;
         if (showWait)
         {
@@ -105,22 +194,6 @@ public partial class MainWindow
 
         try
         {
-            if (preferPlayback)
-            {
-                // スペース再生などを先に捌き、プラグイン create は後回し。
-                await Dispatcher.Yield(DispatcherPriority.Input);
-                await Dispatcher.Yield(DispatcherPriority.Background);
-            }
-            else
-            {
-                await Dispatcher.Yield(DispatcherPriority.Background);
-            }
-
-            if (epoch != _vstApplyEpoch)
-            {
-                return;
-            }
-
             if (session is null)
             {
                 ApplyVstInsertsOnUiThread(null, null, playerBypass: true);
@@ -411,7 +484,18 @@ public partial class MainWindow
         }
     }
 
-    private void SyncVstInsertRackUi() => SyncEditorChromeFade();
+    /// <summary>
+    /// ラック表示だけ合わせる。SyncEditorChromeFade はヘッダ再解析まで走るので使わない。
+    /// </summary>
+    private void SyncVstInsertRackUi()
+    {
+        var show = !IsLibraryMaximized
+            && !_videoLaunchPlacement
+            && _document is not null
+            && TransportChromeHost.Visibility == Visibility.Visible
+            && IsVstInsertUiEnabled();
+        BindVstInsertRackSession(show);
+    }
 
     /// <summary>
     /// VST ラックのセッション紐づけ。表示フェードは <see cref="SyncEditorChromeFade"/> 側。

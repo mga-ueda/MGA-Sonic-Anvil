@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -120,6 +121,38 @@ public partial class MainWindow
         }
 
         BindWorkspace(session);
+    }
+
+    /// <summary>
+    /// OS キーリピートでのタブ送り最短間隔。
+    /// 押しっぱなしで Bind／ヘッダ更新が毎リピート走るのを抑える（単発 KeyDown は即時）。
+    /// </summary>
+    private const int EditorTabNavRepeatMinIntervalMs = 80;
+
+    private long _lastEditorTabNavTicks;
+
+    /// <summary>
+    /// ショートカットからの隣接タブ送り。isRepeat 時は間隔を空け、連打スパムを防ぐ。
+    /// </summary>
+    private void ActivateAdjacentTabFromShortcut(int delta, bool isRepeat)
+    {
+        if (IsLibraryMaximized)
+        {
+            return;
+        }
+
+        if (isRepeat)
+        {
+            var now = Stopwatch.GetTimestamp();
+            var elapsedMs = (now - _lastEditorTabNavTicks) * 1000.0 / Stopwatch.Frequency;
+            if (elapsedMs < EditorTabNavRepeatMinIntervalMs)
+            {
+                return;
+            }
+        }
+
+        _lastEditorTabNavTicks = Stopwatch.GetTimestamp();
+        ActivateAdjacentTab(delta, wrap: !isRepeat);
     }
 
     private void ActivateAdjacentTab(int delta, bool wrap = true)
@@ -262,20 +295,8 @@ public partial class MainWindow
         ApplyPreferredMultiFileArrange(1);
     }
 
-    private void CloseOtherTabs(DocumentSession keep)
-    {
-        var targets = _sessions.Where(session => !ReferenceEquals(session, keep)).ToArray();
-        RunCloseBatch(targets, () =>
-        {
-            foreach (var session in targets)
-            {
-                if (!CloseSession(session))
-                {
-                    return;
-                }
-            }
-        });
-    }
+    private void CloseOtherTabs(DocumentSession keep) =>
+        CloseTabs(_sessions.Where(session => !ReferenceEquals(session, keep)).ToArray());
 
     /// <summary>このタブを含め、右側（または左側）を全部閉じる。</summary>
     private void CloseTabsFrom(DocumentSession session, bool rightSide)
@@ -289,16 +310,7 @@ public partial class MainWindow
         var targets = rightSide
             ? _sessions.Skip(index).ToArray()
             : _sessions.Take(index + 1).ToArray();
-        RunCloseBatch(targets, () =>
-        {
-            foreach (var target in targets)
-            {
-                if (!CloseSession(target))
-                {
-                    return;
-                }
-            }
-        });
+        CloseTabs(targets);
     }
 
     private void CloseAllTabs() => CloseTabs(_sessions.ToArray());
@@ -315,16 +327,165 @@ public partial class MainWindow
         var cancelled = false;
         RunCloseBatch(drop, () =>
         {
-            foreach (var session in drop)
+            if (!CloseSessionsBatched(drop, rememberClosed: true))
             {
-                if (!CloseSession(session))
-                {
-                    cancelled = true;
-                    return;
-                }
+                cancelled = true;
             }
         });
         return !cancelled;
+    }
+
+    /// <summary>
+    /// 複数タブをまとめて閉じる（プレイリストの一括クリアと同じ考え方）。
+    /// VST エディタ閉鎖・設定 Save／Propagate・タブバー再構築／Bind を1回にする。
+    /// 単発閉じは <see cref="CloseSession"/> のまま。
+    /// </summary>
+    /// <returns>保存確認でキャンセルされたら false。</returns>
+    private bool CloseSessionsBatched(IReadOnlyList<DocumentSession> targets, bool rememberClosed)
+    {
+        if (targets.Count == 0)
+        {
+            return true;
+        }
+
+        if (targets.Count == 1)
+        {
+            return CloseSession(targets[0], rememberClosed);
+        }
+
+        if (_recordSession is not null
+            && targets.Any(session => ReferenceEquals(session, _recordSession)))
+        {
+            StopRecording();
+        }
+
+        // 保存確認だけ先に。実削除は後でまとめる。
+        foreach (var session in targets)
+        {
+            if (!_sessions.Contains(session))
+            {
+                continue;
+            }
+
+            if (!OfferSaveIfDirty(session))
+            {
+                return false;
+            }
+
+            if (session.Document.IsDirty && _playlistParked is not null
+                && !ReconcileDirtySessionForParkedPlaylist(session))
+            {
+                return false;
+            }
+        }
+
+        var drop = new List<DocumentSession>(targets.Count);
+        var seen = new HashSet<DocumentSession>();
+        foreach (var session in targets)
+        {
+            if (_sessions.Contains(session) && seen.Add(session))
+            {
+                drop.Add(session);
+            }
+        }
+
+        if (drop.Count == 0)
+        {
+            return true;
+        }
+
+        if (drop.Count == 1)
+        {
+            return CloseSession(drop[0], rememberClosed);
+        }
+
+        var dropSet = drop.ToHashSet();
+        var closingActive = _activeSession is { } active && dropSet.Contains(active);
+        DocumentSession? nextActive = null;
+        if (closingActive && _activeSession is { } closing)
+        {
+            CaptureActiveSessionView();
+            var activeIndex = _sessions.IndexOf(closing);
+            nextActive = FindNeighborSessionOutside(activeIndex, dropSet);
+        }
+
+        // 1件ずつ CloseSession したときと同じ復元インデックスになるよう、
+        // リストから除きながら Remember する（実際の _sessions はまだ触らない）。
+        if (rememberClosed)
+        {
+            var sim = _sessions.ToList();
+            foreach (var session in drop)
+            {
+                var index = sim.IndexOf(session);
+                if (index < 0)
+                {
+                    continue;
+                }
+
+                RememberClosedTab(session, index);
+                sim.RemoveAt(index);
+            }
+        }
+
+        foreach (var session in drop)
+        {
+            _selectedTabs.Remove(session);
+            if (ReferenceEquals(_tabSelectionAnchor, session))
+            {
+                _tabSelectionAnchor = null;
+            }
+        }
+
+        // CloseAllVstEditors／Save／Propagate は件数分呼ばない（バッチ版）。
+        ForgetVstInserts(drop, clearChain: !rememberClosed);
+
+        _sessions.RemoveAll(dropSet.Contains);
+
+        if (_sessions.Count == 0)
+        {
+            BindWorkspace(null);
+            ForgetClosedDocument();
+            NotifyWaveformSessionsChanged();
+            return true;
+        }
+
+        if (closingActive)
+        {
+            BindWorkspace(nextActive ?? _sessions[0]);
+        }
+        else
+        {
+            RebuildTabBar();
+            RefreshStatus();
+        }
+
+        SyncPlaylistSelectionLoudness();
+        NotifyWaveformSessionsChanged();
+        return true;
+    }
+
+    /// <summary>drop 以外で、index の右→左の順に最初のセッション。</summary>
+    private DocumentSession? FindNeighborSessionOutside(
+        int index,
+        HashSet<DocumentSession> drop)
+    {
+        for (var i = index + 1; i < _sessions.Count; i++)
+        {
+            if (!drop.Contains(_sessions[i]))
+            {
+                return _sessions[i];
+            }
+        }
+
+        for (var i = index - 1; i >= 0; i--)
+        {
+            if (!drop.Contains(_sessions[i]))
+            {
+                return _sessions[i];
+            }
+        }
+
+        return null;
     }
 
     /// <summary>全タブを選択する。タイル検索フィルター中は検索でヒットしたタブだけ選ぶ。</summary>
@@ -533,16 +694,19 @@ public partial class MainWindow
 
     private void CloseTabs(IReadOnlyList<DocumentSession> targets)
     {
-        RunCloseBatch(targets, () =>
+        if (targets.Count == 0)
         {
-            foreach (var session in targets)
-            {
-                if (!CloseSession(session))
-                {
-                    return;
-                }
-            }
-        });
+            return;
+        }
+
+        // 1件は従来どおり CloseSession（Ctrl+W／タブの×）。
+        if (targets.Count == 1)
+        {
+            RunCloseBatch(targets, () => CloseSession(targets[0]));
+            return;
+        }
+
+        RunCloseBatch(targets, () => CloseSessionsBatched(targets, rememberClosed: true));
     }
 
     private void OpenTabContextMenu(FrameworkElement anchor, DocumentSession session)
