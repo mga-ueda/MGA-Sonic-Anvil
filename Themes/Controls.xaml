@@ -1191,7 +1191,8 @@
     <Style x:Key="DarkCheckBoxStyle" TargetType="CheckBox">
         <Setter Property="Foreground" Value="{DynamicResource PrimaryForeBrush}" />
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderBrush" Value="{DynamicResource ChromeBorderBrush}" />
+        <!-- 枠は ChromeBorder より一段明るく（ChromeMid）。ホバーは従来どおり ControlHover。 -->
+        <Setter Property="BorderBrush" Value="{DynamicResource ChromeMidBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Padding" Value="6,0,0,0" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
