@@ -327,7 +327,10 @@ public partial class MainWindow
             }
             else if (_pitchShiftBusy || _pitchPreview.Previewing || _pitchCurveRendering)
             {
-                // Space プレビュー／本適用のレンダを奪わない。キャッシュができたあとに再スケジュールする。
+                // Space プレビュー／本適用のレンダを奪わない。終わったらもう一度メーター用に組む。
+                _pitchCurveLoudnessTimer ??= CreatePitchCurveLoudnessTimer();
+                _pitchCurveLoudnessTimer.Stop();
+                _pitchCurveLoudnessTimer.Start();
                 return;
             }
             else
@@ -871,15 +874,16 @@ public partial class MainWindow
 
     // --- プレビュー（本体 AudioPlayer へレンダリング済み音声を一時差し替え） ---
 
+    /// <summary>
+    /// ピッチ計算キャッシュだけ捨てる。波形プレビューは直前の結果を残し、
+    /// 数値↑↓のたびに元波形へチラつかないようにする（新しい結果が来たら差し替え）。
+    /// モード退出・無操作時のクリアは呼び出し側／ラウドネス更新側で行う。
+    /// </summary>
     private void InvalidatePitchCurveRenderCache()
     {
         _pitchCurveCachedAfterRange = null;
         _pitchCurveCachedPeak = 0f;
         _pitchCurveCacheKey = null;
-        if (_pitchCurveMode)
-        {
-            PrimaryWaveform.SetPreviewSamples(null, 0);
-        }
     }
 
     /// <summary>現在の設定でピッチ変換キャッシュが使えるか（すりガラス省略判定用）。</summary>
