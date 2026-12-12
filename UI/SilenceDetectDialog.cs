@@ -19,6 +19,7 @@ internal enum SilenceDetectAction
     CreateRegions = 1,
     CreateMarkers = 2,
     CreateHitPointMarkers = 3,
+    CreateNoiseMarkers = 4,
 }
 
 internal readonly record struct SilenceDetectDialogResult(
@@ -27,7 +28,7 @@ internal readonly record struct SilenceDetectDialogResult(
     SilenceDetectAction Action);
 
 /// <summary>
-/// 無音・ヒット検出。オープン／クローズしきい値とゲート時間を決め、削除／リージョン／マーカー／ヒットポイントを実行する。
+/// 無音・ヒット検出。オープン／クローズしきい値とゲート時間を決め、削除／リージョン／マーカー／ヒットを実行する。
 /// </summary>
 internal sealed class SilenceDetectDialog : Window
 {
@@ -64,11 +65,14 @@ internal sealed class SilenceDetectDialog : Window
     private readonly StackPanel _riseRow;
     private readonly Slider _riseSlider;
     private readonly TextBlock _riseValueText;
+    private readonly TextBlock _riseDefaultText;
     private readonly RoundedButton _applyButton;
     private readonly TimeScrollBar _timeScroll = new();
     private bool _syncingScroll;
     private SilenceDetectOptions _options;
     private bool _updatingText;
+    private SilenceDetectAction _uiAction;
+    private bool _actionUiReady;
 
     public SilenceDetectDialogResult Result { get; private set; }
 
@@ -80,33 +84,75 @@ internal sealed class SilenceDetectDialog : Window
         SilenceDetectOptions options,
         SilenceDetectAction action,
         bool allowsRegions,
-        bool selectionScoped)
+        bool selectionScoped,
+        int noiseDiagId = 0)
     {
-        var dialog = new SilenceDetectDialog(
-            document,
-            range,
-            channelMask,
-            options,
-            action,
-            allowsRegions,
-            selectionScoped)
+        EditorEnterDiag.NoiseSnap(
+            noiseDiagId,
+            "SilenceDetectDialog.Show.enter",
+            $"action={action}; selectionScoped={selectionScoped}; {EditorEnterDiag.FormatDocument(document)}; "
+            + $"range={range.StartFrame}-{range.EndFrame}");
+        SilenceDetectDialog dialog;
+        try
         {
-            Owner = owner,
-        };
-        WindowPaintReveal.EnsureRevealedForDialog(owner);
-        AcrylicDialogChrome.ShowDialog(dialog);
+            using (EditorEnterDiag.NoiseMeasure(noiseDiagId, "SilenceDetectDialog.ctor"))
+            {
+                dialog = new SilenceDetectDialog(
+                    document,
+                    range,
+                    channelMask,
+                    options,
+                    action,
+                    allowsRegions,
+                    selectionScoped,
+                    noiseDiagId)
+                {
+                    Owner = owner,
+                };
+            }
+        }
+        catch (Exception ex)
+        {
+            EditorEnterDiag.NoiseException("SilenceDetectDialog.ctor", ex, $"action={action}");
+            throw;
+        }
+
+        EditorEnterDiag.NoiseSnap(noiseDiagId, "SilenceDetectDialog.Show.beforeChrome");
+        try
+        {
+            WindowPaintReveal.EnsureRevealedForDialog(owner);
+            using (EditorEnterDiag.NoiseMeasure(noiseDiagId, "AcrylicDialogChrome.ShowDialog"))
+            {
+                AcrylicDialogChrome.ShowDialog(dialog);
+            }
+        }
+        catch (Exception ex)
+        {
+            EditorEnterDiag.NoiseException("SilenceDetectDialog.ShowDialog", ex);
+            throw;
+        }
+
+        EditorEnterDiag.NoiseSnap(
+            noiseDiagId,
+            "SilenceDetectDialog.Show.afterChrome",
+            $"accepted={dialog.Result.Accepted}; action={dialog.Result.Action}");
         return dialog.Result;
     }
 
-    private SilenceDetectDialog(
+    private readonly int _noiseDiagId;
+
+    /// <summary>テスト用。ShowDialog せず構築だけ検証する。</summary>
+    internal SilenceDetectDialog(
         AudioDocument document,
         WaveSelection range,
         int channelMask,
         SilenceDetectOptions options,
         SilenceDetectAction action,
         bool allowsRegions,
-        bool selectionScoped)
+        bool selectionScoped,
+        int noiseDiagId = 0)
     {
+        _noiseDiagId = noiseDiagId;
         _document = document;
         _range = range.Clamp(document.FrameCount);
         _channelMask = channelMask;
@@ -116,6 +162,20 @@ internal sealed class SilenceDetectDialog : Window
         {
             action = SilenceDetectAction.DeleteSilence;
         }
+
+        if (action == SilenceDetectAction.CreateNoiseMarkers)
+        {
+            action = SilenceDetectAction.DeleteSilence;
+        }
+
+        // SelectedAction / FormatRisePercent がラジオ生成前に触られても落ちないよう先に保持。
+        _uiAction = action;
+
+        EditorEnterDiag.NoiseMark(
+            _noiseDiagId,
+            "ctor.afterClamp",
+            $"action={action}; clampedRange={_range.StartFrame}-{_range.EndFrame}; "
+            + EditorEnterDiag.FormatDocument(document));
 
         Title = UiStrings.DialogSilenceDetectTitle;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -127,16 +187,36 @@ internal sealed class SilenceDetectDialog : Window
             ResizeMode.CanResizeWithGrip,
             SizeToContent.Height);
 
+        EditorEnterDiag.NoiseSnap(_noiseDiagId, "ctor.beforePreview");
         _preview = new SilenceDetectWavePreview
         {
-            Document = document,
-            Range = _range,
-            ChannelMask = channelMask,
-            Options = _options,
-            Height = DesignMetrics.From96(160),
-            MinHeight = DesignMetrics.From96(80),
-            VerticalAlignment = VerticalAlignment.Stretch,
+            NoiseDiagId = _noiseDiagId,
         };
+        try
+        {
+            using (EditorEnterDiag.NoiseMeasure(_noiseDiagId, "ctor.preview.Document"))
+            {
+                _preview.Document = document;
+            }
+
+            using (EditorEnterDiag.NoiseMeasure(_noiseDiagId, "ctor.preview.Range"))
+            {
+                _preview.Range = _range;
+            }
+
+            _preview.ChannelMask = channelMask;
+            _preview.Options = _options;
+            _preview.Height = DesignMetrics.From96(160);
+            _preview.MinHeight = DesignMetrics.From96(80);
+            _preview.VerticalAlignment = VerticalAlignment.Stretch;
+        }
+        catch (Exception ex)
+        {
+            EditorEnterDiag.NoiseException("ctor.preview.init", ex);
+            throw;
+        }
+
+        EditorEnterDiag.NoiseSnap(_noiseDiagId, "ctor.afterPreviewAssign");
         _preview.ThresholdChanged += OnPreviewThresholdChanged;
         _preview.KeepsChanged += OnPreviewKeepsChanged;
         _openWheelPreviewTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -166,42 +246,8 @@ internal sealed class SilenceDetectDialog : Window
         _postRollBox = CreateMsBox(_options.PostRollMs);
         _fadeInBox = CreateMsBox(_options.FadeInMs);
         _fadeOutBox = CreateMsBox(_options.FadeOutMs);
-        _riseSlider = CreateRiseSlider(_options.HitRisePercent);
-        _riseValueText = new TextBlock
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
-            MinWidth = DesignMetrics.From96(36),
-            Text = FormatRisePercent(_options.HitRisePercent),
-        };
-        var riseDefaultText = new TextBlock
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
-            Opacity = 0.55,
-            // 既定値の目安。スライダー値には追従しない。
-            Text = UiStrings.LabelHitPointRiseDefault(SilenceDetectOptions.DefaultHitRisePercent),
-        };
-        riseDefaultText.SetResourceReference(TextBlock.ForegroundProperty, "ChromeDimBrush");
 
-        WireDbBox(_openBox, open: true);
-        WireDbBox(_closeBox, open: false);
-        WireMsBox(_minGateBox);
-        WireMsBox(_minCloseBox);
-        WireMsBox(_preRollBox);
-        WireMsBox(_postRollBox);
-        WireMsBox(_fadeInBox);
-        WireMsBox(_fadeOutBox);
-        WireRiseSlider(_riseSlider);
-        _linkBox.Checked += (_, _) => OnLinkChanged(linked: true);
-        _linkBox.Unchecked += (_, _) => OnLinkChanged(linked: false);
-
-        _statusText = new TextBlock
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 0, 8),
-        };
-
+        // 感度％表示が SelectedAction（ラジオ）を参照するため、ラジオを先に作る。
         _deleteRadio = CreateRadio(
             UiStrings.LabelSilenceDetectDelete,
             action == SilenceDetectAction.DeleteSilence,
@@ -247,6 +293,42 @@ internal sealed class SilenceDetectDialog : Window
             SyncDependentEnabled();
         };
 
+        var initialRisePercent = _options.HitRisePercent;
+        _riseSlider = CreateRiseSlider(initialRisePercent);
+        _riseValueText = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0),
+            MinWidth = DesignMetrics.From96(36),
+            Text = FormatRisePercent(initialRisePercent),
+        };
+        _riseDefaultText = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0),
+            Opacity = 0.55,
+            Text = UiStrings.LabelHitPointRiseDefault(SilenceDetectOptions.DefaultHitRisePercent),
+        };
+        _riseDefaultText.SetResourceReference(TextBlock.ForegroundProperty, "ChromeDimBrush");
+
+        WireDbBox(_openBox, open: true);
+        WireDbBox(_closeBox, open: false);
+        WireMsBox(_minGateBox);
+        WireMsBox(_minCloseBox);
+        WireMsBox(_preRollBox);
+        WireMsBox(_postRollBox);
+        WireMsBox(_fadeInBox);
+        WireMsBox(_fadeOutBox);
+        WireRiseSlider(_riseSlider);
+        _linkBox.Checked += (_, _) => OnLinkChanged(linked: true);
+        _linkBox.Unchecked += (_, _) => OnLinkChanged(linked: false);
+
+        _statusText = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+
         var targetText = new TextBlock
         {
             Text = selectionScoped
@@ -265,7 +347,7 @@ internal sealed class SilenceDetectDialog : Window
         _minCloseRow = LabeledMsRow(UiStrings.LabelSilenceDetectMinClose, _minCloseBox);
         _preRollRow = LabeledMsRow(UiStrings.LabelSilenceDetectPreRoll, _preRollBox);
         _postRollRow = LabeledMsRow(UiStrings.LabelSilenceDetectPostRoll, _postRollBox);
-        _riseRow = LabeledRiseRow(UiStrings.LabelHitPointRise, _riseSlider, _riseValueText, riseDefaultText);
+        _riseRow = LabeledRiseRow(UiStrings.LabelHitPointRise, _riseSlider, _riseValueText, _riseDefaultText);
 
         var leftCol = new StackPanel { Margin = new Thickness(0, 0, 16, 0) };
         leftCol.Children.Add(_statusText);
@@ -363,11 +445,35 @@ internal sealed class SilenceDetectDialog : Window
 
             AppStorage.Save();
         };
-                        SyncDependentEnabled();
+        EditorEnterDiag.NoiseSnap(_noiseDiagId, "ctor.beforeSyncDependentEnabled", $"action={action}");
+        try
+        {
+            using (EditorEnterDiag.NoiseMeasure(_noiseDiagId, "ctor.SyncDependentEnabled"))
+            {
+                SyncDependentEnabled();
+            }
+        }
+        catch (Exception ex)
+        {
+            EditorEnterDiag.NoiseException("ctor.SyncDependentEnabled", ex, $"action={action}");
+            throw;
+        }
+
+        EditorEnterDiag.NoiseSnap(_noiseDiagId, "ctor.afterSyncDependentEnabled");
         Loaded += (_, _) =>
         {
-            RefreshStatusFromPreview();
-            SyncActionUi();
+            EditorEnterDiag.NoiseSnap(_noiseDiagId, "Loaded.start");
+            try
+            {
+                RefreshStatusFromPreview();
+                SyncActionUi();
+            }
+            catch (Exception ex)
+            {
+                EditorEnterDiag.NoiseException("Loaded.SyncActionUi", ex);
+                throw;
+            }
+
             // 未保存のときは 1080×543。保存済みのサイズがあればそれを使い、ここでは上書きしない。
             SizeToContent = SizeToContent.Manual;
             var contentHeight = ActualHeight;
@@ -390,7 +496,9 @@ internal sealed class SilenceDetectDialog : Window
 
             _openBox.Focus();
             _openBox.SelectAll();
+            EditorEnterDiag.NoiseSnap(_noiseDiagId, "Loaded.done");
         };
+        EditorEnterDiag.NoiseSnap(_noiseDiagId, "ctor.done");
     }
 
     private void OnBlankClickReleaseFieldFocus(object sender, MouseButtonEventArgs e)
@@ -486,10 +594,21 @@ internal sealed class SilenceDetectDialog : Window
     /// <summary>
     /// ラジオ選択に応じて意味のない項目を無効化。
     /// フェードは無音削除時のみ。次のゲートまでの最小時間は「全体」のみ（冒頭＆末尾は外側境界に影響しない）。
+    /// ヒットはマーカー打点専用。
     /// </summary>
     private void SyncDependentEnabled()
     {
-        var hitPoints = SelectedAction == SilenceDetectAction.CreateHitPointMarkers;
+        var nextAction = SelectedAction;
+        // 初回は保存済みオプションを枠に出すだけ。切替時だけ「前モード」の共有欄を退避する。
+        if (_actionUiReady && _uiAction != nextAction)
+        {
+            CommitModeSharedFieldsFor(_uiAction);
+        }
+
+        _uiAction = nextAction;
+        _actionUiReady = true;
+
+        var hitPoints = nextAction == SilenceDetectAction.CreateHitPointMarkers;
         var delete = SelectedAction == SilenceDetectAction.DeleteSilence;
         SetParamEnabled(_fadeInRow, _fadeInBox, delete && !hitPoints);
         SetParamEnabled(_fadeOutRow, _fadeOutBox, delete && !hitPoints);
@@ -497,6 +616,7 @@ internal sealed class SilenceDetectDialog : Window
         var entire = _entireRadio.IsChecked == true;
         SetParamEnabled(_minGateRow, _minGateBox, hitPoints || entire);
         SetParamEnabled(_riseRow, _riseSlider, hitPoints);
+        SetParamEnabled(_openRow, _openBox, true);
         SetParamEnabled(_minCloseRow, _minCloseBox, !hitPoints);
         SetParamEnabled(_preRollRow, _preRollBox, !hitPoints);
         SetParamEnabled(_postRollRow, _postRollBox, !hitPoints);
@@ -513,6 +633,9 @@ internal sealed class SilenceDetectDialog : Window
         RowLabel(_minGateRow).Text = hitPoints
             ? UiStrings.LabelHitPointMinGap
             : UiStrings.LabelSilenceDetectMinGate;
+        RowLabel(_riseRow).Text = UiStrings.LabelHitPointRise;
+        _riseDefaultText.Text = UiStrings.LabelHitPointRiseDefault(
+            SilenceDetectOptions.DefaultHitRisePercent);
 
         var linked = _linkBox.IsChecked == true;
         if (!hitPoints)
@@ -522,7 +645,23 @@ internal sealed class SilenceDetectDialog : Window
             _closeBox.Opacity = 1;
         }
 
-        _preview.HitPointMode = hitPoints;
+        PaintModeSharedBoxes();
+        EditorEnterDiag.NoiseMark(
+            _noiseDiagId,
+            "SyncDependentEnabled.applyPreviewModes",
+            $"nextAction={nextAction}; hitPoints={hitPoints}");
+        try
+        {
+            _preview.HitPointMode = hitPoints;
+        }
+        catch (Exception ex)
+        {
+            EditorEnterDiag.NoiseException(
+                "SyncDependentEnabled.previewModes",
+                ex,
+                $"hitPoints={hitPoints}");
+            throw;
+        }
     }
 
     private static void SetParamEnabled(StackPanel row, UIElement control, bool enabled)
@@ -538,6 +677,15 @@ internal sealed class SilenceDetectDialog : Window
     {
         get
         {
+            // ctor 途中（ラジオ代入前）は _uiAction を返す。
+            if (_deleteRadio is null
+                || _regionsRadio is null
+                || _markersRadio is null
+                || _hitPointsRadio is null)
+            {
+                return _uiAction;
+            }
+
             if (_allowsRegions && _regionsRadio.IsChecked == true)
             {
                 return SilenceDetectAction.CreateRegions;
@@ -592,10 +740,7 @@ internal sealed class SilenceDetectDialog : Window
             };
         }
 
-        if (TryParseMs(_minGateBox.Text, out var gate))
-        {
-            _options = _options with { MinGateMs = gate };
-        }
+        CommitModeSharedFields();
 
         if (TryParseMs(_minCloseBox.Text, out var minClose))
         {
@@ -622,28 +767,57 @@ internal sealed class SilenceDetectDialog : Window
             _options = _options with { FadeOutMs = fadeOut };
         }
 
-        _options = _options with
-        {
-            HitRisePercent = SilenceDetectOptions.ClampHitRisePercent((int)Math.Round(_riseSlider.Value)),
-        };
-
         _options = _options.Normalized();
         PaintBoxesFromOptions();
+    }
+
+    /// <summary>間隔欄とスライダーを、今の動作の専用フィールドへ書く。</summary>
+    private void CommitModeSharedFields() => CommitModeSharedFieldsFor(SelectedAction);
+
+    private void CommitModeSharedFieldsFor(SilenceDetectAction _)
+    {
+        if (_updatingText)
+        {
+            return;
+        }
+
+        if (TryParseMs(_minGateBox.Text, out var gate))
+        {
+            _options = _options with { MinGateMs = gate };
+        }
+
+        var percent = (int)Math.Round(_riseSlider.Value);
+        _options = _options with
+        {
+            HitRisePercent = SilenceDetectOptions.ClampHitRisePercent(percent),
+        };
     }
 
     private void PaintBoxesFromOptions()
     {
         _updatingText = true;
         PaintThresholdBoxesFromOptionsCore();
-        _minGateBox.Text = _options.MinGateMs.ToString(CultureInfo.InvariantCulture);
         _minCloseBox.Text = _options.MinCloseMs.ToString(CultureInfo.InvariantCulture);
         _preRollBox.Text = _options.PreRollMs.ToString(CultureInfo.InvariantCulture);
         _postRollBox.Text = _options.PostRollMs.ToString(CultureInfo.InvariantCulture);
         _fadeInBox.Text = _options.FadeInMs.ToString(CultureInfo.InvariantCulture);
         _fadeOutBox.Text = _options.FadeOutMs.ToString(CultureInfo.InvariantCulture);
+        PaintModeSharedBoxesCore();
+        _updatingText = false;
+    }
+
+    private void PaintModeSharedBoxes()
+    {
+        _updatingText = true;
+        PaintModeSharedBoxesCore();
+        _updatingText = false;
+    }
+
+    private void PaintModeSharedBoxesCore()
+    {
+        _minGateBox.Text = _options.MinGateMs.ToString(CultureInfo.InvariantCulture);
         _riseSlider.Value = _options.HitRisePercent;
         _riseValueText.Text = FormatRisePercent(_options.HitRisePercent);
-        _updatingText = false;
     }
 
     private void PaintThresholdBoxesFromOptions()
@@ -794,7 +968,7 @@ internal sealed class SilenceDetectDialog : Window
 
     private Slider CreateRiseSlider(int percent)
     {
-        percent = SilenceDetectOptions.ClampHitRisePercent(percent);
+        percent = ClampRisePercent(percent);
         var slider = new Slider
         {
             Minimum = SilenceDetectOptions.MinHitRisePercent,
@@ -822,16 +996,17 @@ internal sealed class SilenceDetectDialog : Window
             }
 
             // 表示％は即時。再検出はオープンスレッショルドのホイールと同じ 1 秒デバウンス。
-            var percent = SilenceDetectOptions.ClampHitRisePercent((int)Math.Round(slider.Value));
+            var percent = ClampRisePercent((int)Math.Round(slider.Value));
             _riseValueText.Text = FormatRisePercent(percent);
-            _options = _options.Normalized() with { HitRisePercent = percent };
+            CommitModeSharedFields();
+            _options = _options.Normalized();
             _openWheelPreviewTimer.Stop();
             _openWheelPreviewTimer.Start();
         };
         slider.PreviewMouseWheel += (_, e) =>
         {
             e.Handled = true;
-            var next = SilenceDetectOptions.ClampHitRisePercent(
+            var next = ClampRisePercent(
                 (int)Math.Round(slider.Value) + Math.Sign(e.Delta));
             if ((int)Math.Round(slider.Value) == next)
             {
@@ -842,8 +1017,11 @@ internal sealed class SilenceDetectDialog : Window
         };
     }
 
+    private static int ClampRisePercent(int percent) =>
+        SilenceDetectOptions.ClampHitRisePercent(percent);
+
     private static string FormatRisePercent(int percent) =>
-        SilenceDetectOptions.ClampHitRisePercent(percent).ToString(CultureInfo.InvariantCulture)
+        ClampRisePercent(percent).ToString(CultureInfo.InvariantCulture)
         + UiStrings.LabelPercent;
 
     private static StackPanel LabeledRiseRow(
@@ -1130,6 +1308,9 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
     private double _viewStart;
     private double _viewSpan = 1;
     private long _seekFrame = -1;
+
+    /// <summary>EditorEnterDiag のノイズ経路 id（0 なら無効）。</summary>
+    internal int NoiseDiagId { get; set; }
     private DispatcherTimer? _seekNudgeTimer;
     private int _seekNudgeDirection;
     private bool _seekNudgeRepeatStarted;
@@ -1164,6 +1345,10 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
                 return;
             }
 
+            EditorEnterDiag.NoiseMark(
+                NoiseDiagId,
+                "preview.HitPointMode",
+                $"from={_hitPointMode}; to={value}");
             _hitPointMode = value;
             RefreshKeepsFromEnvelope();
             MarkWaveDirty();
@@ -1176,6 +1361,10 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
         get => _document;
         set
         {
+            EditorEnterDiag.NoiseSnap(
+                NoiseDiagId,
+                "preview.Document.set",
+                EditorEnterDiag.FormatDocument(value));
             _document = value;
             ResetView();
             RefreshDisplayGain();
@@ -1190,6 +1379,10 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
         get => _range;
         set
         {
+            EditorEnterDiag.NoiseMark(
+                NoiseDiagId,
+                "preview.Range.set",
+                $"{value.StartFrame}-{value.EndFrame}");
             _range = value;
             ResetView();
             RefreshDisplayGain();
@@ -2334,7 +2527,23 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
         var sampleFrames = end - start;
         var traceSamples = WaveformView.IsPolylineZoom(sampleFrames, pxW);
         var count = traceSamples ? 0 : FillVisibleColumns(pxW, start, end);
-        var bitmap = new WriteableBitmap(pxW, pxH, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32, null);
+        EditorEnterDiag.NoiseMark(
+            NoiseDiagId,
+            "preview.EnsureWaveBitmap",
+            $"px={pxW}x{pxH}; bytes≈{pxW * pxH * 4L}; viewFrames={sampleFrames}; cols={count}");
+        WriteableBitmap bitmap;
+        try
+        {
+            bitmap = new WriteableBitmap(pxW, pxH, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32, null);
+        }
+        catch (Exception ex)
+        {
+            EditorEnterDiag.NoiseException(
+                "preview.EnsureWaveBitmap.alloc",
+                ex,
+                $"px={pxW}x{pxH}");
+            throw;
+        }
         var wave = ToPbgra(Theme.Get("SilenceDetectWaveFillBrush"));
         bitmap.Lock();
         unsafe
@@ -2854,6 +3063,10 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
     /// <summary>塗りの区間は適用と同じ検出。最小ゲート、クローズ時間、プリ／ポストロールを含む。</summary>
     private void RefreshKeepsFromEnvelope()
     {
+        EditorEnterDiag.NoiseMark(
+            NoiseDiagId,
+            "preview.RefreshKeepsFromEnvelope",
+            $"hit={_hitPointMode}; range={_range.StartFrame}-{_range.EndFrame}");
         if (_hitPointMode)
         {
             RefreshHitPoints();
@@ -2868,18 +3081,32 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
             return;
         }
 
-        _keeps = SilenceDetect.CollectKeepSpans(
-            _document.Interleaved,
-            _document.Channels,
-            _range.StartFrame,
-            _range.EndFrame,
-            _document.SampleRate,
-            _channelMask,
-            _options);
+        try
+        {
+            using (EditorEnterDiag.NoiseMeasure(
+                       NoiseDiagId,
+                       "preview.CollectKeepSpans",
+                       $"frames={_range.Length}; ch={_document.Channels}"))
+            {
+                _keeps = SilenceDetect.CollectKeepSpans(
+                    _document.Interleaved,
+                    _document.Channels,
+                    _range.StartFrame,
+                    _range.EndFrame,
+                    _document.SampleRate,
+                    _channelMask,
+                    _options);
+            }
+        }
+        catch (Exception ex)
+        {
+            EditorEnterDiag.NoiseException("preview.CollectKeepSpans", ex);
+            _keeps = [];
+        }
+
         KeepsChanged?.Invoke();
     }
 
-    /// <summary>プレビューの縦線は適用時と同じ検出結果。</summary>
     private void RefreshHitPoints()
     {
         _keeps = [];
@@ -2890,14 +3117,29 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
             return;
         }
 
-        _hitFrames = HitPointDetect.CollectFrames(
-            _document.Interleaved,
-            _document.Channels,
-            _range.StartFrame,
-            _range.EndFrame,
-            _document.SampleRate,
-            _channelMask,
-            _options);
+        try
+        {
+            using (EditorEnterDiag.NoiseMeasure(
+                       NoiseDiagId,
+                       "preview.HitPointDetect.CollectFrames",
+                       $"frames={_range.Length}"))
+            {
+                _hitFrames = HitPointDetect.CollectFrames(
+                    _document.Interleaved,
+                    _document.Channels,
+                    _range.StartFrame,
+                    _range.EndFrame,
+                    _document.SampleRate,
+                    _channelMask,
+                    _options);
+            }
+        }
+        catch (Exception ex)
+        {
+            EditorEnterDiag.NoiseException("preview.HitPointDetect.CollectFrames", ex);
+            _hitFrames = [];
+        }
+
         KeepsChanged?.Invoke();
     }
 }

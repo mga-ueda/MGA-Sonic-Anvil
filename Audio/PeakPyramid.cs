@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using NAudio.Wave;
 
 namespace MgaSonicAnvil.Audio;
 
@@ -121,9 +122,20 @@ internal sealed class PeakPyramid
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var gate = PathDecodeGate(path);
         gate.Wait(cancellationToken);
+        WaveStream? stream = null;
         try
         {
-            using var stream = AudioCodec.OpenPlaybackStream(path);
+            stream = AudioCodec.OpenPlaybackStream(path);
+            using var cancelReg = cancellationToken.Register(static state =>
+            {
+                try
+                {
+                    ((WaveStream?)state)?.Dispose();
+                }
+                catch
+                {
+                }
+            }, stream);
             var format = stream.WaveFormat;
             var channels = Math.Max(1, format.Channels);
             var frames = AudioCodec.EstimateStreamFrameCount(stream);
@@ -136,6 +148,14 @@ internal sealed class PeakPyramid
         }
         finally
         {
+            try
+            {
+                stream?.Dispose();
+            }
+            catch
+            {
+            }
+
             gate.Release();
         }
     }
@@ -153,9 +173,20 @@ internal sealed class PeakPyramid
         barCount = Math.Clamp(barCount, 1, PlaylistBarCountMax);
         var gate = PathDecodeGate(path);
         gate.Wait(cancellationToken);
+        WaveStream? stream = null;
         try
         {
-            using var stream = AudioCodec.OpenPlaybackStream(path);
+            stream = AudioCodec.OpenPlaybackStream(path);
+            using var cancelReg = cancellationToken.Register(static state =>
+            {
+                try
+                {
+                    ((WaveStream?)state)?.Dispose();
+                }
+                catch
+                {
+                }
+            }, stream);
             var format = stream.WaveFormat;
             var channels = Math.Max(1, format.Channels);
             var frames = AudioCodec.EstimateStreamFrameCount(stream);
@@ -168,6 +199,14 @@ internal sealed class PeakPyramid
         }
         finally
         {
+            try
+            {
+                stream?.Dispose();
+            }
+            catch
+            {
+            }
+
             gate.Release();
         }
     }

@@ -49,6 +49,36 @@ public sealed class LibraryDeferredLoadTests
         Assert.True(AudioCodec.CanStreamPlay(Path.ChangeExtension(path, ".m4a")));
     }
 
+    [Fact]
+    public void TryUnloadPcmForPlaylistPark_DropsPcmKeepsLength()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"mga-unload-{Guid.NewGuid():N}.wav");
+        try
+        {
+            WriteMonoToneWave(path, sampleRate: 8000, frames: 16000, frequency: 440);
+            var document = AudioCodec.Load(path, buildPeaks: true);
+            Assert.False(document.IsDeferredLoad);
+            Assert.False(document.IsStreamPlayback);
+            Assert.False(document.IsDirty);
+            Assert.True(document.Interleaved.Length > 0);
+            Assert.False(document.Peaks.IsEmpty);
+
+            Assert.True(document.TryUnloadPcmForPlaylistPark());
+            Assert.True(document.IsStreamPlayback);
+            Assert.False(document.IsDeferredLoad);
+            Assert.Empty(document.Interleaved);
+            Assert.True(document.Peaks.IsEmpty);
+            Assert.Equal(16000, document.FrameCount);
+            Assert.Equal(8000, document.SampleRate);
+
+            Assert.False(document.TryUnloadPcmForPlaylistPark());
+        }
+        finally
+        {
+            TryDelete(path);
+        }
+    }
+
     [Theory]
     [InlineData(8000)]
     [InlineData(11025)]

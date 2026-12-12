@@ -35,12 +35,14 @@ internal sealed partial class LibraryBrowserView
         var generation = ++_playlistWaveGeneration;
         var token = cts.Token;
         SetPlaylistWaveBusy(true);
-        _ = RunPlaylistWaveformsAsync(generation, token);
+        _playlistWaveTask = RunPlaylistWaveformsAsync(generation, token);
     }
 
     private void CancelPlaylistWaveforms(bool clearBusy = true)
     {
         _playlistWaveGeneration++;
+        // ファイル単位のデコード完了は待たない。
+        _playlistWaveTask = null;
         if (_playlistWaveCts is null)
         {
             if (clearBusy)
@@ -256,10 +258,11 @@ internal sealed partial class LibraryBrowserView
             _playlistWaveCts = null;
         }
 
+        _playlistWaveTask = null;
         SetPlaylistWaveBusy(false);
     }
 
-    /// <summary>プレイヤー退出時など。波形／ラウドネスの裏仕事を止める。</summary>
+    /// <summary>プレイヤー退出時など。波形／ラウドネスの裏仕事を止める（ファイル完了は待たない）。</summary>
     internal void CancelPlaylistBackgroundWork()
     {
         CancelPlaylistWaveforms(clearBusy: true);
@@ -282,12 +285,14 @@ internal sealed partial class LibraryBrowserView
         var generation = ++_playlistLoudnessGeneration;
         var token = cts.Token;
         SetPlaylistLoudnessBusy(true);
-        _ = RunPlaylistLoudnessAsync(generation, token);
+        _playlistLoudnessTask = RunPlaylistLoudnessAsync(generation, token);
     }
 
     private void CancelPlaylistLoudness(bool clearBusy = true)
     {
         _playlistLoudnessGeneration++;
+        // 進行中 Task の完了は待たない。ストリーム破棄で即中断させる。
+        _playlistLoudnessTask = null;
         if (_playlistLoudnessCts is null)
         {
             if (clearBusy)
@@ -528,6 +533,7 @@ internal sealed partial class LibraryBrowserView
             _playlistLoudnessCts = null;
         }
 
+        _playlistLoudnessTask = null;
         SetPlaylistLoudnessBusy(false);
     }
 

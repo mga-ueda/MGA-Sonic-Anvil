@@ -112,6 +112,9 @@ public partial class MainWindow
     /// </summary>
     private bool _deferVstInsertSyncForEditorEnter;
 
+    /// <summary>プレイヤー→エディタ進入の診断ログ id（<see cref="EditorEnterDiag"/>）。</summary>
+    private int _editorEnterDiagId;
+
     /// <summary>
     /// 直前の ApplyLibraryChrome がプレイヤー表示だったか。
     /// 全画面トグルなど同モード内の再適用で Leave／Enter を繰り返さない。
@@ -388,8 +391,14 @@ public partial class MainWindow
         }
         else if (leftLibrary)
         {
+            var diag = _editorEnterDiagId;
+            EditorEnterDiag.Mark(diag, "ApplyLibraryChrome.leftLibrary");
             // エディタへ出るとき進行中のプレイリスト計測を止める（復帰時に世代だけ進んで空振りしない）。
-            LibraryBrowser.CancelPlaylistBackgroundWork();
+            using (EditorEnterDiag.Measure(diag, "ApplyLibraryChrome.CancelPlaylistBackgroundWork"))
+            {
+                LibraryBrowser.CancelPlaylistBackgroundWork();
+            }
+
             // 抜けるときの Persist（SetWaveformMaximizeMode）より先にフラグを消すと
             // 映像サイズが F9 ミニマム枠へ書かれるので、位置だけ残してから消す。
             if (_videoLaunchPlacement)
@@ -408,6 +417,7 @@ public partial class MainWindow
             LibraryBrowser.SetCheckSelectMode(false, raise: false);
             // ヘッダ構造スプリッター位置もモード限り。
             LibraryBrowser.ClearHeaderStructureUserLayout();
+            EditorEnterDiag.Mark(diag, "LeaveLibraryMaximizeAsync.schedule");
             _ = LeaveLibraryMaximizeAsync();
             if (_videoLaunchPlacement)
             {
@@ -724,15 +734,25 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// プレイヤー退出。再生は先に止めてからクロームを戻し、そのあとフル PCM へ昇格する。
+    /// プレイヤー退出。再生は先に止めてからクロームを戻し、フル PCM は裏で昇格する。
     /// 133px 帯のままだとタイルが収まらず 1 本に落ちるので、レイアウト後に並べ直す。
-    /// 優先: アクティブ PCM → 波形表示 →（再生可能）→ 他タブ昇格／プラグイン復元は後追い。
+    /// 優先: エディタ UI → 仮波形 →（再生可能は Space 時に PCM 待ち）→ アクティブ PCM → 他タブ／プラグイン。
     /// </summary>
     private async Task LeaveLibraryMaximizeAsync()
     {
+        var diag = _editorEnterDiagId;
         var active = _activeSession;
-        CancelLibraryPeakJobs();
-        CancelLibraryGapless();
+        EditorEnterDiag.Snap(
+            diag,
+            "LeaveLibraryMaximizeAsync.enter",
+            $"sessions={_sessions.Count}; needsPcm={active is not null && LibraryPlayerMode.NeedsEditorPcmUpgrade(active.Document)}; "
+            + $"{DescribePlaylistParkPcm()}; {EditorEnterDiag.FormatDocument(active?.Document)}");
+        using (EditorEnterDiag.Measure(diag, "CancelLibraryPeakJobs"))
+        {
+            CancelLibraryPeakJobs();
+            CancelLibraryGapless();
+        }
+
         if (active is not null)
         {
             active.PlayheadFrame = Waveform.PlayheadFrame;
@@ -742,52 +762,102 @@ public partial class MainWindow
         _deferVstInsertSyncForEditorEnter = true;
         // ApplyLayoutPreset の ShowLayoutModeToast より前に記録する（後で世代が進んだか見る）。
         _editorEnterToastEpochBaseline = _layoutModeToastEpoch;
+        var pendingActivePcm = false;
         try
         {
             // レイアウトと波形の初回描画を、フルデコードより先に通す。
             // この Loaded より前に ApplyLayoutPreset が窓位置まで終え、pending トーストを予約する。
-            await Dispatcher.InvokeAsync(static () => { }, DispatcherPriority.Loaded);
+            using (EditorEnterDiag.Measure(diag, "await.Dispatcher.Loaded"))
+            {
+                await Dispatcher.InvokeAsync(static () => { }, DispatcherPriority.Loaded);
+            }
+
             if (IsLibraryMaximized)
             {
+                EditorEnterDiag.End(diag, "aborted", "backToLibrary.afterLoaded");
+                _editorEnterDiagId = 0;
                 return;
             }
 
             // F11 非全画面など、窓復元後の寸法が効いてからモード名を出す。
-            FlushPendingLayoutModeToast();
-
-            // 音が出るために必要なアクティブだけ先にフル PCM へ。
-            if (active is not null
-                && ReferenceEquals(active, _activeSession)
-                && LibraryPlayerMode.NeedsEditorPcmUpgrade(active.Document))
+            using (EditorEnterDiag.Measure(diag, "FlushPendingLayoutModeToast"))
             {
-                await EnsureLibrarySessionLoadedAsync(active).ConfigureAwait(true);
-                if (IsLibraryMaximized)
-                {
-                    return;
-                }
+                FlushPendingLayoutModeToast();
             }
 
-            RestoreLibrarySuspendedTileArrange();
-            UpgradeLibraryPeaksForEditor();
+            // モノラル包絡のまま先に塗るとステレオへ描き直される。PCM があるタブは先に作り直す。
+            EditorEnterDiag.Snap(
+                diag,
+                "EnsureEditorPeaksBeforePaint.before",
+                EditorEnterDiag.FormatDocument(active?.Document));
+            using (EditorEnterDiag.Measure(diag, "EnsureEditorPeaksBeforePaint"))
+            {
+                await EnsureEditorPeaksBeforeFirstPaintAsync(active).ConfigureAwait(true);
+            }
 
-            // タイル構築やウィンドウ寸法の復元よりピーク完了が先だと、空の Primary へ描いて終わることがある。
-            // アクティブを載せ直してから、レイアウト確定後にもう一度描く。
-            RebindActiveWaveformAfterLibraryLeave();
-            ForEachWaveform(view => view.Refresh());
-            Overview.Refresh();
-            ScheduleEditorWaveformPaint();
+            EditorEnterDiag.Snap(
+                diag,
+                "EnsureEditorPeaksBeforePaint.after",
+                EditorEnterDiag.FormatDocument(active?.Document));
 
-            // 波形描画を通し、スペース等で再生できる状態を先に作る。
-            await Dispatcher.InvokeAsync(static () => { }, DispatcherPriority.ContextIdle);
             if (IsLibraryMaximized)
             {
+                EditorEnterDiag.End(diag, "aborted", "backToLibrary.afterEditorPeaks");
+                _editorEnterDiagId = 0;
+                return;
+            }
+
+            // フル PCM 完了を待たず、エディタ枠と仮波形を先に出す。
+            EditorEnterDiag.Snap(
+                diag,
+                "RestoreRebindPaint.before",
+                EditorEnterDiag.FormatDocument(active?.Document));
+            using (EditorEnterDiag.Measure(diag, "RestoreRebindPaint"))
+            {
+                RestoreLibrarySuspendedTileArrange();
+                RebindActiveWaveformAfterLibraryLeave();
+                ForEachWaveform(view => view.Refresh());
+                Overview.Refresh();
+                ScheduleEditorWaveformPaint();
+            }
+
+            EditorEnterDiag.Snap(
+                diag,
+                "RestoreRebindPaint.after",
+                EditorEnterDiag.FormatDocument(active?.Document));
+
+            // 波形描画を通し、モード切替の体感を先に終わらせる。
+            using (EditorEnterDiag.Measure(diag, "await.Dispatcher.ContextIdle"))
+            {
+                await Dispatcher.InvokeAsync(static () => { }, DispatcherPriority.ContextIdle);
+            }
+
+            if (IsLibraryMaximized)
+            {
+                EditorEnterDiag.End(diag, "aborted", "backToLibrary.afterContextIdle");
+                _editorEnterDiagId = 0;
                 return;
             }
 
             // ラック表示用のメタだけ先に載せる（エンジン load はしない）。
-            foreach (var session in _sessions)
+            using (EditorEnterDiag.Measure(diag, "ApplyDefaultVstInserts.meta"))
             {
-                ApplyDefaultVstInserts(session);
+                foreach (var session in _sessions)
+                {
+                    ApplyDefaultVstInserts(session);
+                }
+            }
+
+            pendingActivePcm = active is not null
+                && ReferenceEquals(active, _activeSession)
+                && LibraryPlayerMode.NeedsEditorPcmUpgrade(active.Document);
+            EditorEnterDiag.Mark(diag, "uiReady", $"pendingActivePcm={pendingActivePcm}");
+            if (!pendingActivePcm)
+            {
+                using (EditorEnterDiag.Measure(diag, "UpgradeLibraryPeaksForEditor"))
+                {
+                    UpgradeLibraryPeaksForEditor();
+                }
             }
         }
         finally
@@ -801,14 +871,73 @@ public partial class MainWindow
             }
         }
 
-        if (!IsLibraryMaximized)
-        {
-            // 他タブ PCM とプラグイン実体は再生を妨げないよう後ろへ。
-            ScheduleEditorEnterBackgroundWork(active);
-        }
-        else
+        if (IsLibraryMaximized)
         {
             _deferVstInsertSyncForEditorEnter = false;
+            return;
+        }
+
+        if (pendingActivePcm && active is not null)
+        {
+            // アクティブ PCM を裏で上げ、終わってから他タブ／VST を続ける（ディスク競合を避ける）。
+            EditorEnterDiag.Mark(diag, "UpgradeActiveEditorPcm.schedule");
+            _ = UpgradeActiveEditorPcmThenBackgroundAsync(active);
+            return;
+        }
+
+        EditorEnterDiag.End(diag, "uiDone.noPcmUpgrade", $"sessions={_sessions.Count}");
+        _editorEnterDiagId = 0;
+        ScheduleEditorEnterBackgroundWork(active);
+    }
+
+    /// <summary>
+    /// エディタ進入後のアクティブ PCM 昇格。UI は先に出済み。完了後に本波形へ差し替え、他タブを続ける。
+    /// </summary>
+    private async Task UpgradeActiveEditorPcmThenBackgroundAsync(DocumentSession active)
+    {
+        var diag = _editorEnterDiagId;
+        try
+        {
+            using (EditorEnterDiag.Measure(
+                       diag,
+                       "EnsureLibrarySessionLoadedAsync.active",
+                       Path.GetFileName(active.Document.SourcePath ?? "")))
+            {
+                await EnsureLibrarySessionLoadedAsync(active).ConfigureAwait(true);
+            }
+
+            if (IsLibraryMaximized || !ReferenceEquals(_activeSession, active))
+            {
+                EditorEnterDiag.End(diag, "aborted", "duringActivePcmUpgrade");
+                _editorEnterDiagId = 0;
+                return;
+            }
+
+            using (EditorEnterDiag.Measure(diag, "RebindAfterActivePcm"))
+            {
+                RebindActiveWaveformAfterLibraryLeave();
+                ForEachWaveform(view => view.Refresh());
+                Overview.Refresh();
+                ScheduleEditorWaveformPaint();
+                UpgradeLibraryPeaksForEditor();
+            }
+
+            EditorEnterDiag.End(
+                diag,
+                "activePcmDone",
+                $"frames={active.Document.FrameCount}; deferred={active.Document.IsDeferredLoad}; stream={active.Document.IsStreamPlayback}");
+            _editorEnterDiagId = 0;
+        }
+        finally
+        {
+            if (!IsLibraryMaximized)
+            {
+                ScheduleEditorEnterBackgroundWork(active);
+            }
+            else
+            {
+                _deferVstInsertSyncForEditorEnter = false;
+            }
         }
     }
 
@@ -1219,6 +1348,7 @@ public partial class MainWindow
 
     private void UpgradeLibraryPeaksForEditor()
     {
+        var queued = 0;
         foreach (var session in _sessions)
         {
             if (!LibraryPlayerMode.NeedsEditorPeakUpgrade(session.Document))
@@ -1226,8 +1356,131 @@ public partial class MainWindow
                 continue;
             }
 
+            EditorEnterDiag.Note(
+                "UpgradeLibraryPeaksForEditor.queue",
+                EditorEnterDiag.FormatDocument(session.Document));
             _ = FillLibraryPeaksAsync(session);
+            queued++;
         }
+
+        EditorEnterDiag.Note($"UpgradeLibraryPeaksForEditor.done", $"queued={queued}");
+    }
+
+    /// <summary>
+    /// プレイヤー退出のクロム切替より前に呼ぶ。SeekAndSelectOnly 解除後の初回描画が
+    /// モノラル包絡のまま走らないよう、PCM があるアクティブ文書のピークを同期で作り直す。
+    /// </summary>
+    private void UpgradeActivePeaksForEditorEnterSync()
+    {
+        var active = _activeSession;
+        if (active is null)
+        {
+            return;
+        }
+
+        var document = active.Document;
+        if (!LibraryPlayerMode.NeedsEditorPeakUpgrade(document)
+            || document.IsDeferredLoad
+            || document.IsStreamPlayback
+            || document.Interleaved.Length == 0
+            || document.SampleCount <= 0)
+        {
+            EditorEnterDiag.Note(
+                "UpgradeActivePeaksForEditorEnterSync.skip",
+                EditorEnterDiag.FormatDocument(document));
+            return;
+        }
+
+        var interleaved = document.Interleaved;
+        var channels = document.Channels;
+        var sampleCount = document.SampleCount;
+        EditorEnterDiag.NoteSnap(
+            "UpgradeActivePeaksForEditorEnterSync.build",
+            $"ch={channels}; samples={sampleCount}; path={Path.GetFileName(document.SourcePath ?? "")}");
+        try
+        {
+            // UI スレッドを数 100ms 止めても、クロム後のモノ→ステレオ点滅よりマシ。
+            var peaks = Task.Run(() => PeakPyramid.Build(interleaved, channels, sampleCount))
+                .GetAwaiter()
+                .GetResult();
+            document.ReplacePeaks(peaks);
+            EditorEnterDiag.NoteSnap(
+                "UpgradeActivePeaksForEditorEnterSync.done",
+                EditorEnterDiag.FormatDocument(document));
+        }
+        catch (OutOfMemoryException ex)
+        {
+            EditorEnterDiag.Exception("UpgradeActivePeaksForEditorEnterSync.OOM", ex);
+            // 不一致モノラルを出さない。空ピークならレーンガイドのみ。
+            document.ReplacePeaks(PeakPyramid.Empty);
+        }
+        catch (Exception ex)
+        {
+            EditorEnterDiag.Exception("UpgradeActivePeaksForEditorEnterSync", ex);
+            document.ReplacePeaks(PeakPyramid.Empty);
+        }
+    }
+
+    /// <summary>
+    /// LeaveLibraryMaximizeAsync 内の安全網。クロム前の同期昇格で済んでいれば no-op。
+    /// </summary>
+    private async Task EnsureEditorPeaksBeforeFirstPaintAsync(DocumentSession? active)
+    {
+        if (active is null)
+        {
+            return;
+        }
+
+        var document = active.Document;
+        if (!LibraryPlayerMode.NeedsEditorPeakUpgrade(document)
+            || document.IsDeferredLoad
+            || document.IsStreamPlayback
+            || document.Interleaved.Length == 0
+            || document.SampleCount <= 0)
+        {
+            return;
+        }
+
+        var interleaved = document.Interleaved;
+        var channels = document.Channels;
+        var sampleCount = document.SampleCount;
+        EditorEnterDiag.NoteSnap(
+            "EnsureEditorPeaksBeforePaint.build",
+            $"ch={channels}; samples={sampleCount}; path={Path.GetFileName(document.SourcePath ?? "")}; "
+            + EditorEnterDiag.FormatDocument(document));
+        PeakPyramid peaks;
+        try
+        {
+            peaks = await Task.Run(
+                    () => PeakPyramid.Build(interleaved, channels, sampleCount))
+                .ConfigureAwait(true);
+        }
+        catch (OutOfMemoryException ex)
+        {
+            EditorEnterDiag.Exception("EnsureEditorPeaksBeforePaint.OOM", ex);
+            return;
+        }
+        catch (Exception ex)
+        {
+            EditorEnterDiag.Exception("EnsureEditorPeaksBeforePaint.Build", ex);
+            return;
+        }
+
+        if (IsLibraryMaximized
+            || !ReferenceEquals(active.Document, document)
+            || !ReferenceEquals(_activeSession, active))
+        {
+            EditorEnterDiag.Note(
+                "EnsureEditorPeaksBeforePaint.skippedApply",
+                $"libraryMax={IsLibraryMaximized}; docSame={ReferenceEquals(active.Document, document)}; "
+                + $"activeSame={ReferenceEquals(_activeSession, active)}");
+            return;
+        }
+
+        EditorEnterDiag.Note(
+            "EnsureEditorPeaksBeforePaint.ReplacePeaks",
+            $"builtPeakCh={peaks.Channels}; builtFrames={peaks.FrameCount}");
+        document.ReplacePeaks(peaks);
     }
 
     private void RefreshTransportCommandsEnabled()
@@ -1413,6 +1666,52 @@ public partial class MainWindow
 
         LibraryBrowser.SetSessions(_sessions, _activeSession);
         ShowLibraryArtworkOrClear(_activeSession);
+    }
+
+    /// <summary>ノイズ検出ダイアログ直前の退避プレイリスト PCM 残存状況。</summary>
+    private string DescribePlaylistParkPcm()
+    {
+        var parked = _playlistParked;
+        if (parked is null || parked.Length == 0)
+        {
+            return "parked=0";
+        }
+
+        var withPcm = 0;
+        var withPeaks = 0;
+        var deferred = 0;
+        var stream = 0;
+        long pcmBytes = 0;
+        foreach (var session in parked)
+        {
+            var document = session.Document;
+            if (document.IsDeferredLoad)
+            {
+                deferred++;
+            }
+
+            if (document.IsStreamPlayback)
+            {
+                stream++;
+            }
+
+            var samples = document.Interleaved.Length;
+            if (samples > 0)
+            {
+                withPcm++;
+                pcmBytes += samples * 4L;
+            }
+
+            if (!document.Peaks.IsEmpty)
+            {
+                withPeaks++;
+            }
+        }
+
+        return
+            $"parked={parked.Length}; withPcm={withPcm}; withPeaks={withPeaks}; "
+            + $"deferred={deferred}; stream={stream}; "
+            + $"parkPcmMB={(pcmBytes / (1024.0 * 1024.0)).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}";
     }
 
     /// <summary>抜ける前のプレイリストを戻す。エディタで開いているファイルも残す。</summary>
@@ -1602,9 +1901,11 @@ public partial class MainWindow
         }
 
         // 抜けが確定してから未編集をまとめて外す。
+        // プレイリスト退避（_playlistParked）前提なので RememberClosed／ForgetVst はしない。
+        // 旧 DropLibrarySessionsFast は件数分 CloseAllVstEditors し、100曲超で数十秒かかった。
         if (clean.Count > 0)
         {
-            DropLibrarySessionsFast(clean);
+            DetachSessionsForPlaylistPark(clean);
         }
 
         ApplyLibraryHandoffSelection(keep, current);
@@ -1618,32 +1919,109 @@ public partial class MainWindow
 
     private void DropLibrarySessionsFast(IReadOnlyList<DocumentSession> drop)
     {
+        var clearId = PlaylistClearDiag.ActiveId;
         var dropSet = drop as HashSet<DocumentSession> ?? [.. drop];
-        for (var i = _sessions.Count - 1; i >= 0; i--)
+        using (PlaylistClearDiag.Measure(clearId, "DropLibrarySessionsFast", $"drop={dropSet.Count}"))
         {
-            var session = _sessions[i];
-            if (!dropSet.Contains(session))
+            for (var i = _sessions.Count - 1; i >= 0; i--)
             {
+                var session = _sessions[i];
+                if (!dropSet.Contains(session))
+                {
+                    continue;
+                }
+
+                _selectedTabs.Remove(session);
+                if (ReferenceEquals(_tabSelectionAnchor, session))
+                {
+                    _tabSelectionAnchor = null;
+                }
+
+                var pathName = Path.GetFileName(session.Document.SourcePath ?? "");
+                var sw = Stopwatch.StartNew();
+                if (!session.Document.IsDeferredLoad)
+                {
+                    RememberClosedTab(session, i);
+                    ForgetVstInserts(session, clearChain: false);
+                }
+                else
+                {
+                    ForgetVstInserts(session);
+                }
+
+                sw.Stop();
+                PlaylistClearDiag.Mark(
+                    clearId,
+                    "DropLibrarySessionsFast.session",
+                    $"i={i}; path={pathName}; "
+                    + $"self={sw.Elapsed.TotalMilliseconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}ms");
+
+                _sessions.RemoveAt(i);
+            }
+        }
+    }
+
+    /// <summary>
+    /// エディタ持ち込み時に、退避プレイリストへ残すセッションを _sessions から外すだけ。
+    /// VST エディタを件数分開閉しない（CloseAllVstEditors の連打を避ける）。
+    /// 退避側は PCM／ピークを解放し、ノイズ検出などでの OOM を防ぐ。
+    /// </summary>
+    private void DetachSessionsForPlaylistPark(IReadOnlyList<DocumentSession> drop)
+    {
+        if (drop.Count == 0)
+        {
+            return;
+        }
+
+        var dropSet = drop as HashSet<DocumentSession> ?? [.. drop];
+        EditorEnterDiag.NoteSnap(
+            "DetachSessionsForPlaylistPark",
+            $"drop={dropSet.Count}; before={_sessions.Count}");
+        var kept = new List<DocumentSession>(Math.Max(0, _sessions.Count - dropSet.Count));
+        var unloaded = 0;
+        var skippedDirty = 0;
+        var keptWithPcm = 0;
+        foreach (var session in _sessions)
+        {
+            if (dropSet.Contains(session))
+            {
+                _selectedTabs.Remove(session);
+                if (ReferenceEquals(_tabSelectionAnchor, session))
+                {
+                    _tabSelectionAnchor = null;
+                }
+
+                if (session.Document.IsDirty)
+                {
+                    skippedDirty++;
+                }
+
+                if (session.Document.TryUnloadPcmForPlaylistPark())
+                {
+                    unloaded++;
+                }
+
                 continue;
             }
 
-            _selectedTabs.Remove(session);
-            if (ReferenceEquals(_tabSelectionAnchor, session))
+            if (session.Document.Interleaved.Length > 0)
             {
-                _tabSelectionAnchor = null;
+                keptWithPcm++;
             }
 
-            if (!session.Document.IsDeferredLoad)
-            {
-                RememberClosedTab(session, i);
-                ForgetVstInserts(session, clearChain: false);
-            }
-            else
-            {
-                ForgetVstInserts(session);
-            }
+            kept.Add(session);
+        }
 
-            _sessions.RemoveAt(i);
+        _sessions.Clear();
+        _sessions.AddRange(kept);
+        EditorEnterDiag.NoteSnap(
+            "DetachSessionsForPlaylistPark.done",
+            $"after={_sessions.Count}; unloadedPcm={unloaded}; skippedDirty={skippedDirty}; keptWithPcm={keptWithPcm}");
+        if (unloaded > 0)
+        {
+            // 大きな PCM 配列は LOH。退避直後に回収してノイズ検出の頭打ちを避ける。
+            GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            EditorEnterDiag.NoteSnap("DetachSessionsForPlaylistPark.afterGC");
         }
     }
 
@@ -2258,17 +2636,33 @@ public partial class MainWindow
             return;
         }
 
+        var clearId = PlaylistClearDiag.Begin(
+            "RemoveLibrarySelectedFromList",
+            $"selected={selected.Length}; sessions={_sessions.Count}; drop={dropSet.Count}; "
+            + $"log={PlaylistClearDiag.LogPath}");
+        try
+        {
         var next = NextLibrarySessionAfter(dropSet);
         var resumePlayback = IsPlaybackActive()
             && _activeSession is { } playing
             && dropSet.Contains(playing);
         if (resumePlayback)
         {
-            StopPlayback();
+            using (PlaylistClearDiag.Measure(clearId, "StopPlayback"))
+            {
+                StopPlayback();
+            }
         }
 
-        ReleaseLibraryStreamsForRemoved(dropSet);
-        CancelLibraryPeakJobsFor(dropSet);
+        using (PlaylistClearDiag.Measure(clearId, "ReleaseLibraryStreamsForRemoved"))
+        {
+            ReleaseLibraryStreamsForRemoved(dropSet);
+        }
+
+        using (PlaylistClearDiag.Measure(clearId, "CancelLibraryPeakJobsFor"))
+        {
+            CancelLibraryPeakJobsFor(dropSet);
+        }
 
         foreach (var session in selected)
         {
@@ -2279,40 +2673,97 @@ public partial class MainWindow
             }
         }
 
-        ForgetVstInserts(dropSet);
-        _sessions.RemoveAll(dropSet.Contains);
-        DetachTabItems(dropSet);
+            using (PlaylistClearDiag.Measure(clearId, "ForgetVstInserts.batch", $"count={dropSet.Count}"))
+            {
+                ForgetVstInserts(dropSet);
+            }
 
-        if (_sessions.Count == 0)
-        {
-            BindWorkspace(null);
-            EndLibraryBackgroundPlayback();
-            LibraryBrowser.SetSessions(_sessions, null);
-            LibraryBrowser.SetArtwork(null);
-            RefreshStatus();
-            SyncPlayerMeterFade();
-            ActivateLibraryExplorerIfPlaylistEmpty();
-            return;
+            using (PlaylistClearDiag.Measure(clearId, "sessions.RemoveAll"))
+            {
+                _sessions.RemoveAll(dropSet.Contains);
+            }
+
+            using (PlaylistClearDiag.Measure(clearId, "DetachTabItems"))
+            {
+                DetachTabItems(dropSet);
+            }
+
+            if (_sessions.Count == 0)
+            {
+                using (PlaylistClearDiag.Measure(clearId, "BindWorkspace.null"))
+                {
+                    BindWorkspace(null);
+                }
+
+                using (PlaylistClearDiag.Measure(clearId, "EndLibraryBackgroundPlayback"))
+                {
+                    EndLibraryBackgroundPlayback();
+                }
+
+                using (PlaylistClearDiag.Measure(clearId, "SetSessions.empty"))
+                {
+                    LibraryBrowser.SetSessions(_sessions, null);
+                }
+
+                LibraryBrowser.SetArtwork(null);
+                using (PlaylistClearDiag.Measure(clearId, "RefreshStatus"))
+                {
+                    RefreshStatus();
+                }
+
+                using (PlaylistClearDiag.Measure(clearId, "SyncPlayerMeterFade"))
+                {
+                    SyncPlayerMeterFade();
+                }
+
+                ActivateLibraryExplorerIfPlaylistEmpty();
+                PlaylistClearDiag.End(clearId, "ok.empty");
+                return;
+            }
+
+            next ??= _sessions[0];
+            using (PlaylistClearDiag.Measure(clearId, "SetSessions.remaining", $"remain={_sessions.Count}"))
+            {
+                LibraryBrowser.SetSessions(_sessions, next, [next]);
+            }
+
+            // ItemsSource 再構築でフォーカスが落ちると、キャレット消失や Ctrl+A が波形へ流れる。
+            LibraryBrowser.FocusList();
+            using (PlaylistClearDiag.Measure(clearId, "RefreshStatus"))
+            {
+                RefreshStatus();
+            }
+
+            using (PlaylistClearDiag.Measure(clearId, "SyncPlayerMeterFade"))
+            {
+                SyncPlayerMeterFade();
+            }
+
+            if (resumePlayback)
+            {
+                PlaylistClearDiag.Mark(clearId, "PlayLibrarySessionAsync");
+                PlaylistClearDiag.End(clearId, "ok.resumePlayback");
+                _ = PlayLibrarySessionAsync(next);
+                return;
+            }
+
+            if (IsPlaybackActive())
+            {
+                ScheduleLibraryGaplessPrefetch();
+            }
+
+            using (PlaylistClearDiag.Measure(clearId, "PreviewLibrarySession"))
+            {
+                PreviewLibrarySession(next);
+            }
+
+            PlaylistClearDiag.End(clearId, "ok.remaining", $"remain={_sessions.Count}");
         }
-
-        next ??= _sessions[0];
-        LibraryBrowser.SetSessions(_sessions, next, [next]);
-        // ItemsSource 再構築でフォーカスが落ちると、キャレット消失や Ctrl+A が波形へ流れる。
-        LibraryBrowser.FocusList();
-        RefreshStatus();
-        SyncPlayerMeterFade();
-        if (resumePlayback)
+        catch (Exception ex)
         {
-            _ = PlayLibrarySessionAsync(next);
-            return;
+            PlaylistClearDiag.End(clearId, "error", $"{ex.GetType().Name}: {ex.Message}");
+            throw;
         }
-
-        if (IsPlaybackActive())
-        {
-            ScheduleLibraryGaplessPrefetch();
-        }
-
-        PreviewLibrarySession(next);
     }
 
     /// <summary>
@@ -3847,95 +4298,195 @@ public partial class MainWindow
 
     private bool TryClearLibrarySessions()
     {
-        // Enter 置換などはクリア直後〜新走査開始前に、前回の非同期追加が戻ってこないよう世代を進める。
-        CancelLibraryFolderShow();
-
-        if (_sessions.Count == 0)
+        var clearId = PlaylistClearDiag.Begin(
+            "TryClearLibrarySessions",
+            $"sessions={_sessions.Count}; libraryMax={IsLibraryMaximized}; "
+            + $"log={PlaylistClearDiag.LogPath}");
+        try
         {
-            EndLibraryBackgroundPlayback();
-            if (IsLibraryMaximized)
+            // Enter 置換などはクリア直後〜新走査開始前に、前回の非同期追加が戻ってこないよう世代を進める。
+            using (PlaylistClearDiag.Measure(clearId, "CancelLibraryFolderShow"))
             {
-                LibraryBrowser.SetSessions(_sessions, null);
+                CancelLibraryFolderShow();
             }
 
-            return true;
-        }
-
-        CancelLibraryGapless();
-        CancelLibraryPeakJobs();
-        if (IsPlaybackActive())
-        {
-            StopPlayback();
-        }
-
-        // 未編集だけなら1件ずつ閉じない（タブ再構築の繰り返しが重い）。まとめて消す。
-        var allClean = true;
-        foreach (var session in _sessions)
-        {
-            if (session.Document.IsDirty)
+            if (_sessions.Count == 0)
             {
-                allClean = false;
-                break;
-            }
-        }
-
-        if (allClean)
-        {
-            _selectedTabs.Clear();
-            _tabSelectionAnchor = null;
-            ForgetVstInserts(_sessions.ToArray());
-            _sessions.Clear();
-            BindWorkspace(null);
-            RebuildTabBar();
-            NotifyWaveformSessionsChanged();
-            EndLibraryBackgroundPlayback();
-            if (IsLibraryMaximized)
-            {
-                LibraryBrowser.SetSessions(_sessions, null);
-            }
-
-            SyncPlayerMeterFade();
-            return true;
-        }
-
-        var drop = _sessions.ToArray();
-        var cancelled = false;
-        RunCloseBatch(drop, () =>
-        {
-            foreach (var session in drop)
-            {
-                if (ReferenceEquals(session, _activeSession))
+                using (PlaylistClearDiag.Measure(clearId, "empty.EndLibraryBackgroundPlayback"))
                 {
-                    continue;
+                    EndLibraryBackgroundPlayback();
                 }
 
-                if (!CloseSession(session, rememberClosed: !session.Document.IsDeferredLoad))
+                if (IsLibraryMaximized)
                 {
-                    cancelled = true;
-                    return;
+                    using (PlaylistClearDiag.Measure(clearId, "empty.SetSessions"))
+                    {
+                        LibraryBrowser.SetSessions(_sessions, null);
+                    }
+                }
+
+                PlaylistClearDiag.End(clearId, "ok.empty");
+                return true;
+            }
+
+            using (PlaylistClearDiag.Measure(clearId, "CancelLibraryGapless"))
+            {
+                CancelLibraryGapless();
+            }
+
+            using (PlaylistClearDiag.Measure(clearId, "CancelLibraryPeakJobs"))
+            {
+                CancelLibraryPeakJobs();
+            }
+
+            if (IsPlaybackActive())
+            {
+                using (PlaylistClearDiag.Measure(clearId, "StopPlayback"))
+                {
+                    StopPlayback();
                 }
             }
 
-            if (_activeSession is { } active
-                && Array.IndexOf(drop, active) >= 0
-                && !CloseSession(active, rememberClosed: !active.Document.IsDeferredLoad))
+            // 未編集だけなら1件ずつ閉じない（タブ再構築の繰り返しが重い）。まとめて消す。
+            var allClean = true;
+            foreach (var session in _sessions)
             {
-                cancelled = true;
+                if (session.Document.IsDirty)
+                {
+                    allClean = false;
+                    break;
+                }
             }
-        });
 
-        if (!cancelled && _sessions.Count == 0)
-        {
-            EndLibraryBackgroundPlayback();
+            PlaylistClearDiag.Mark(clearId, "allClean", $"allClean={allClean}; sessions={_sessions.Count}");
+
+            if (allClean)
+            {
+                _selectedTabs.Clear();
+                _tabSelectionAnchor = null;
+                var toForget = _sessions.ToArray();
+                using (PlaylistClearDiag.Measure(clearId, "ForgetVstInserts.batch", $"count={toForget.Length}"))
+                {
+                    ForgetVstInserts(toForget);
+                }
+
+                using (PlaylistClearDiag.Measure(clearId, "sessions.Clear"))
+                {
+                    _sessions.Clear();
+                }
+
+                using (PlaylistClearDiag.Measure(clearId, "BindWorkspace.null"))
+                {
+                    BindWorkspace(null);
+                }
+
+                using (PlaylistClearDiag.Measure(clearId, "RebuildTabBar"))
+                {
+                    RebuildTabBar();
+                }
+
+                using (PlaylistClearDiag.Measure(clearId, "NotifyWaveformSessionsChanged"))
+                {
+                    NotifyWaveformSessionsChanged();
+                }
+
+                using (PlaylistClearDiag.Measure(clearId, "EndLibraryBackgroundPlayback"))
+                {
+                    EndLibraryBackgroundPlayback();
+                }
+
+                if (IsLibraryMaximized)
+                {
+                    using (PlaylistClearDiag.Measure(clearId, "SetSessions.empty"))
+                    {
+                        LibraryBrowser.SetSessions(_sessions, null);
+                    }
+                }
+
+                using (PlaylistClearDiag.Measure(clearId, "SyncPlayerMeterFade"))
+                {
+                    SyncPlayerMeterFade();
+                }
+
+                PlaylistClearDiag.End(clearId, "ok.allClean", $"sessionsNow={_sessions.Count}");
+                return true;
+            }
+
+            var drop = _sessions.ToArray();
+            var cancelled = false;
+            using (PlaylistClearDiag.Measure(clearId, "RunCloseBatch.dirty", $"count={drop.Length}"))
+            {
+                RunCloseBatch(drop, () =>
+                {
+                    foreach (var session in drop)
+                    {
+                        if (ReferenceEquals(session, _activeSession))
+                        {
+                            continue;
+                        }
+
+                        if (!CloseSession(session, rememberClosed: !session.Document.IsDeferredLoad))
+                        {
+                            cancelled = true;
+                            return;
+                        }
+                    }
+
+                    if (_activeSession is { } active
+                        && Array.IndexOf(drop, active) >= 0
+                        && !CloseSession(active, rememberClosed: !active.Document.IsDeferredLoad))
+                    {
+                        cancelled = true;
+                    }
+                });
+            }
+
+            if (!cancelled && _sessions.Count == 0)
+            {
+                using (PlaylistClearDiag.Measure(clearId, "EndLibraryBackgroundPlayback.afterDirty"))
+                {
+                    EndLibraryBackgroundPlayback();
+                }
+            }
+
+            if (!cancelled && IsLibraryMaximized)
+            {
+                using (PlaylistClearDiag.Measure(clearId, "SetSessions.afterDirty"))
+                {
+                    LibraryBrowser.SetSessions(_sessions, _activeSession);
+                }
+            }
+
+            using (PlaylistClearDiag.Measure(clearId, "SyncPlayerMeterFade.afterDirty"))
+            {
+                SyncPlayerMeterFade();
+            }
+
+            PlaylistClearDiag.End(
+                clearId,
+                cancelled ? "cancelled" : "ok.dirty",
+                $"sessionsNow={_sessions.Count}");
+            return !cancelled;
         }
-
-        if (!cancelled && IsLibraryMaximized)
+        catch (Exception ex)
         {
-            LibraryBrowser.SetSessions(_sessions, _activeSession);
+            PlaylistClearDiag.End(clearId, "error", $"{ex.GetType().Name}: {ex.Message}");
+            throw;
         }
+    }
 
-        SyncPlayerMeterFade();
-        return !cancelled;
+    /// <summary>実測用。テストから全クリア経路を叩く。</summary>
+    internal bool TryClearLibrarySessionsForDiag() => TryClearLibrarySessions();
+
+    /// <summary>実測用。プレイリスト相当のセッションを載せ替える（UI は後続 SetSessions に任せる）。</summary>
+    internal void SeedLibrarySessionsForDiag(IReadOnlyList<DocumentSession> sessions)
+    {
+        ArgumentNullException.ThrowIfNull(sessions);
+        _sessions.Clear();
+        _sessions.AddRange(sessions);
+        _activeSession = sessions.Count > 0 ? sessions[0] : null;
+        _selectedTabs.Clear();
+        _tabSelectionAnchor = null;
     }
 
     private void ActivateVisualLibraryMeta(DocumentSession session)

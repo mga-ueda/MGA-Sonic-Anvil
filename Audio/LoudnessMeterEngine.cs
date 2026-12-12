@@ -1,4 +1,5 @@
 using System.Globalization;
+using NAudio.Wave;
 
 namespace MgaSonicAnvil.Audio;
 
@@ -177,7 +178,8 @@ internal sealed class LoudnessMeterEngine
         double targetLufs = DefaultTargetLufs,
         int sampleCount = -1,
         IProgress<double>? progress = null,
-        Func<long, float>? frameGain = null)
+        Func<long, float>? frameGain = null,
+        CancellationToken cancellationToken = default)
     {
         channels = Math.Max(1, channels);
         sampleRate = Math.Max(1000, sampleRate);
@@ -201,6 +203,7 @@ internal sealed class LoudnessMeterEngine
         progress?.Report(0);
         while (offset < frames)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var n = Math.Min(chunk, frames - offset);
             for (var i = 0; i < n; i++)
             {
@@ -266,9 +269,13 @@ internal sealed class LoudnessMeterEngine
             && document.Channels > 0
             && document.SampleRate > 0)
         {
-            cancellationToken.ThrowIfCancellationRequested();
             loudness = FileLoudness.FromSnapshot(
-                MeasureFile(pcm, document.Channels, document.SampleRate, progress: progress));
+                MeasureFile(
+                    pcm,
+                    document.Channels,
+                    document.SampleRate,
+                    progress: progress,
+                    cancellationToken: cancellationToken));
             return true;
         }
 
@@ -305,11 +312,23 @@ internal sealed class LoudnessMeterEngine
     {
         loudness = default;
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var gate = PeakPyramid.DecodeGateFor(path);
-        gate.Wait(cancellationToken);
+        // DecodeGate は使わない。プレイリスト計測がエディタ Load／ピークとゲート待ちで直列化しないようにする。
+        // キャンセル時はストリームを即破棄して Read を打ち切る（ファイル完了は待たない）。
+        WaveStream? stream = null;
         try
         {
-            using var stream = AudioCodec.OpenPlaybackStream(path);
+            cancellationToken.ThrowIfCancellationRequested();
+            stream = AudioCodec.OpenPlaybackStream(path);
+            using var cancelReg = cancellationToken.Register(static state =>
+            {
+                try
+                {
+                    ((WaveStream?)state)?.Dispose();
+                }
+                catch
+                {
+                }
+            }, stream);
             var format = stream.WaveFormat;
             var channels = Math.Max(1, format.Channels);
             var sampleRate = Math.Max(1000, format.SampleRate);
@@ -337,7 +356,20 @@ internal sealed class LoudnessMeterEngine
                 cancellationToken.ThrowIfCancellationRequested();
                 var wantFrames = (int)Math.Min(chunkFrames, frames - frame);
                 var wantSamples = wantFrames * channels;
-                var gotSamples = provider.Read(chunk, 0, wantSamples);
+                int gotSamples;
+                try
+                {
+                    gotSamples = provider.Read(chunk, 0, wantSamples);
+                }
+                catch (Exception ex) when (cancellationToken.IsCancellationRequested
+                                           && (ex is ObjectDisposedException
+                                               or IOException
+                                               or InvalidOperationException))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return false;
+                }
+
                 if (gotSamples <= 0)
                 {
                     emptyReads++;
@@ -378,17 +410,28 @@ internal sealed class LoudnessMeterEngine
                 engine.Snapshot with { ShortTermLufs = engine.MaxShortTermLufs });
             return true;
         }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
         catch (Exception ex) when (ex is IOException
                                        or UnauthorizedAccessException
                                        or InvalidDataException
                                        or NotSupportedException
-                                       or FormatException)
+                                       or FormatException
+                                       or ObjectDisposedException)
         {
             return false;
         }
         finally
         {
-            gate.Release();
+            try
+            {
+                stream?.Dispose();
+            }
+            catch
+            {
+            }
         }
     }
 

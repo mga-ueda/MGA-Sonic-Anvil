@@ -49,17 +49,14 @@ public partial class MainWindow
             }
         }
 
+        DocumentSession[] created = [];
         try
         {
-            for (var i = 0; i < paths.Count; i++)
+            // 既存はスキップし、新規はファイル名スタブだけ先に作る（タグ／波形は後追い）。
+            // 簡易表示→本読み込みで全件 AudioTagProbe するとディスクが詰まって再生まで重い。
+            var toCreate = new List<string>(paths.Count);
+            foreach (var path in paths)
             {
-                var path = paths[i];
-                if (showProgress)
-                {
-                    SetOpenStatus(i + 1, paths.Count, Path.GetFileName(path) ?? path);
-                    LibraryBrowser.SetPlaylistEnumerateProgress(i + 1, paths.Count);
-                }
-
                 var existing = FindSessionByPath(path);
                 if (existing is not null)
                 {
@@ -68,22 +65,70 @@ public partial class MainWindow
                     continue;
                 }
 
-                DocumentSession session;
-                try
+                toCreate.Add(path);
+            }
+
+            if (showProgress)
+            {
+                SetOpenStatus(
+                    Math.Max(1, paths.Count - toCreate.Count),
+                    paths.Count,
+                    toCreate.Count > 0
+                        ? Path.GetFileName(toCreate[0]) ?? toCreate[0]
+                        : string.Empty);
+                LibraryBrowser.SetPlaylistEnumerateProgress(
+                    paths.Count - toCreate.Count,
+                    paths.Count);
+            }
+
+            if (toCreate.Count > 0)
+            {
+                created = await Task.Run(() =>
                 {
-                    session = await Task.Run(() => CreateLibrarySession(path)).ConfigureAwait(true);
-                }
-                catch (Exception)
+                    var list = new DocumentSession[toCreate.Count];
+                    var n = 0;
+                    for (var i = 0; i < toCreate.Count; i++)
+                    {
+                        try
+                        {
+                            list[n++] = CreateLibrarySessionStub(toCreate[i]);
+                        }
+                        catch (Exception)
+                        {
+                        }
+                    }
+
+                    if (n == list.Length)
+                    {
+                        return list;
+                    }
+
+                    return n == 0 ? [] : list.AsSpan(0, n).ToArray();
+                }).ConfigureAwait(true);
+
+                if (!LibraryPlayerMode.OwnsPlaylistBatchCompletion(
+                        batchGeneration,
+                        _libraryFolderShowGeneration))
                 {
-                    continue;
+                    return;
                 }
 
-                _sessions.Add(session);
-                opened ??= session;
-                preferred ??= MatchPreferredLibrarySession(session, path, preferredPlayPath);
+                foreach (var session in created)
+                {
+                    _sessions.Add(session);
+                    opened ??= session;
+                    var path = session.Document.SourcePath ?? string.Empty;
+                    preferred ??= MatchPreferredLibrarySession(session, path, preferredPlayPath);
+                }
+            }
+
+            if (showProgress)
+            {
+                LibraryBrowser.SetPlaylistEnumerateProgress(paths.Count, paths.Count);
             }
 
             RebuildTabBar();
+            DocumentSession? active = null;
             if (!play)
             {
                 // 追加だけ。既存の選択は動かさない。空リストへ足したときだけ 1 行目を選び、停止中プレビューを出す。
@@ -106,6 +151,7 @@ public partial class MainWindow
                     }
 
                     LibraryBrowser.SetSessions(_sessions, keep, keepMany);
+                    active = keep;
                     if (keep is not null)
                     {
                         QueuePendingLibraryWash(keep);
@@ -114,42 +160,59 @@ public partial class MainWindow
                 }
 
                 SyncPlayerMeterFade();
-                return;
             }
-
-            // 動画ミニ引数起動では退避プレイリスト先頭ではなく、今回開いた／指定パスを再生する。
-            var launchPreferred = _videoLaunchPlacement
-                ? LaunchFiles.PreferOpened(opened, existingFirst)
-                : null;
-            if (playFirst && launchPreferred is null && preferred is null)
+            else
             {
-                SelectAndPlayFirstLibraryTrack(deferAmbientWash: deferWash);
-                _libraryPlayFirstPending = false;
-                SyncPlayerMeterFade();
-                return;
-            }
-
-            var active = preferred ?? launchPreferred ?? LaunchFiles.PreferOpened(opened, existingFirst);
-            if (IsLibraryMaximized && active is not null)
-            {
-                LibraryBrowser.SetSessions(_sessions, active, [active]);
-            }
-
-            if (active is not null)
-            {
-                _libraryPlayFirstPending = false;
-                if (deferWash)
+                // 動画ミニ引数起動では退避プレイリスト先頭ではなく、今回開いた／指定パスを再生する。
+                var launchPreferred = _videoLaunchPlacement
+                    ? LaunchFiles.PreferOpened(opened, existingFirst)
+                    : null;
+                if (playFirst && launchPreferred is null && preferred is null)
                 {
-                    QueuePendingLibraryWash(active);
-                    _ = PlayLibrarySessionAsync(active, keepAmbientGlow: true);
+                    SelectAndPlayFirstLibraryTrack(deferAmbientWash: deferWash);
+                    _libraryPlayFirstPending = false;
+                    active = LibraryBrowser.SelectedSession ?? LibraryPlayerMode.FirstSession(_sessions);
+                    SyncPlayerMeterFade();
                 }
                 else
                 {
-                    _ = PlayLibrarySessionAsync(active);
+                    active = preferred ?? launchPreferred ?? LaunchFiles.PreferOpened(opened, existingFirst);
+                    if (IsLibraryMaximized && active is not null)
+                    {
+                        LibraryBrowser.SetSessions(_sessions, active, [active]);
+                    }
+
+                    if (active is not null)
+                    {
+                        _libraryPlayFirstPending = false;
+                        if (deferWash)
+                        {
+                            QueuePendingLibraryWash(active);
+                            _ = PlayLibrarySessionAsync(active, keepAmbientGlow: true);
+                        }
+                        else
+                        {
+                            _ = PlayLibrarySessionAsync(active);
+                        }
+                    }
+
+                    SyncPlayerMeterFade();
                 }
             }
 
-            SyncPlayerMeterFade();
+            // タグ／波形／ラウドネスは後追い。プレイヤーでは再生のストリーム開通を先に通す。
+            if (created.Length > 0
+                && LibraryPlayerMode.OwnsPlaylistBatchCompletion(
+                    batchGeneration,
+                    _libraryFolderShowGeneration))
+            {
+                if (IsLibraryMaximized)
+                {
+                    LibraryBrowser.CancelPlaylistBackgroundWork();
+                }
+
+                _ = FinishRegisterLibraryPathsMediaAsync(created, active, batchGeneration);
+            }
         }
         finally
         {
@@ -170,6 +233,70 @@ public partial class MainWindow
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// 本読み込み直後のタグ／波形／ラウドネス。プレイヤーでは再生のストリーム開通を優先する。
+    /// </summary>
+    private async Task FinishRegisterLibraryPathsMediaAsync(
+        DocumentSession[] created,
+        DocumentSession? playTarget,
+        int generation)
+    {
+        // 再生開始の Input／ロードを先に通す。
+        await Dispatcher.Yield(DispatcherPriority.Input);
+        if (!LibraryPlayerMode.OwnsPlaylistBatchCompletion(generation, _libraryFolderShowGeneration))
+        {
+            return;
+        }
+
+        if (playTarget is not null)
+        {
+            await Task.Run(() =>
+            {
+                try
+                {
+                    EnrichLibrarySessionTags(playTarget);
+                    EnrichLibrarySessionMedia(playTarget);
+                }
+                catch (Exception)
+                {
+                }
+            }).ConfigureAwait(true);
+            if (!LibraryPlayerMode.OwnsPlaylistBatchCompletion(generation, _libraryFolderShowGeneration))
+            {
+                return;
+            }
+
+            if (IsLibraryMaximized)
+            {
+                LibraryBrowser.UpdateSessionRow(playTarget);
+            }
+        }
+
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        if (!LibraryPlayerMode.OwnsPlaylistBatchCompletion(generation, _libraryFolderShowGeneration))
+        {
+            return;
+        }
+
+        if (IsLibraryMaximized)
+        {
+            LibraryBrowser.FinishIncrementalSessionLoad();
+        }
+
+        await EnrichPlaylistSessionsTagsOnlyAsync(created, generation).ConfigureAwait(true);
+        if (!LibraryPlayerMode.OwnsPlaylistBatchCompletion(generation, _libraryFolderShowGeneration))
+        {
+            return;
+        }
+
+        if (IsLibraryMaximized)
+        {
+            LibraryBrowser.UpdateSessionRows(created);
+        }
+
+        await EnrichPlaylistSessionsMediaAsync(created, generation).ConfigureAwait(true);
     }
 
 

@@ -4415,10 +4415,38 @@ internal sealed partial class WaveformView : Grid
             peakChannels = sourceChannels;
         }
 
+        // エディタでプレイヤー包絡（1ch）のまま塗るとモノ→ステレオの切り替わりが見える。
+        // ピークチャンネルが文書と不一致で Raw／折れ線も使えないときは、正しいレーン数の空ガイドだけ出す。
+        var holdMismatchedPlayerPeaks = !monoWave
+            && !document.Peaks.IsEmpty
+            && peakChannels != sourceChannels
+            && !usePolyline
+            && !useRawColumns;
+        if (holdMismatchedPlayerPeaks)
+        {
+            drawChannels = sourceChannels;
+        }
+
         var laneGap = !monoWave && drawChannels > 1 ? 4d * scaleY : 0d;
         ResolveWaveLane(overlay, height, drawChannels, laneGap, _ampZoom, out var laneHeight, out var laneOrigin, out var ampHeight);
         if (laneHeight < 1)
         {
+            return;
+        }
+
+        if (holdMismatchedPlayerPeaks)
+        {
+            DrawWaveLaneGuides(
+                buffer,
+                stride,
+                width,
+                height,
+                monoWave: false,
+                drawChannels,
+                laneOrigin,
+                laneHeight,
+                laneGap,
+                drawCenterLine: false);
             return;
         }
         if (loudness)

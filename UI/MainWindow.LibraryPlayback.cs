@@ -1158,6 +1158,13 @@ public partial class MainWindow
 
     private Task EnsureLibrarySessionLoadedAsync(DocumentSession session, bool bind = true)
     {
+        var pathName = Path.GetFileName(session.Document.SourcePath ?? "");
+        EditorEnterDiag.Note(
+            "EnsureLibrarySessionLoadedAsync",
+            $"bind={bind}; library={IsLibraryMaximized}; path={pathName}; "
+            + $"deferred={session.Document.IsDeferredLoad}; stream={session.Document.IsStreamPlayback}; "
+            + $"frames={session.Document.FrameCount}; bytes={session.Document.FileBytes}");
+
         // 別セッションへ載せる前の停止は Pause のみ。HaltPlaybackToStart（先頭へ戻す）は
         // 旧曲を seekedTo=0 にしてから次曲を鳴らすため、切替直前の異音の原因になる。
         // 明示停止（Space など）の Halt 経路は触らない。
@@ -1171,6 +1178,7 @@ public partial class MainWindow
             _libraryLoadGeneration++;
             _libraryLoadSession = session;
             ActivateVisualLibraryMeta(session);
+            EditorEnterDiag.Note("EnsureLibrarySessionLoadedAsync.visual", pathName);
             return Task.CompletedTask;
         }
 
@@ -1180,6 +1188,7 @@ public partial class MainWindow
 
         if (!session.Document.IsDeferredLoad && !session.Document.IsStreamPlayback)
         {
+            EditorEnterDiag.Note("EnsureLibrarySessionLoadedAsync.alreadyPcm", pathName);
             return Task.CompletedTask;
         }
 
@@ -1188,12 +1197,14 @@ public partial class MainWindow
             && session.Document.SourcePath is { Length: > 0 }
             && AudioCodec.PrefersPlayerStream(session.Document.SourcePath))
         {
+            EditorEnterDiag.Note("EnsureLibrarySessionLoadedAsync.activateStream", pathName);
             return ActivateStreamLibrarySessionAsync(session, gen);
         }
 
         // エディタ復帰、またはプレイヤーの非圧縮ストリーム残りはフル PCM に昇格する。
         if (session.Document.IsStreamPlayback)
         {
+            EditorEnterDiag.Note("EnsureLibrarySessionLoadedAsync.loadDeferred.stream", pathName);
             return LoadDeferredLibrarySessionAsync(session, gen, bind);
         }
 
@@ -1202,6 +1213,7 @@ public partial class MainWindow
             return Task.CompletedTask;
         }
 
+        EditorEnterDiag.Note("EnsureLibrarySessionLoadedAsync.loadDeferred", pathName);
         return LoadDeferredLibrarySessionAsync(session, gen, bind);
     }
 
@@ -1345,17 +1357,27 @@ public partial class MainWindow
             return;
         }
 
+        var pathName = Path.GetFileName(path);
+        var loadSw = Stopwatch.StartNew();
+        EditorEnterDiag.Note(
+            "LoadDeferred.start",
+            $"path={pathName}; bind={bind}; gen={generation}; bytes={session.Document.FileBytes}");
         try
         {
+            // ピークは FillLibraryPeaksAsync に任せる。ここで BuildDisplay すると進入が二重に重い。
             var loaded = await Task.Run(() =>
-            {
-                var document = AudioCodec.Load(path, buildPeaks: false);
-                document.ReplacePeaks(
-                    PeakPyramid.BuildDisplay(document.Interleaved, document.Channels, document.SampleCount));
-                return document;
-            }).ConfigureAwait(true);
+                {
+                    var sw = Stopwatch.StartNew();
+                    var document = AudioCodec.Load(path, buildPeaks: false);
+                    EditorEnterDiag.Note(
+                        "LoadDeferred.AudioCodec.Load",
+                        $"path={pathName}; self={sw.Elapsed.TotalMilliseconds:0.0}ms; "
+                        + $"frames={document.FrameCount}; samples={document.SampleCount}; ch={document.Channels}");
+                    return document;
+                }).ConfigureAwait(true);
             if (!session.Document.IsDeferredLoad && !session.Document.IsStreamPlayback)
             {
+                EditorEnterDiag.Note("LoadDeferred.skipAlreadyPcm", pathName);
                 return;
             }
 
@@ -1376,6 +1398,9 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
+            EditorEnterDiag.Note(
+                "LoadDeferred.error",
+                $"path={pathName}; {ex.GetType().Name}: {ex.Message}; self={loadSw.Elapsed.TotalMilliseconds:0.0}ms");
             if (generation == _libraryLoadGeneration && ReferenceEquals(session, _libraryLoadSession))
             {
                 OwnerCenteredMessageBox.Show(
@@ -1393,11 +1418,24 @@ public partial class MainWindow
         {
             if (bind || !_sessions.Contains(session))
             {
+                EditorEnterDiag.Note(
+                    "LoadDeferred.stale",
+                    $"path={pathName}; self={loadSw.Elapsed.TotalMilliseconds:0.0}ms");
                 return;
             }
         }
 
-        ApplyLoadedLibrarySession(session, bind);
+        using (EditorEnterDiag.Measure(
+                   _editorEnterDiagId,
+                   "LoadDeferred.ApplyLoaded",
+                   pathName))
+        {
+            ApplyLoadedLibrarySession(session, bind);
+        }
+
+        EditorEnterDiag.Note(
+            "LoadDeferred.done",
+            $"path={pathName}; self={loadSw.Elapsed.TotalMilliseconds:0.0}ms; frames={session.Document.FrameCount}");
         _ = FillLibraryPeaksAsync(session);
     }
 
@@ -1526,10 +1564,21 @@ public partial class MainWindow
                 TryApplyLibraryPeaks(session, document, peakGeneration, peaks);
             }
         }
+        catch (OutOfMemoryException ex)
+        {
+            EditorEnterDiag.Exception(
+                "FillLibraryPeaksCoreAsync.OOM",
+                ex,
+                $"path={Path.GetFileName(document.SourcePath ?? "")}; display={display}");
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
                                        or InvalidOperationException or OperationCanceledException
                                        or System.Runtime.InteropServices.COMException)
         {
+            EditorEnterDiag.Exception(
+                "FillLibraryPeaksCoreAsync",
+                ex,
+                $"path={Path.GetFileName(document.SourcePath ?? "")}; display={display}; swallowed=true");
             // ピークだけ失敗しても再生は続ける。
             // 今の曲の走査が次曲の先読みで止まったときは、世代を進めずにやり直す。
             if (ex is (OperationCanceledException or System.Runtime.InteropServices.COMException)
@@ -1586,6 +1635,11 @@ public partial class MainWindow
             return false;
         }
 
+        EditorEnterDiag.Note(
+            "TryApplyLibraryPeaks",
+            $"throttle={throttlePaint}; libraryMax={IsLibraryMaximized}; "
+            + $"incomingCh={peaks.Channels}; incomingFrames={peaks.FrameCount}; "
+            + EditorEnterDiag.FormatDocument(document));
         document.ReplacePeaks(peaks);
         if (document.IsStreamPlayback
             && !peaks.IsEmpty

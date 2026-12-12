@@ -345,10 +345,12 @@ internal sealed partial class LibraryBrowserView : UserControl
     private readonly Dictionary<LibraryFileColumn, LibrarySortHeader> _sortHeaders = [];
     private CancellationTokenSource? _playlistWaveCts;
     private int _playlistWaveGeneration;
+    private Task? _playlistWaveTask;
     private bool _playlistEnumerateBusy;
     private bool _playlistWaveBusy;
     private CancellationTokenSource? _playlistLoudnessCts;
     private int _playlistLoudnessGeneration;
+    private Task? _playlistLoudnessTask;
     private bool _playlistLoudnessBusy;
     private LibraryPlaylistWaveformSize _playlistWaveSizeWave = LibraryPlaylistWaveformSize.L;
     private LibraryPlaylistWaveformSize _playlistWaveSizeMp3 = LibraryPlaylistWaveformSize.L;

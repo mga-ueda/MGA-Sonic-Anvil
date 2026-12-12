@@ -1,3 +1,4 @@
+using MgaSonicAnvil.Config;
 using MgaSonicAnvil.Domain;
 
 namespace MgaSonicAnvil.Audio;
@@ -81,6 +82,45 @@ internal sealed partial class AudioDocument
     }
 
     /// <summary>
+    /// プレイリスト退避用。ディスクから戻せるクリーン文書の PCM／ピークを捨て、
+    /// 尺とマーカーだけ残す（ストリーム再生メタ）。大量常駐による OOM を防ぐ。
+    /// </summary>
+    public bool TryUnloadPcmForPlaylistPark()
+    {
+        if (IsDirty
+            || string.IsNullOrWhiteSpace(SourcePath)
+            || !File.Exists(SourcePath))
+        {
+            return false;
+        }
+
+        if (IsStreamPlayback || IsDeferredLoad)
+        {
+            if (Peaks.IsEmpty)
+            {
+                return false;
+            }
+
+            ReplacePeaks(PeakPyramid.Empty);
+            return true;
+        }
+
+        var frames = FrameCount;
+        if (frames < 1 || SampleRate < 1 || Channels < 1)
+        {
+            return false;
+        }
+
+        if (Interleaved.Length == 0 && Peaks.IsEmpty)
+        {
+            return false;
+        }
+
+        SyncStreamPlaybackMeta(SampleRate, Channels, BitsPerSample, frames, clearPeaks: true);
+        return true;
+    }
+
+    /// <summary>
     /// ストリーム確定後にレート／長さを揃える。ピークは残す（波形とタイムラインの尺合わせ）。
     /// </summary>
     public void SyncStreamPlaybackMeta(
@@ -103,7 +143,7 @@ internal sealed partial class AudioDocument
         _liveSampleCount = samples > int.MaxValue ? int.MaxValue : (int)samples;
         if (clearPeaks)
         {
-            Peaks = PeakPyramid.Empty;
+            ReplacePeaks(PeakPyramid.Empty);
         }
 
         IsDeferredLoad = false;
@@ -518,6 +558,24 @@ internal sealed partial class AudioDocument
     internal void ReplacePeaks(PeakPyramid peaks)
     {
         ArgumentNullException.ThrowIfNull(peaks);
+        var before = Peaks;
+        var beforeCh = before.IsEmpty ? 0 : before.Channels;
+        var afterCh = peaks.IsEmpty ? 0 : peaks.Channels;
+        // モノラル包絡→マルチ／空→有りなど、描画し直しの原因になる差し替えを全部残す。
+        if (beforeCh != afterCh || before.IsEmpty != peaks.IsEmpty)
+        {
+            EditorEnterDiag.PeakReplace(
+                Channels,
+                beforeCh,
+                afterCh,
+                before.IsEmpty,
+                peaks.IsEmpty,
+                Path.GetFileName(SourcePath ?? ""),
+                EditorEnterDiag.CaptureStack(skipFrames: 2),
+                $"beforeFrames={before.FrameCount}; afterFrames={peaks.FrameCount}; "
+                + $"beforeBuilding={before.IsBuilding}; afterBuilding={peaks.IsBuilding}");
+        }
+
         Peaks = peaks;
     }
 
@@ -551,7 +609,8 @@ internal sealed partial class AudioDocument
         IsDirty = true;
     }
 
-    private void RebuildPeaks() => Peaks = PeakPyramid.Build(Interleaved, Channels, SampleCount);
+    private void RebuildPeaks() =>
+        ReplacePeaks(PeakPyramid.Build(Interleaved, Channels, SampleCount));
 
     private void EnsureLiveCapacity(int needed, int keep)
     {
