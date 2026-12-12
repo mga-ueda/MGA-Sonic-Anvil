@@ -3162,31 +3162,13 @@ public partial class MainWindow
                 return;
             }
 
-            var activePath = _activeSession?.Document.SourcePath ?? "";
-            var activeDoc = _activeSession?.Document;
-            _editorEnterDiagId = EditorEnterDiag.Begin(
-                "SetWaveformMaximizeMode.leaveLibrary",
-                $"mode={mode}; sessions={_sessions.Count}; selected={LibraryBrowser.SelectedSessions.Length}; "
-                + $"path={Path.GetFileName(activePath)}; "
-                + $"deferred={activeDoc?.IsDeferredLoad == true}; stream={activeDoc?.IsStreamPlayback == true}; "
-                + $"frames={activeDoc?.FrameCount ?? 0}; bytes={activeDoc?.FileBytes ?? 0}; "
-                + $"{EditorEnterDiag.FormatDocument(activeDoc)}; log={EditorEnterDiag.LogPath}");
-            var diag = _editorEnterDiagId;
-            EditorEnterDiag.Snap(diag, "leaveLibrary.prep.beforeKeepOnly", $"sessions={_sessions.Count}");
-
             // クロム切替より先に計測を止める。アクティブ曲のデコードゲート解放を待たせない。
-            using (EditorEnterDiag.Measure(diag, "CancelPlaylistBackgroundWork"))
-            {
-                LibraryBrowser.CancelPlaylistBackgroundWork();
-                CancelSelectionLoudness();
-            }
+            LibraryBrowser.CancelPlaylistBackgroundWork();
+            CancelSelectionLoudness();
 
-            using (EditorEnterDiag.Measure(diag, "LeaveVideoMiniAndScratch"))
-            {
-                SetPlaylistVideoFullscreen(false);
-                // 動画ミニ枠のまま F11／F12 寸法を覚えさせない。
-                LeaveVideoMiniBeforeWaveformFullscreen();
-            }
+            SetPlaylistVideoFullscreen(false);
+            // 動画ミニ枠のまま F11／F12 寸法を覚えさせない。
+            LeaveVideoMiniBeforeWaveformFullscreen();
 
             // セッション切替で捨てキューが消える前にスナップショットする。
             // 同じ音声ドキュメントが残るときだけエディタへマージ。動画／PDF は持ち込まないので捨てる。
@@ -3200,25 +3182,14 @@ public partial class MainWindow
             Waveform.ClearPlayerAbRepeat();
             // 選択の音声ファイルだけエディタのタブに残す。プレイリスト自体は戻りで消さない。
             var parked = _sessions.ToArray();
-            using (EditorEnterDiag.Measure(diag, "KeepOnlyLibrarySelectedSessions"))
+            if (!KeepOnlyLibrarySelectedSessions())
             {
-                if (!KeepOnlyLibrarySelectedSessions())
-                {
-                    RestorePlayerScratchIfCleared(scratchMarkers, scratchAbIn, scratchAbOut);
-                    EditorEnterDiag.End(diag, "cancelled", "KeepOnlyLibrarySelectedSessions");
-                    _editorEnterDiagId = 0;
-                    return;
-                }
+                RestorePlayerScratchIfCleared(scratchMarkers, scratchAbIn, scratchAbOut);
+                return;
             }
 
-            EditorEnterDiag.Snap(
-                diag,
-                "keptSessions",
-                $"count={_sessions.Count}; willPark={parked.Length}; "
-                + EditorEnterDiag.FormatDocument(_activeSession?.Document));
             _playlistParked = parked;
             // Detach 内 Unload 後の退避配列を代入した直後の PCM 残存。
-            EditorEnterDiag.Snap(diag, "afterParkAssign", DescribePlaylistParkPcm());
 
             if (ReferenceEquals(_document, scratchDocument))
             {
@@ -3228,29 +3199,19 @@ public partial class MainWindow
 
             Waveform.ClearPlayerScratchAll();
 
-            using (EditorEnterDiag.Measure(diag, "StopPlaybackAndReleaseStream"))
+            if (IsPlaybackActive())
             {
-                if (IsPlaybackActive())
-                {
-                    StopPlayback();
-                }
-
-                // エディタへ戻す前にストリームを閉じる。Pause だけでは元ファイルが掴みっぱなしになる。
-                CancelLibraryGapless();
-                _player.ReleaseStreamSource();
+                StopPlayback();
             }
+
+            // エディタへ戻す前にストリームを閉じる。Pause だけでは元ファイルが掴みっぱなしになる。
+            CancelLibraryGapless();
+            _player.ReleaseStreamSource();
 
             // クロム切替で SeekAndSelectOnly が外れるより前に、マルチチャンネルピークを揃える。
             // LeaveLibraryMaximizeAsync 内の Ensure では、レイアウト再描画が先にモノラルを出してしまう。
-            using (EditorEnterDiag.Measure(diag, "UpgradeActivePeaksForEditorEnterSync"))
-            {
-                UpgradeActivePeaksForEditorEnterSync();
-            }
+            UpgradeActivePeaksForEditorEnterSync();
 
-            EditorEnterDiag.Snap(
-                diag,
-                "leaveLibraryPrep.done",
-                EditorEnterDiag.FormatDocument(_activeSession?.Document));
         }
 
         if (mode == WaveformMaximizeMode.Library)
@@ -3275,18 +3236,9 @@ public partial class MainWindow
         var wantLibrary = mode == WaveformMaximizeMode.Library;
         var wasFullscreen = IsFullscreenMaximizeMode(_waveformMaximizeMode);
         var wantFullscreen = IsFullscreenMaximizeMode(mode);
-        var leaveDiag = wasLibrary && !wantLibrary ? _editorEnterDiagId : 0;
-        if (leaveDiag > 0)
-        {
-            EditorEnterDiag.Mark(leaveDiag, "SetWaveformMaximizeMode.chrome.start");
-        }
-
         if (persistPlacement)
         {
-            using (EditorEnterDiag.Measure(leaveDiag, "PersistCurrentWindowPlacement"))
-            {
-                PersistCurrentWindowPlacement();
-            }
+            PersistCurrentWindowPlacement();
         }
 
         if (wantFullscreen && !wasFullscreen)
@@ -3346,11 +3298,6 @@ public partial class MainWindow
             {
                 TryApplyCurrentModePlacement();
             }
-        }
-
-        if (leaveDiag > 0)
-        {
-            EditorEnterDiag.Mark(leaveDiag, "SetWaveformMaximizeMode.chrome.done");
         }
 
         if (wantLibrary)

@@ -2457,36 +2457,16 @@ public partial class MainWindow
             PausePlaybackSoft();
         }
 
-        var noiseDiag = EditorEnterDiag.NoiseBegin(
-            "ApplyDetectSilence",
-            $"action={savedAction}; range={range.StartFrame}-{range.EndFrame}; "
-            + $"sessions={_sessions.Count}; {DescribePlaylistParkPcm()}; "
-            + EditorEnterDiag.FormatDocument(_document));
-        SilenceDetectDialogResult dialog;
-        try
-        {
-            dialog = SilenceDetectDialog.Show(
-                this,
-                _document,
-                range,
-                EditMask(),
-                savedOptions,
-                savedAction,
-                allowsRegions: _document.AllowsRegionsAndLoops,
-                selectionScoped: !_document.Selection.IsEmpty,
-                noiseDiagId: noiseDiag);
-        }
-        catch (Exception ex)
-        {
-            EditorEnterDiag.NoiseException("ApplyDetectSilence.Show", ex);
-            EditorEnterDiag.NoiseEnd(noiseDiag, "crash", "Show threw");
-            throw;
-        }
+        var dialog = SilenceDetectDialog.Show(
+            this,
+            _document,
+            range,
+            EditMask(),
+            savedOptions,
+            savedAction,
+            allowsRegions: _document.AllowsRegionsAndLoops,
+            selectionScoped: !_document.Selection.IsEmpty);
 
-        EditorEnterDiag.NoiseEnd(
-            noiseDiag,
-            dialog.Accepted ? "accepted" : "cancelled",
-            $"action={dialog.Action}");
         if (!dialog.Accepted)
         {
             return;
@@ -2555,9 +2535,7 @@ public partial class MainWindow
         AfterEdit();
     }
 
-    /// <summary>
-    /// 保存済みアクション。ノイズ検出（旧値 4）は UI から外したので無音削除へ落とす。
-    /// </summary>
+    /// <summary>保存済みアクションを有効な列挙値へ clamp する。</summary>
     private static SilenceDetectAction ClampSilenceDetectAction(int value) =>
         value switch
         {

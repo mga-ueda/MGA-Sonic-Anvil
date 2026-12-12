@@ -1,4 +1,3 @@
-using MgaSonicAnvil.Config;
 using MgaSonicAnvil.Domain;
 
 namespace MgaSonicAnvil.Audio;
@@ -558,24 +557,6 @@ internal sealed partial class AudioDocument
     internal void ReplacePeaks(PeakPyramid peaks)
     {
         ArgumentNullException.ThrowIfNull(peaks);
-        var before = Peaks;
-        var beforeCh = before.IsEmpty ? 0 : before.Channels;
-        var afterCh = peaks.IsEmpty ? 0 : peaks.Channels;
-        // モノラル包絡→マルチ／空→有りなど、描画し直しの原因になる差し替えを全部残す。
-        if (beforeCh != afterCh || before.IsEmpty != peaks.IsEmpty)
-        {
-            EditorEnterDiag.PeakReplace(
-                Channels,
-                beforeCh,
-                afterCh,
-                before.IsEmpty,
-                peaks.IsEmpty,
-                Path.GetFileName(SourcePath ?? ""),
-                EditorEnterDiag.CaptureStack(skipFrames: 2),
-                $"beforeFrames={before.FrameCount}; afterFrames={peaks.FrameCount}; "
-                + $"beforeBuilding={before.IsBuilding}; afterBuilding={peaks.IsBuilding}");
-        }
-
         Peaks = peaks;
     }
 

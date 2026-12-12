@@ -1734,38 +1734,20 @@ public partial class MainWindow
 
     private void CloseAllVstEditors(bool resumeAudioOnClose = true)
     {
-        var clearId = PlaylistClearDiag.ActiveId;
         var keys = _vstEditors.Keys.ToArray();
-        using (PlaylistClearDiag.Measure(
-                   clearId,
-                   "CloseAllVstEditors",
-                   $"count={keys.Length}; resume={resumeAudioOnClose}"))
+        foreach (var key in keys)
         {
-            foreach (var key in keys)
+            if (!resumeAudioOnClose)
             {
-                var sw = Stopwatch.StartNew();
-                if (!resumeAudioOnClose)
-                {
-                    OrphanVstEditorForReplace(key);
-                }
-                else
-                {
-                    CloseVstEditor(key, resumeAudioOnClose: true);
-                }
-
-                sw.Stop();
-                if (clearId > 0)
-                {
-                    PlaylistClearDiag.Mark(
-                        clearId,
-                        "CloseAllVstEditors.slot",
-                        $"slot={key}; "
-                        + $"self={sw.Elapsed.TotalMilliseconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}ms");
-                }
+                OrphanVstEditorForReplace(key);
             }
-
-            _vstEditors.Clear();
+            else
+            {
+                CloseVstEditor(key, resumeAudioOnClose: true);
+            }
         }
+
+        _vstEditors.Clear();
     }
 
     /// <summary>
@@ -1845,40 +1827,27 @@ public partial class MainWindow
     /// </param>
     private void ForgetVstInserts(DocumentSession session, bool clearChain = true)
     {
-        var clearId = PlaylistClearDiag.ActiveId;
-        using (PlaylistClearDiag.Measure(clearId, "ForgetVstInserts.single", Path.GetFileName(session.Document.SourcePath ?? "")))
+        // アンロード前にパラメータを永続スロットへ保存（次に別波形を開いたとき再現する）。
+        _player.VstInserts.CaptureStatesInto(session.VstInserts);
+
+        FlushPersistedInsertParameters(session.VstInserts);
+        CloseAllVstEditors(resumeAudioOnClose: false);
+
+        if (clearChain)
         {
-            // アンロード前にパラメータを永続スロットへ保存（次に別波形を開いたとき再現する）。
-            using (PlaylistClearDiag.Measure(clearId, "CaptureStatesInto.single"))
-            {
-                _player.VstInserts.CaptureStatesInto(session.VstInserts);
-            }
+            session.VstInserts.Clear();
+        }
 
-            FlushPersistedInsertParameters(session.VstInserts);
-            using (PlaylistClearDiag.Measure(clearId, "CloseAllVstEditors.single"))
-            {
-                CloseAllVstEditors(resumeAudioOnClose: false);
-            }
-
-            if (clearChain)
-            {
-                session.VstInserts.Clear();
-            }
-
-            // アクティブを閉じても他タブが残るなら、ライブ実体は次タブの Sync に引き継ぐ。
-            // Forget(owner) すると全スロットを破棄し、同じプラグインでも再読み込みになる。
-            var keepLiveForOtherTabs = ReferenceEquals(_activeSession, session) && _sessions.Count > 1;
-            using (PlaylistClearDiag.Measure(clearId, "VstInserts.Forget.single"))
-            {
-                if (keepLiveForOtherTabs)
-                {
-                    _player.VstInserts.ForgetParkedOnly(session);
-                }
-                else
-                {
-                    _player.VstInserts.Forget(session);
-                }
-            }
+        // アクティブを閉じても他タブが残るなら、ライブ実体は次タブの Sync に引き継ぐ。
+        // Forget(owner) すると全スロットを破棄し、同じプラグインでも再読み込みになる。
+        var keepLiveForOtherTabs = ReferenceEquals(_activeSession, session) && _sessions.Count > 1;
+        if (keepLiveForOtherTabs)
+        {
+            _player.VstInserts.ForgetParkedOnly(session);
+        }
+        else
+        {
+            _player.VstInserts.Forget(session);
         }
     }
 
@@ -1892,37 +1861,19 @@ public partial class MainWindow
             return;
         }
 
-        var clearId = PlaylistClearDiag.ActiveId;
-        var inv = System.Globalization.CultureInfo.InvariantCulture;
-        PlaylistClearDiag.Mark(clearId, "ForgetVstInserts.batch.enter", $"count={list.Count}");
-        using (PlaylistClearDiag.Measure(clearId, "CloseAllVstEditors.batchOnce"))
-        {
-            CloseAllVstEditors(resumeAudioOnClose: false);
-        }
+        CloseAllVstEditors(resumeAudioOnClose: false);
 
         var dropSet = list as HashSet<DocumentSession> ?? [.. list];
-        var captureTotalMs = 0.0;
-        var captureDefaultsTotalMs = 0.0;
-        var forgetTotalMs = 0.0;
         var anyDefaultsChanged = false;
-        for (var i = 0; i < list.Count; i++)
+        foreach (var session in list)
         {
-            var session = list[i];
-            var pathName = Path.GetFileName(session.Document.SourcePath ?? "");
-            var swCapture = Stopwatch.StartNew();
             _player.VstInserts.CaptureStatesInto(session.VstInserts);
-            swCapture.Stop();
-            captureTotalMs += swCapture.Elapsed.TotalMilliseconds;
 
             // メモリ上の DefaultVstInserts だけ更新。Save／Propagate はループ後に一回。
-            var swDefaults = Stopwatch.StartNew();
             if (CapturePersistedInsertParameters(session.VstInserts))
             {
                 anyDefaultsChanged = true;
             }
-
-            swDefaults.Stop();
-            captureDefaultsTotalMs += swDefaults.Elapsed.TotalMilliseconds;
 
             if (clearChain)
             {
@@ -1930,7 +1881,6 @@ public partial class MainWindow
             }
 
             var keepLiveForOtherTabs = ReferenceEquals(_activeSession, session) && _sessions.Count > 1;
-            var swForget = Stopwatch.StartNew();
             if (keepLiveForOtherTabs)
             {
                 _player.VstInserts.ForgetParkedOnly(session);
@@ -1939,35 +1889,11 @@ public partial class MainWindow
             {
                 _player.VstInserts.Forget(session);
             }
-
-            swForget.Stop();
-            forgetTotalMs += swForget.Elapsed.TotalMilliseconds;
-
-            // 先頭・末尾・10件ごとだけ詳細（ログ肥大を避ける）。
-            if (i == 0 || i == list.Count - 1 || (i % 10) == 0)
-            {
-                PlaylistClearDiag.Mark(
-                    clearId,
-                    "ForgetVstInserts.session",
-                    $"i={i}/{list.Count}; path={pathName}; "
-                    + $"capture={swCapture.Elapsed.TotalMilliseconds.ToString("0.0", inv)}ms; "
-                    + $"captureDefaults={swDefaults.Elapsed.TotalMilliseconds.ToString("0.0", inv)}ms; "
-                    + $"forget={swForget.Elapsed.TotalMilliseconds.ToString("0.0", inv)}ms");
-            }
         }
 
-        var saveMs = 0.0;
-        var propagateMs = 0.0;
         if (anyDefaultsChanged)
         {
-            var swSave = Stopwatch.StartNew();
-            using (PlaylistClearDiag.Measure(clearId, "AppStorage.Save.batchOnce"))
-            {
-                AppStorage.Save();
-            }
-
-            swSave.Stop();
-            saveMs = swSave.Elapsed.TotalMilliseconds;
+            AppStorage.Save();
 
             // 残りセッションがあるときだけ一回 Propagate（全クリアなら不要）。
             var hasRemaining = false;
@@ -1982,35 +1908,9 @@ public partial class MainWindow
 
             if (hasRemaining)
             {
-                var swProp = Stopwatch.StartNew();
-                using (PlaylistClearDiag.Measure(clearId, "PropagatePersistedInsertSnapshots.batchOnce"))
-                {
-                    PropagatePersistedInsertSnapshotsToAllSessions(applyBypass: false);
-                }
-
-                swProp.Stop();
-                propagateMs = swProp.Elapsed.TotalMilliseconds;
-            }
-            else
-            {
-                PlaylistClearDiag.Mark(clearId, "PropagatePersistedInsertSnapshots.skipped", "reason=allDropped");
+                PropagatePersistedInsertSnapshotsToAllSessions(applyBypass: false);
             }
         }
-        else
-        {
-            PlaylistClearDiag.Mark(clearId, "AppStorage.Save.skipped", "reason=unchanged");
-            PlaylistClearDiag.Mark(clearId, "PropagatePersistedInsertSnapshots.skipped", "reason=unchanged");
-        }
-
-        PlaylistClearDiag.Mark(
-            clearId,
-            "ForgetVstInserts.batch.totals",
-            $"count={list.Count}; "
-            + $"captureSum={captureTotalMs.ToString("0.0", inv)}ms; "
-            + $"captureDefaultsSum={captureDefaultsTotalMs.ToString("0.0", inv)}ms; "
-            + $"saveOnce={saveMs.ToString("0.0", inv)}ms; "
-            + $"propagateOnce={propagateMs.ToString("0.0", inv)}ms; "
-            + $"forgetSum={forgetTotalMs.ToString("0.0", inv)}ms");
     }
 
     /// <summary>
@@ -2019,22 +1919,15 @@ public partial class MainWindow
     /// </summary>
     private void FlushPersistedInsertParameters(VstInsertChain chain)
     {
-        using var _ = PlaylistClearDiag.MeasureIfActive("FlushPersistedInsertParameters");
         if (!CapturePersistedInsertParameters(chain))
         {
             return;
         }
 
-        using (PlaylistClearDiag.MeasureIfActive("AppStorage.Save"))
-        {
-            AppStorage.Save();
-        }
+        AppStorage.Save();
 
         // バイパスは各タブ（バウンス結果）を残し、実体／state だけ揃える。
-        using (PlaylistClearDiag.MeasureIfActive("PropagatePersistedInsertSnapshotsToAllSessions"))
-        {
-            PropagatePersistedInsertSnapshotsToAllSessions(applyBypass: false);
-        }
+        PropagatePersistedInsertSnapshotsToAllSessions(applyBypass: false);
     }
 
     /// <summary>

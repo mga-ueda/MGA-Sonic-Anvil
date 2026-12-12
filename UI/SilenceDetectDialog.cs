@@ -19,7 +19,6 @@ internal enum SilenceDetectAction
     CreateRegions = 1,
     CreateMarkers = 2,
     CreateHitPointMarkers = 3,
-    CreateNoiseMarkers = 4,
 }
 
 internal readonly record struct SilenceDetectDialogResult(
@@ -84,62 +83,24 @@ internal sealed class SilenceDetectDialog : Window
         SilenceDetectOptions options,
         SilenceDetectAction action,
         bool allowsRegions,
-        bool selectionScoped,
-        int noiseDiagId = 0)
+        bool selectionScoped)
     {
-        EditorEnterDiag.NoiseSnap(
-            noiseDiagId,
-            "SilenceDetectDialog.Show.enter",
-            $"action={action}; selectionScoped={selectionScoped}; {EditorEnterDiag.FormatDocument(document)}; "
-            + $"range={range.StartFrame}-{range.EndFrame}");
-        SilenceDetectDialog dialog;
-        try
+        var dialog = new SilenceDetectDialog(
+            document,
+            range,
+            channelMask,
+            options,
+            action,
+            allowsRegions,
+            selectionScoped)
         {
-            using (EditorEnterDiag.NoiseMeasure(noiseDiagId, "SilenceDetectDialog.ctor"))
-            {
-                dialog = new SilenceDetectDialog(
-                    document,
-                    range,
-                    channelMask,
-                    options,
-                    action,
-                    allowsRegions,
-                    selectionScoped,
-                    noiseDiagId)
-                {
-                    Owner = owner,
-                };
-            }
-        }
-        catch (Exception ex)
-        {
-            EditorEnterDiag.NoiseException("SilenceDetectDialog.ctor", ex, $"action={action}");
-            throw;
-        }
+            Owner = owner,
+        };
 
-        EditorEnterDiag.NoiseSnap(noiseDiagId, "SilenceDetectDialog.Show.beforeChrome");
-        try
-        {
-            WindowPaintReveal.EnsureRevealedForDialog(owner);
-            using (EditorEnterDiag.NoiseMeasure(noiseDiagId, "AcrylicDialogChrome.ShowDialog"))
-            {
-                AcrylicDialogChrome.ShowDialog(dialog);
-            }
-        }
-        catch (Exception ex)
-        {
-            EditorEnterDiag.NoiseException("SilenceDetectDialog.ShowDialog", ex);
-            throw;
-        }
-
-        EditorEnterDiag.NoiseSnap(
-            noiseDiagId,
-            "SilenceDetectDialog.Show.afterChrome",
-            $"accepted={dialog.Result.Accepted}; action={dialog.Result.Action}");
+        WindowPaintReveal.EnsureRevealedForDialog(owner);
+        AcrylicDialogChrome.ShowDialog(dialog);
         return dialog.Result;
     }
-
-    private readonly int _noiseDiagId;
 
     /// <summary>テスト用。ShowDialog せず構築だけ検証する。</summary>
     internal SilenceDetectDialog(
@@ -149,10 +110,8 @@ internal sealed class SilenceDetectDialog : Window
         SilenceDetectOptions options,
         SilenceDetectAction action,
         bool allowsRegions,
-        bool selectionScoped,
-        int noiseDiagId = 0)
+        bool selectionScoped)
     {
-        _noiseDiagId = noiseDiagId;
         _document = document;
         _range = range.Clamp(document.FrameCount);
         _channelMask = channelMask;
@@ -163,19 +122,9 @@ internal sealed class SilenceDetectDialog : Window
             action = SilenceDetectAction.DeleteSilence;
         }
 
-        if (action == SilenceDetectAction.CreateNoiseMarkers)
-        {
-            action = SilenceDetectAction.DeleteSilence;
-        }
-
         // SelectedAction / FormatRisePercent がラジオ生成前に触られても落ちないよう先に保持。
         _uiAction = action;
 
-        EditorEnterDiag.NoiseMark(
-            _noiseDiagId,
-            "ctor.afterClamp",
-            $"action={action}; clampedRange={_range.StartFrame}-{_range.EndFrame}; "
-            + EditorEnterDiag.FormatDocument(document));
 
         Title = UiStrings.DialogSilenceDetectTitle;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -187,36 +136,15 @@ internal sealed class SilenceDetectDialog : Window
             ResizeMode.CanResizeWithGrip,
             SizeToContent.Height);
 
-        EditorEnterDiag.NoiseSnap(_noiseDiagId, "ctor.beforePreview");
-        _preview = new SilenceDetectWavePreview
-        {
-            NoiseDiagId = _noiseDiagId,
-        };
-        try
-        {
-            using (EditorEnterDiag.NoiseMeasure(_noiseDiagId, "ctor.preview.Document"))
-            {
-                _preview.Document = document;
-            }
+        _preview = new SilenceDetectWavePreview();
+        _preview.Document = document;
+        _preview.Range = _range;
+        _preview.ChannelMask = channelMask;
+        _preview.Options = _options;
+        _preview.Height = DesignMetrics.From96(160);
+        _preview.MinHeight = DesignMetrics.From96(80);
+        _preview.VerticalAlignment = VerticalAlignment.Stretch;
 
-            using (EditorEnterDiag.NoiseMeasure(_noiseDiagId, "ctor.preview.Range"))
-            {
-                _preview.Range = _range;
-            }
-
-            _preview.ChannelMask = channelMask;
-            _preview.Options = _options;
-            _preview.Height = DesignMetrics.From96(160);
-            _preview.MinHeight = DesignMetrics.From96(80);
-            _preview.VerticalAlignment = VerticalAlignment.Stretch;
-        }
-        catch (Exception ex)
-        {
-            EditorEnterDiag.NoiseException("ctor.preview.init", ex);
-            throw;
-        }
-
-        EditorEnterDiag.NoiseSnap(_noiseDiagId, "ctor.afterPreviewAssign");
         _preview.ThresholdChanged += OnPreviewThresholdChanged;
         _preview.KeepsChanged += OnPreviewKeepsChanged;
         _openWheelPreviewTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -445,34 +373,12 @@ internal sealed class SilenceDetectDialog : Window
 
             AppStorage.Save();
         };
-        EditorEnterDiag.NoiseSnap(_noiseDiagId, "ctor.beforeSyncDependentEnabled", $"action={action}");
-        try
-        {
-            using (EditorEnterDiag.NoiseMeasure(_noiseDiagId, "ctor.SyncDependentEnabled"))
-            {
-                SyncDependentEnabled();
-            }
-        }
-        catch (Exception ex)
-        {
-            EditorEnterDiag.NoiseException("ctor.SyncDependentEnabled", ex, $"action={action}");
-            throw;
-        }
+        SyncDependentEnabled();
 
-        EditorEnterDiag.NoiseSnap(_noiseDiagId, "ctor.afterSyncDependentEnabled");
         Loaded += (_, _) =>
         {
-            EditorEnterDiag.NoiseSnap(_noiseDiagId, "Loaded.start");
-            try
-            {
-                RefreshStatusFromPreview();
-                SyncActionUi();
-            }
-            catch (Exception ex)
-            {
-                EditorEnterDiag.NoiseException("Loaded.SyncActionUi", ex);
-                throw;
-            }
+            RefreshStatusFromPreview();
+            SyncActionUi();
 
             // 未保存のときは 1080×543。保存済みのサイズがあればそれを使い、ここでは上書きしない。
             SizeToContent = SizeToContent.Manual;
@@ -496,9 +402,7 @@ internal sealed class SilenceDetectDialog : Window
 
             _openBox.Focus();
             _openBox.SelectAll();
-            EditorEnterDiag.NoiseSnap(_noiseDiagId, "Loaded.done");
         };
-        EditorEnterDiag.NoiseSnap(_noiseDiagId, "ctor.done");
     }
 
     private void OnBlankClickReleaseFieldFocus(object sender, MouseButtonEventArgs e)
@@ -646,22 +550,7 @@ internal sealed class SilenceDetectDialog : Window
         }
 
         PaintModeSharedBoxes();
-        EditorEnterDiag.NoiseMark(
-            _noiseDiagId,
-            "SyncDependentEnabled.applyPreviewModes",
-            $"nextAction={nextAction}; hitPoints={hitPoints}");
-        try
-        {
-            _preview.HitPointMode = hitPoints;
-        }
-        catch (Exception ex)
-        {
-            EditorEnterDiag.NoiseException(
-                "SyncDependentEnabled.previewModes",
-                ex,
-                $"hitPoints={hitPoints}");
-            throw;
-        }
+        _preview.HitPointMode = hitPoints;
     }
 
     private static void SetParamEnabled(StackPanel row, UIElement control, bool enabled)
@@ -1309,8 +1198,6 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
     private double _viewSpan = 1;
     private long _seekFrame = -1;
 
-    /// <summary>EditorEnterDiag のノイズ経路 id（0 なら無効）。</summary>
-    internal int NoiseDiagId { get; set; }
     private DispatcherTimer? _seekNudgeTimer;
     private int _seekNudgeDirection;
     private bool _seekNudgeRepeatStarted;
@@ -1345,10 +1232,6 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
                 return;
             }
 
-            EditorEnterDiag.NoiseMark(
-                NoiseDiagId,
-                "preview.HitPointMode",
-                $"from={_hitPointMode}; to={value}");
             _hitPointMode = value;
             RefreshKeepsFromEnvelope();
             MarkWaveDirty();
@@ -1361,10 +1244,6 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
         get => _document;
         set
         {
-            EditorEnterDiag.NoiseSnap(
-                NoiseDiagId,
-                "preview.Document.set",
-                EditorEnterDiag.FormatDocument(value));
             _document = value;
             ResetView();
             RefreshDisplayGain();
@@ -1379,10 +1258,6 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
         get => _range;
         set
         {
-            EditorEnterDiag.NoiseMark(
-                NoiseDiagId,
-                "preview.Range.set",
-                $"{value.StartFrame}-{value.EndFrame}");
             _range = value;
             ResetView();
             RefreshDisplayGain();
@@ -2527,23 +2402,7 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
         var sampleFrames = end - start;
         var traceSamples = WaveformView.IsPolylineZoom(sampleFrames, pxW);
         var count = traceSamples ? 0 : FillVisibleColumns(pxW, start, end);
-        EditorEnterDiag.NoiseMark(
-            NoiseDiagId,
-            "preview.EnsureWaveBitmap",
-            $"px={pxW}x{pxH}; bytes≈{pxW * pxH * 4L}; viewFrames={sampleFrames}; cols={count}");
-        WriteableBitmap bitmap;
-        try
-        {
-            bitmap = new WriteableBitmap(pxW, pxH, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32, null);
-        }
-        catch (Exception ex)
-        {
-            EditorEnterDiag.NoiseException(
-                "preview.EnsureWaveBitmap.alloc",
-                ex,
-                $"px={pxW}x{pxH}");
-            throw;
-        }
+        var bitmap = new WriteableBitmap(pxW, pxH, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32, null);
         var wave = ToPbgra(Theme.Get("SilenceDetectWaveFillBrush"));
         bitmap.Lock();
         unsafe
@@ -3063,10 +2922,6 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
     /// <summary>塗りの区間は適用と同じ検出。最小ゲート、クローズ時間、プリ／ポストロールを含む。</summary>
     private void RefreshKeepsFromEnvelope()
     {
-        EditorEnterDiag.NoiseMark(
-            NoiseDiagId,
-            "preview.RefreshKeepsFromEnvelope",
-            $"hit={_hitPointMode}; range={_range.StartFrame}-{_range.EndFrame}");
         if (_hitPointMode)
         {
             RefreshHitPoints();
@@ -3083,24 +2938,17 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
 
         try
         {
-            using (EditorEnterDiag.NoiseMeasure(
-                       NoiseDiagId,
-                       "preview.CollectKeepSpans",
-                       $"frames={_range.Length}; ch={_document.Channels}"))
-            {
-                _keeps = SilenceDetect.CollectKeepSpans(
-                    _document.Interleaved,
-                    _document.Channels,
-                    _range.StartFrame,
-                    _range.EndFrame,
-                    _document.SampleRate,
-                    _channelMask,
-                    _options);
-            }
+            _keeps = SilenceDetect.CollectKeepSpans(
+                _document.Interleaved,
+                _document.Channels,
+                _range.StartFrame,
+                _range.EndFrame,
+                _document.SampleRate,
+                _channelMask,
+                _options);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            EditorEnterDiag.NoiseException("preview.CollectKeepSpans", ex);
             _keeps = [];
         }
 
@@ -3119,24 +2967,17 @@ internal sealed class SilenceDetectWavePreview : FrameworkElement
 
         try
         {
-            using (EditorEnterDiag.NoiseMeasure(
-                       NoiseDiagId,
-                       "preview.HitPointDetect.CollectFrames",
-                       $"frames={_range.Length}"))
-            {
-                _hitFrames = HitPointDetect.CollectFrames(
-                    _document.Interleaved,
-                    _document.Channels,
-                    _range.StartFrame,
-                    _range.EndFrame,
-                    _document.SampleRate,
-                    _channelMask,
-                    _options);
-            }
+            _hitFrames = HitPointDetect.CollectFrames(
+                _document.Interleaved,
+                _document.Channels,
+                _range.StartFrame,
+                _range.EndFrame,
+                _document.SampleRate,
+                _channelMask,
+                _options);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            EditorEnterDiag.NoiseException("preview.HitPointDetect.CollectFrames", ex);
             _hitFrames = [];
         }
 

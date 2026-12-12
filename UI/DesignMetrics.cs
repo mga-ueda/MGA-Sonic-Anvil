@@ -232,7 +232,7 @@ internal static class DesignMetrics
     /// <summary>ブーストバーの上下余白。</summary>
     public static double SpectrogramBoostBarPad => From96(8);
 
-    /// <summary>無音・ヒット検出の立ち上がり比率スライダー幅。</summary>
+    /// <summary>無音・ヒット検出の立ち上がりスライダー幅。</summary>
     public static double SilenceDetectRiseSliderWidth => From96(160);
 
     /// <summary>立ち上がり比率スライダーのトラック太さ。</summary>

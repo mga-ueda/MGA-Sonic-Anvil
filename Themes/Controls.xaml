@@ -1005,7 +1005,7 @@
         </Setter>
     </Style>
 
-    <!-- 無音・ヒット検出: 立ち上がり比率。入力欄／Chrome 系のニュートラル進捗と丸つまみ（シアンなし）。 -->
+    <!-- 無音・ヒット検出: 立ち上がり。入力欄／Chrome 系のニュートラル進捗と丸つまみ（シアンなし）。 -->
     <Style x:Key="SilenceDetectRiseSliderFillStyle" TargetType="RepeatButton">
         <Setter Property="OverridesDefaultStyle" Value="True" />
         <Setter Property="Background" Value="Transparent" />

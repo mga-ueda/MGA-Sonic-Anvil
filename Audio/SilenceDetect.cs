@@ -30,7 +30,6 @@ internal readonly record struct SilenceDetectOptions(
     public const int DefaultHitRisePercent = 20;
     public const int MinHitRisePercent = 5;
     public const int MaxHitRisePercent = 100;
-
     /// <summary>旧来の無音削除互換。ピークカバー境界そのまま（ゲート結合なし、クローズ即時）。</summary>
     public static SilenceDetectOptions FromThreshold(
         double thresholdDb,

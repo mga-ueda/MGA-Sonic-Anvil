@@ -1010,13 +1010,13 @@
       </ul>
 
       <h2 id="silence-hit">6. Silence &amp; Hit Detection</h2>
-      <p>Find silence gaps or hit points automatically, then delete silence, add regions / markers, or mark hit points.</p>
+      <p>Find silence gaps or hit points automatically, then delete silence, add regions / markers, or mark hits.</p>
       <p>This is not Silent Skip (skip silent stretches during playback). Silent Skip is under <a href="#layout-silent">Layout → Silent Skip</a>.</p>
       <p>Open with Waveform right-click → Audio → Silence &amp; Hit Detection (<kbd>Ctrl</kbd>+<kbd>D</kbd>). The dialog uses a frosted-glass window.</p>
       <ul>
         <li>Uses the selection, or the whole file if nothing is selected.</li>
         <li>Closing the dialog remembers the settings for next time.</li>
-        <li>Independent of Silent Skip and the click-prevention fade in Settings.</li>
+        <li>Independent of Silent Skip and the click-prevention fade in Settings (that fade only softens splices).</li>
         <li><strong>Actions</strong>
           <ul>
             <li>Delete silence</li>
@@ -1063,7 +1063,7 @@
             <li>Wheel / ↑↓ on number fields: 0.1 dB (Shift for 1 dB)</li>
             <li>Wheel on the waveform zooms time around the cursor</li>
             <li>Under the waveform, the strip matches the editor: amplitude + / − on the left (<kbd>Shift</kbd>+↑ / ↓), a time scrollbar in the middle (drag a thumb edge to change the span), and time + / − on the right (the buttons keep the center of the view fixed; ↑ / ↓ keep the seek position fixed)</li>
-            <li>With the waveform focused, ← / → seek, <kbd>Home</kbd> / <kbd>End</kbd> go to the view edges, <kbd>PageUp</kbd> / <kbd>PageDown</kbd> move 5% of the view, top-row <kbd>0</kbd>–<kbd>9</kbd> jump by view percent, and numpad <kbd>7</kbd> / <kbd>9</kbd> skip 5 s back / forward. <kbd>Ctrl</kbd>+← / → jumps to a detected cue (a hit, or an edge of a kept span; the analysis-range edge when there is none). <kbd>Ctrl</kbd>+↑ / ↓ is 32× / maximum time zoom and fit, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+↑ / ↓ is amplitude maximum / reset. Selection extend and marker edits are not available (<kbd>Shift</kbd>+← / → does nothing)</li>
+            <li>With the waveform focused, ← / → seek, <kbd>Home</kbd> / <kbd>End</kbd> go to the view edges, <kbd>PageUp</kbd> / <kbd>PageDown</kbd> move 5% of the view, top-row <kbd>0</kbd>–<kbd>9</kbd> jump by view percent, and numpad <kbd>7</kbd> / <kbd>9</kbd> skip 5 s back / forward. <kbd>Ctrl</kbd>+← / → jumps to a detected cue (a hit mark, or an edge of a kept span; the analysis-range edge when there is none). <kbd>Ctrl</kbd>+↑ / ↓ is 32× / maximum time zoom and fit, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+↑ / ↓ is amplitude maximum / reset. Selection extend and marker edits are not available (<kbd>Shift</kbd>+← / → does nothing)</li>
             <li>The window resizes in both directions; only the waveform area grows</li>
           </ul>
         </li>
@@ -1430,7 +1430,7 @@
           <tr><td><kbd>Delete</kbd></td><td><strong>Editor</strong>: ripple-delete the waveform selection (selected markers / regions go with it). <strong>Player</strong>: does not ripple-delete audio; with list focus, removes selected rows from the list only (files are never deleted; <kbd>Ctrl</kbd>+<kbd>W</kbd> does not close; disabled while front chrome is hidden)</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>T</kbd></td><td>Trim. Deletes audio outside the selection and shortens the file (markers / regions / loops inside the keep range shift to the start. Also on the menu / right-click → Edit / toolbar. Not the same as <kbd>Shift</kbd>+<kbd>T</kbd> tile cycling. Does nothing in the player)</td></tr>
           <tr><td><kbd>Shift</kbd>+<kbd>Delete</kbd></td><td>Silence the selection. The dialog chooses the default edge fade (on by default; Enter applies, Esc cancels. Length and markers stay. Also on right-click → Edit. Does nothing in the player)</td></tr>
-          <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd> / right-click → Audio → Silence &amp; Hit Detection</td><td>Delete silence / add regions / add markers / hit points (selection, or the whole file). Dialog for thresholds, gate timing, and cut fades; hit mode also has rise ratio 5–100% (default 20%). Settings are remembered. Independent of Silent Skip and the click-prevention fade. Default threshold −5 dB. With several tabs selected, confirmation only</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd> / right-click → Audio → Silence &amp; Hit Detection</td><td>Delete silence / add regions / add markers / hit points (selection, or the whole file). Dialog for thresholds, gate timing, and cut fades; hit mode has rise ratio. Independent of Silent Skip and the click-prevention fade. Silence default threshold −5 dB. With several tabs selected, confirmation only</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Ins</kbd> / right-click → Edit → Insert Silence</td><td>Insert the given seconds at the playhead (right-click uses the click; ↑↓ / wheel: 0.1 s, Shift 1 s, Ctrl 10 s, Ctrl+Shift 60 s; Enter inserts; 0.001–600 s). Default fade on both sides is on and uses the Settings click-prevention fade. Other selected tabs use each playhead</td></tr>
           <tr><td>Menu key / <kbd>Shift</kbd>+<kbd>F10</kbd></td><td>Same menu as right-click (in the player, destructive edits are available from the playlist; destructive edit keys stay off; Mixdown <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> and volume <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> are the exceptions)</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>X</kbd> / <kbd>C</kbd> / <kbd>V</kbd></td><td>Cut / copy / paste (markers in range included; a matching region is included too). With tabs selected, <kbd>Ctrl</kbd>+<kbd>V</kbd> applies the copied edit history to those tabs (a dim overlay and progress when it takes time)</td></tr>
