@@ -2549,7 +2549,12 @@ internal sealed partial class PlaybackSampleProvider
         var rateSmooth = 1.0 - Math.Exp(-1.0 / Math.Max(1, deviceRate * ScrubTapeRateSmoothSeconds));
         var envAttack = 1f / Math.Max(1, (int)(0.008 * deviceRate));
         var settleRelease = 1f / Math.Max(1, (int)(deviceRate * ScrubTapeSettleReleaseSeconds));
-        var dirXfadeStep = 1f / Math.Max(1, (int)(deviceRate * ScrubTapeDirCrossfadeSeconds));
+        // 実際に触ったスクラブ範囲（ソース秒）で xfade を切り詰め、表示幅には依存しない。
+        NoteScrubRangeNoLock(_scrubTargetFrame);
+        NoteScrubRangeNoLock((long)Math.Floor(_sourceFrame));
+        var scrubRangeSeconds = ResolveScrubRangeSecondsNoLock(sourceRate);
+        var dirXfadeSeconds = ResolveScrubTapeDirCrossfadeSeconds(scrubRangeSeconds);
+        var dirXfadeStep = 1f / Math.Max(1, (int)(deviceRate * dirXfadeSeconds));
         var arriveDuckFrames = Math.Max(settle, ScrubTapeArriveDuckSeconds * sourceRate);
         var rate = _scrubTapeRate;
         var env = _scrubTapeEnv;
@@ -2559,6 +2564,7 @@ internal sealed partial class PlaybackSampleProvider
         var dirSign = _scrubTapeDirSign;
         var target = Math.Clamp((double)_scrubTargetFrame, 0, Math.Max(0, frameCount - 1e-6));
         var maxFrame = Math.Max(0, frameCount - 1e-6);
+        var hadDirXfade = dirXfade > 0f;
         Span<float> frame = stackalloc float[ChannelLayout.MaxChannels];
         Span<float> outFrame = stackalloc float[ChannelLayout.MaxChannels];
         var source = frame[..Math.Min(srcCh, ChannelLayout.MaxChannels)];
@@ -2576,6 +2582,7 @@ internal sealed partial class PlaybackSampleProvider
                 env = Math.Max(0f, env - settleRelease);
                 if (dirXfade > 0f)
                 {
+                    // 旧向きのレートでブースト判定し、rate=0 瞬間にメイクアップが跳ねないようにする。
                     dirXfade = AdvanceScrubTapeDirXfade(
                         buffer,
                         offset,
@@ -2587,6 +2594,7 @@ internal sealed partial class PlaybackSampleProvider
                         sourceRate,
                         deviceRate,
                         env,
+                        absRate: Math.Abs(dirXfadeOutRate),
                         ref dirXfade,
                         ref dirXfadeOutFrame,
                         ref dirXfadeOutRate,
@@ -2597,7 +2605,11 @@ internal sealed partial class PlaybackSampleProvider
                 {
                     // 停止位置をホールドしてフェード。無音への硬断ちだとプチる。
                     EmitScrubTapeFreezeFrame(
-                        buffer, offset, i, outCh, srcCh, frameCount, source, env);
+                        buffer, offset, i, outCh, srcCh, frameCount, source, env, deviceRate);
+                }
+                else
+                {
+                    UpdateScrubBoostNoLock(0, 0f, deviceRate);
                 }
 
                 continue;
@@ -2619,16 +2631,25 @@ internal sealed partial class PlaybackSampleProvider
             if (desiredSign != 0
                 && dirSign != 0
                 && desiredSign != dirSign
-                && dirXfade <= 0f
                 && Math.Abs(rate) > 1e-4)
             {
-                // 旧向きを短く残して等パワーで混ぜ、折り返しのプチを隠す。
-                // 本体レートは一旦 0 にし、新向きは止まってから立ち上がる
-                // （レート平滑のゼロ交差より先に xfade が終わると折返しが裸になる）。
+                // 旧向きを残して等パワーで混ぜ、折り返しのプチを隠す。
+                // 本体レートは一旦 0 にし、新向きは止まってから立ち上がる。
+                // 短い範囲で連続折り返しされても、進行中 xfade を打ち切って張り直す。
+                // 張り直し時点の実スクラブ範囲で step を再計算する。
+                NoteScrubRangeNoLock((long)Math.Floor(_sourceFrame));
+                NoteScrubRangeNoLock((long)Math.Floor(target));
+                scrubRangeSeconds = ResolveScrubRangeSecondsNoLock(sourceRate);
+                dirXfadeSeconds = ResolveScrubTapeDirCrossfadeSeconds(scrubRangeSeconds);
+                dirXfadeStep = 1f / Math.Max(1, (int)(deviceRate * dirXfadeSeconds));
                 dirXfade = 1f;
                 dirXfadeOutFrame = _sourceFrame;
-                dirXfadeOutRate = rate;
+                // 範囲より xfade が長いときは旧向きの走行を抑え、範囲外の音が長く残らないようにする。
+                dirXfadeOutRate = scrubRangeSeconds > 1e-6 && scrubRangeSeconds < dirXfadeSeconds
+                    ? rate * (scrubRangeSeconds / dirXfadeSeconds)
+                    : rate;
                 rate = 0;
+                hadDirXfade = true;
             }
 
             if (desiredSign != 0)
@@ -2648,7 +2669,11 @@ internal sealed partial class PlaybackSampleProvider
                 if (env > 1e-4f)
                 {
                     EmitScrubTapeFreezeFrame(
-                        buffer, offset, i, outCh, srcCh, frameCount, source, env);
+                        buffer, offset, i, outCh, srcCh, frameCount, source, env, deviceRate);
+                }
+                else
+                {
+                    UpdateScrubBoostNoLock(0, 0f, deviceRate);
                 }
 
                 continue;
@@ -2687,7 +2712,12 @@ internal sealed partial class PlaybackSampleProvider
             if (rate != 0)
             {
                 FillResampledSourceWithLoopFade(source, srcCh, _sourceFrame, frameCount);
-                var inGain = ResolveFrameGain((long)Math.Floor(_sourceFrame)) * env;
+                // 折り返し中は旧向きレートも見て、ブーストが rate=0 側へ跳ねないようにする。
+                var boostRate = dirXfade > 0f
+                    ? Math.Max(Math.Abs(rate), Math.Abs(dirXfadeOutRate))
+                    : Math.Abs(rate);
+                var scrubBoost = UpdateScrubBoostNoLock(boostRate, PeakAbs(source), deviceRate);
+                var inGain = ResolveFrameGain((long)Math.Floor(_sourceFrame)) * env * scrubBoost;
                 if (dirXfade > 0f)
                 {
                     EmitScrubTapeDirXfadeFrame(
@@ -2703,6 +2733,7 @@ internal sealed partial class PlaybackSampleProvider
                         source,
                         inGain,
                         env,
+                        scrubBoost,
                         ref dirXfade,
                         ref dirXfadeOutFrame,
                         ref dirXfadeOutRate,
@@ -2727,6 +2758,7 @@ internal sealed partial class PlaybackSampleProvider
                     sourceRate,
                     deviceRate,
                     env,
+                    absRate: Math.Abs(dirXfadeOutRate),
                     ref dirXfade,
                     ref dirXfadeOutFrame,
                     ref dirXfadeOutRate,
@@ -2769,16 +2801,22 @@ internal sealed partial class PlaybackSampleProvider
         _scrubTapeDirXfadeOutFrame = dirXfadeOutFrame;
         _scrubTapeDirXfadeOutRate = dirXfadeOutRate;
         _cursor = checked((int)Math.Clamp(_sourceFrame, 0, frameCount) * srcCh);
-        ApplyScrubTapeDeclick(buffer, offset, framesWanted, outCh);
+        // 折り返し直後は段差が出やすいので、xfade 中／直後のブロックは declick を強める。
+        ApplyScrubTapeDeclick(
+            buffer,
+            offset,
+            framesWanted,
+            outCh,
+            hadDirXfade || dirXfade > 0f ? ScrubTapeDeclickMaxStep * 0.55f : ScrubTapeDeclickMaxStep);
         MemoryScrubVoice.SoftClip(buffer, offset, framesWanted * outCh);
         Ended = false;
         return framesWanted * outCh;
     }
 
     /// <summary>残留クリック用。隣接サンプルの過大な段差だけスルー制限する。</summary>
-    private void ApplyScrubTapeDeclick(float[] buffer, int offset, int frames, int outCh)
+    private void ApplyScrubTapeDeclick(float[] buffer, int offset, int frames, int outCh, float maxStep)
     {
-        var lim = ScrubTapeDeclickMaxStep;
+        var lim = Math.Max(0.05f, maxStep);
         var n = Math.Min(outCh, _scrubTapeDeclick.Length);
         for (var i = 0; i < frames; i++)
         {
@@ -2818,10 +2856,12 @@ internal sealed partial class PlaybackSampleProvider
         int srcCh,
         int frameCount,
         Span<float> source,
-        float env)
+        float env,
+        int deviceRate)
     {
         FillResampledSourceWithLoopFade(source, srcCh, _sourceFrame, frameCount);
-        var gain = ResolveFrameGain((long)Math.Floor(_sourceFrame)) * env;
+        var boost = UpdateScrubBoostNoLock(0, PeakAbs(source), deviceRate);
+        var gain = ResolveFrameGain((long)Math.Floor(_sourceFrame)) * env * boost;
         EmitFrame(buffer, offset, frameIndex, outCh, source, gain, mixClicks: false);
     }
 
@@ -2839,6 +2879,7 @@ internal sealed partial class PlaybackSampleProvider
         Span<float> incoming,
         float incomingGain,
         float env,
+        float scrubBoost,
         ref float dirXfade,
         ref double dirXfadeOutFrame,
         ref double dirXfadeOutRate,
@@ -2850,7 +2891,7 @@ internal sealed partial class PlaybackSampleProvider
         var p = Math.Clamp(1f - dirXfade, 0f, 1f);
         var gOut = MathF.Cos(0.5f * MathF.PI * p);
         var gIn = MathF.Sin(0.5f * MathF.PI * p);
-        var outgoingGain = ResolveFrameGain((long)Math.Floor(dirXfadeOutFrame)) * env;
+        var outgoingGain = ResolveFrameGain((long)Math.Floor(dirXfadeOutFrame)) * env * scrubBoost;
         for (var ch = 0; ch < incoming.Length; ch++)
         {
             incoming[ch] = outgoing[ch] * outgoingGain * gOut + incoming[ch] * incomingGain * gIn;
@@ -2879,6 +2920,7 @@ internal sealed partial class PlaybackSampleProvider
         int sourceRate,
         int deviceRate,
         float env,
+        double absRate,
         ref float dirXfade,
         ref double dirXfadeOutFrame,
         ref double dirXfadeOutRate,
@@ -2887,9 +2929,10 @@ internal sealed partial class PlaybackSampleProvider
     {
         ClampScrubTapeXfadeOutFrame(ref dirXfadeOutFrame, maxFrame);
         FillResampledSourceWithLoopFade(outgoing, srcCh, dirXfadeOutFrame, frameCount);
+        var boost = UpdateScrubBoostNoLock(absRate, PeakAbs(outgoing), deviceRate);
         var p = Math.Clamp(1f - dirXfade, 0f, 1f);
         var gOut = MathF.Cos(0.5f * MathF.PI * p);
-        var gain = ResolveFrameGain((long)Math.Floor(dirXfadeOutFrame)) * env * gOut;
+        var gain = ResolveFrameGain((long)Math.Floor(dirXfadeOutFrame)) * env * gOut * boost;
         EmitFrame(buffer, offset, frameIndex, outCh, outgoing, gain, mixClicks: false);
         StepScrubTapeDirXfade(
             ref dirXfade,

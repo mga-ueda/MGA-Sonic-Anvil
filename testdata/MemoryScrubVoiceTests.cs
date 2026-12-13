@@ -380,8 +380,13 @@ public sealed class MemoryScrubVoiceTests
     {
         // 正方向で追従中に目標を後ろへ飛ばすと向きが反転する。
         // クロスフェードでプチを隠すので、出力は有限のまま、ヘッドも後退へ転じる。
-        Assert.True(PlaybackSampleProvider.ScrubTapeDirCrossfadeSeconds > 0.01);
-        Assert.True(PlaybackSampleProvider.ScrubTapeDirCrossfadeSeconds < 0.05);
+        Assert.True(
+            PlaybackSampleProvider.ScrubTapeDirCrossfadeSeconds
+            >= PlaybackSampleProvider.ScrubTapeRateSmoothSeconds);
+        Assert.True(PlaybackSampleProvider.ScrubTapeDirCrossfadeSeconds <= 0.15);
+        Assert.True(
+            PlaybackSampleProvider.ScrubTapeDirCrossfadeMinSeconds
+            < PlaybackSampleProvider.ScrubTapeDirCrossfadeSeconds);
         Assert.True(PlaybackSampleProvider.ScrubTapeArriveDuckSeconds >= 0.02);
         Assert.True(PlaybackSampleProvider.ScrubTapeDeclickMaxStep > 0.1f);
         Assert.True(PlaybackSampleProvider.ScrubTapeDeclickMaxStep < 0.5f);
@@ -420,6 +425,116 @@ public sealed class MemoryScrubVoiceTests
         }
 
         Assert.True(maxDelta < 1.5f, $"maxDelta={maxDelta}");
+    }
+
+    [Fact]
+    public void TapeScrub_DirCrossfade_ShortensForShortScrubRange()
+    {
+        // 下限はレート平滑より短い折衷（〜48ms）。24ms まで落とすと折返し露出でプチりやすい。
+        Assert.InRange(
+            PlaybackSampleProvider.ScrubTapeDirCrossfadeMinSeconds,
+            0.04,
+            0.05);
+        Assert.True(
+            PlaybackSampleProvider.ScrubTapeDirCrossfadeMinSeconds
+            < PlaybackSampleProvider.ScrubTapeRateSmoothSeconds);
+
+        // 実スクラブ範囲 100ms → xfade も 100ms（上限 120ms 未満、下限以上）。
+        var shortXfade = PlaybackSampleProvider.ResolveScrubTapeDirCrossfadeSeconds(0.1);
+        Assert.Equal(0.1, shortXfade, 9);
+        Assert.True(shortXfade < PlaybackSampleProvider.ScrubTapeDirCrossfadeSeconds);
+
+        // 実スクラブ範囲 200ms → 上限 120ms。
+        var midXfade = PlaybackSampleProvider.ResolveScrubTapeDirCrossfadeSeconds(0.2);
+        Assert.Equal(PlaybackSampleProvider.ScrubTapeDirCrossfadeSeconds, midXfade, 9);
+
+        // 未計測（0）は縮めず上限。
+        Assert.Equal(
+            PlaybackSampleProvider.ScrubTapeDirCrossfadeSeconds,
+            PlaybackSampleProvider.ResolveScrubTapeDirCrossfadeSeconds(0),
+            9);
+
+        // 下限未満の範囲でも下限は守る。
+        var underMin = PlaybackSampleProvider.ResolveScrubTapeDirCrossfadeSeconds(0.03);
+        Assert.Equal(PlaybackSampleProvider.ScrubTapeDirCrossfadeMinSeconds, underMin, 9);
+        var tiny = PlaybackSampleProvider.ResolveScrubTapeDirCrossfadeSeconds(0.01);
+        Assert.Equal(PlaybackSampleProvider.ScrubTapeDirCrossfadeMinSeconds, tiny, 9);
+    }
+
+    [Fact]
+    public void TapeScrub_TracksActualScrubRangeSeconds()
+    {
+        var rate = 48000;
+        var document = MakeSine(frames: rate * 2, rate: rate);
+        var provider = new PlaybackSampleProvider();
+        // 表示は広くても、触った範囲だけがスクラブ範囲になる。
+        provider.SetScrubViewSpan(rate * 4);
+        provider.Bind(document, 0, null, loop: false);
+        provider.SetScrubbing(true);
+        provider.CaptureScrub(document, rate / 2);
+        provider.CaptureScrub(document, rate / 2 + rate / 10); // +100ms
+
+        Assert.InRange(provider.ScrubRangeSeconds, 0.09, 0.11);
+        var xfade = PlaybackSampleProvider.ResolveScrubTapeDirCrossfadeSeconds(provider.ScrubRangeSeconds);
+        Assert.InRange(xfade, 0.09, 0.11);
+    }
+
+    [Fact]
+    public void TapeScrub_BoostConstants_CapAtTwelveDb()
+    {
+        Assert.Equal(12, PlaybackSampleProvider.ScrubBoostMaxDb);
+        Assert.True(PlaybackSampleProvider.ScrubBoostFullRate > PlaybackSampleProvider.ScrubBoostSlowRate);
+        Assert.True(PlaybackSampleProvider.ScrubBoostTargetPeakDb < -6);
+    }
+
+    [Fact]
+    public void TapeScrub_QuietSlow_BoostsLevel()
+    {
+        // 小振幅＋減速区間内の短い遅れ → 低速かつ小音量なのでメイクアップがかかる。
+        var rate = 48000;
+        var document = MakeSine(frames: rate * 2, rate: rate, amplitude: 0.02f); // ≈ -34 dBFS
+        var provider = new PlaybackSampleProvider();
+        provider.SetScrubViewSpan(rate); // 広い表示 → 減速が長く、小さな遅れでも低速
+        provider.Bind(document, 0, null, loop: false);
+        provider.SetScrubbing(true);
+        provider.CaptureScrub(document, 0);
+        provider.CaptureScrub(document, rate / 20); // 50 ms 先
+
+        var buffer = new float[rate / 10];
+        Assert.Equal(buffer.Length, provider.Read(buffer, 0, buffer.Length));
+        Assert.True(
+            Math.Abs(provider.ScrubTapeRate) < PlaybackSampleProvider.ScrubBoostFullRate,
+            $"rate={provider.ScrubTapeRate}");
+        Assert.True(
+            provider.ScrubBoostLinear > 1.5f,
+            $"boost={provider.ScrubBoostLinear}");
+        var maxLinear = (float)Math.Pow(10, PlaybackSampleProvider.ScrubBoostMaxDb / 20.0);
+        Assert.True(
+            provider.ScrubBoostLinear <= maxLinear + 0.02f,
+            $"boost={provider.ScrubBoostLinear}, max={maxLinear}");
+        Assert.Contains(buffer, sample => Math.Abs(sample) > 0.01f);
+    }
+
+    [Fact]
+    public void TapeScrub_LoudNearFullRate_DoesNotBoost()
+    {
+        // 大きい音をほぼ等速で追従しているときはブーストしない。
+        var rate = 48000;
+        var document = MakeSine(frames: rate * 4, rate: rate, amplitude: 0.5f);
+        var provider = new PlaybackSampleProvider();
+        provider.Bind(document, 0, null, loop: false);
+        provider.SetScrubbing(true);
+        provider.CaptureScrub(document, 0);
+        provider.CaptureScrub(document, rate * 2);
+
+        var buffer = new float[rate / 2];
+        Assert.Equal(buffer.Length, provider.Read(buffer, 0, buffer.Length));
+        Assert.True(
+            provider.ScrubTapeRate > PlaybackSampleProvider.ScrubBoostFullRate * 0.95,
+            $"rate={provider.ScrubTapeRate}");
+        Assert.True(
+            provider.ScrubBoostLinear < 1.05f,
+            $"boost={provider.ScrubBoostLinear}");
     }
 
     [Fact]

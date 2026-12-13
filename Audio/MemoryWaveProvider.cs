@@ -159,8 +159,16 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     /// <summary>スクラブ出力の直前サンプル（チャンネル別）。段差 declick 用。</summary>
     private readonly float[] _scrubTapeDeclick = new float[ChannelLayout.MaxChannels];
     private bool _scrubTapeDeclickPrimed;
+    /// <summary>低速／小音量スクラブのメイクアップ線形ゲイン（1＝ブーストなし）。</summary>
+    private float _scrubBoostLinear = 1f;
+    /// <summary>スクラブ中ソースのピーク包絡（ブースト判定用）。</summary>
+    private float _scrubBoostPeakEnv;
     /// <summary>波形の表示幅（フレーム）。減速区間をズームに比例させる。</summary>
     private long _scrubViewSpanFrames;
+    /// <summary>今回のスクラブで触ったソース範囲の下限（フレーム）。未開始は -1。</summary>
+    private long _scrubRangeMinFrame = -1;
+    /// <summary>今回のスクラブで触ったソース範囲の上限（フレーム）。</summary>
+    private long _scrubRangeMaxFrame = -1;
     private float[] _scrubScratch = [];
     private float[] _streamScrubBuf = [];
     private long _lastStreamScrubCaptureMs;
@@ -178,9 +186,16 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     /// <summary>減速区間＝表示幅のこの割合。拡大時は短くなり、少しのドラッグでも速度が出る。</summary>
     internal const double ScrubTapeEaseViewFraction = 0.5;
     /// <summary>
-    /// 再生↔逆再生の切替で波形が折り返すプチノイズを隠す等パワー・クロスフェード長（秒）。
+    /// 再生↔逆再生の切替で波形が折り返すプチノイズを隠す等パワー・クロスフェード長（秒）の上限。
+    /// 実際のスクラブ範囲がこれより長いときだけ切り詰める。短い範囲でも下限未満にはしない。
     /// </summary>
-    internal const double ScrubTapeDirCrossfadeSeconds = 0.024;
+    internal const double ScrubTapeDirCrossfadeSeconds = 0.12;
+    /// <summary>
+    /// 向き反転 xfade の下限（秒）。
+    /// レート平滑（80ms）未満だと新向きの立ち上がり途中で折返しが露出する。
+    /// 24ms は応答は良いが +12 dB メイクアップ後にプチが戻りやすいので、40〜50ms 帯の 48ms。
+    /// </summary>
+    internal const double ScrubTapeDirCrossfadeMinSeconds = 0.048;
     /// <summary>
     /// 目標へちょうど追いついて止めるときのエンベロープ・リリース（秒）。
     /// 無音へ硬断ちするとプチノイズになるので、停止位置をホールドして落とす。
@@ -194,6 +209,21 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     /// スクラブ出力の隣接サンプル段差上限。通常の正弦より大きく、硬断ちより小さい値。
     /// </summary>
     internal const float ScrubTapeDeclickMaxStep = 0.22f;
+    /// <summary>
+    /// 低速／小音量スクラブのメイクアップ上限（dB）。等速付近や十分大きい音は上げない。
+    /// 1/100 付近の極低速でも聴き取れるよう +12 dB まで。
+    /// </summary>
+    internal const double ScrubBoostMaxDb = 12;
+    /// <summary>ソースピークをこの dBFS 付近まで持ち上げる（超過分は上げない）。</summary>
+    internal const double ScrubBoostTargetPeakDb = -18;
+    /// <summary>|rate| がこの値以上ならレート係数 0（等速付近はブーストしない）。</summary>
+    internal const double ScrubBoostFullRate = 0.9;
+    /// <summary>|rate| がこの値以下ならレート係数 1。</summary>
+    internal const double ScrubBoostSlowRate = 0.25;
+    /// <summary>ブースト線形ゲインの平滑時定数（秒）。</summary>
+    internal const double ScrubBoostSmoothSeconds = 0.035;
+    /// <summary>ソースピーク包絡のリリース（秒）。アタックは即時。</summary>
+    internal const double ScrubBoostPeakReleaseSeconds = 0.12;
     private int _intervalFrames;
     private readonly float[] _loudL = new float[8192];
     private readonly float[] _loudR = new float[8192];
@@ -660,6 +690,55 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
 
     private static float DbToLinear(double db) =>
         (float)Math.Pow(10, db / 20.0);
+
+    /// <summary>ソースピークを観測し、低速ほど強いメイクアップ（最大 +12 dB）を平滑更新する。</summary>
+    private float UpdateScrubBoostNoLock(double absRate, float sourcePeak, int deviceRate)
+    {
+        deviceRate = Math.Max(1, deviceRate);
+        if (sourcePeak >= _scrubBoostPeakEnv)
+        {
+            _scrubBoostPeakEnv = sourcePeak;
+        }
+        else
+        {
+            var release = 1.0 - Math.Exp(-1.0 / (deviceRate * ScrubBoostPeakReleaseSeconds));
+            _scrubBoostPeakEnv += (float)((sourcePeak - _scrubBoostPeakEnv) * release);
+        }
+
+        var rateSpan = Math.Max(1e-9, ScrubBoostFullRate - ScrubBoostSlowRate);
+        var rateT = (float)Math.Clamp((ScrubBoostFullRate - absRate) / rateSpan, 0, 1);
+        // smoothstep: 等速付近は 0、低速で 1。
+        var rateFactor = rateT * rateT * (3f - 2f * rateT);
+
+        var peak = Math.Max(_scrubBoostPeakEnv, 1e-8f);
+        var peakDb = 20.0 * Math.Log10(peak);
+        var makeupDb = Math.Clamp(ScrubBoostTargetPeakDb - peakDb, 0, ScrubBoostMaxDb);
+        var targetLinear = DbToLinear(makeupDb * rateFactor);
+
+        var smooth = 1.0 - Math.Exp(-1.0 / (deviceRate * ScrubBoostSmoothSeconds));
+        _scrubBoostLinear += (float)((targetLinear - _scrubBoostLinear) * smooth);
+        if (targetLinear <= 1f && Math.Abs(_scrubBoostLinear - 1f) < 1e-4f)
+        {
+            _scrubBoostLinear = 1f;
+        }
+
+        return _scrubBoostLinear;
+    }
+
+    private static float PeakAbs(ReadOnlySpan<float> samples)
+    {
+        var peak = 0f;
+        for (var i = 0; i < samples.Length; i++)
+        {
+            var a = Math.Abs(samples[i]);
+            if (a > peak)
+            {
+                peak = a;
+            }
+        }
+
+        return peak;
+    }
 
     public void ConfigureOutput(
         int deviceChannels,
@@ -1347,6 +1426,18 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         }
     }
 
+    /// <summary>テスト用。低速／小音量スクラブのメイクアップ線形ゲイン。</summary>
+    internal float ScrubBoostLinear
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _scrubBoostLinear;
+            }
+        }
+    }
+
     private void ResetScrubTapeNoLock()
     {
         _scrubTapeRate = 0;
@@ -1358,7 +1449,70 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         _scrubTapeDirXfadeOutRate = 0;
         _scrubTapeDeclickPrimed = false;
         Array.Clear(_scrubTapeDeclick);
+        ResetScrubBoostNoLock();
+        ResetScrubRangeNoLock();
         // 表示幅はスクラブ中に更新されるのでリセットしない。
+    }
+
+    private void ResetScrubBoostNoLock()
+    {
+        _scrubBoostLinear = 1f;
+        _scrubBoostPeakEnv = 0f;
+    }
+
+    private void ResetScrubRangeNoLock()
+    {
+        _scrubRangeMinFrame = -1;
+        _scrubRangeMaxFrame = -1;
+    }
+
+    private void NoteScrubRangeNoLock(long frame)
+    {
+        if (frame < 0)
+        {
+            return;
+        }
+
+        if (_scrubRangeMinFrame < 0)
+        {
+            _scrubRangeMinFrame = frame;
+            _scrubRangeMaxFrame = frame;
+            return;
+        }
+
+        if (frame < _scrubRangeMinFrame)
+        {
+            _scrubRangeMinFrame = frame;
+        }
+
+        if (frame > _scrubRangeMaxFrame)
+        {
+            _scrubRangeMaxFrame = frame;
+        }
+    }
+
+    /// <summary>今回のスクラブで触ったソース範囲の長さ（秒）。未開始は 0。</summary>
+    private double ResolveScrubRangeSecondsNoLock(int sourceRate)
+    {
+        sourceRate = Math.Max(1, sourceRate);
+        if (_scrubRangeMinFrame < 0 || _scrubRangeMaxFrame < _scrubRangeMinFrame)
+        {
+            return 0;
+        }
+
+        return (_scrubRangeMaxFrame - _scrubRangeMinFrame) / (double)sourceRate;
+    }
+
+    /// <summary>テスト用。今回のスクラブで触ったソース範囲の長さ（秒）。</summary>
+    internal double ScrubRangeSeconds
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return ResolveScrubRangeSecondsNoLock(_sourceRate);
+            }
+        }
     }
 
     /// <summary>波形の表示幅。テープスクラブの減速をズームに合わせる。</summary>
@@ -1382,6 +1536,24 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         // 画面の半分を減速区間に。縮小表示だけ上限（フォールバック）で抑える。
         var ease = _scrubViewSpanFrames * ScrubTapeEaseViewFraction;
         return Math.Max(1d, Math.Min(ease, fallback));
+    }
+
+    /// <summary>
+    /// 向き反転 xfade 長（秒）。実際に触ったスクラブ範囲が上限より短いときは範囲に合わせるが、
+    /// <see cref="ScrubTapeDirCrossfadeMinSeconds"/> 未満には落とさない。
+    /// </summary>
+    internal static double ResolveScrubTapeDirCrossfadeSeconds(double scrubRangeSeconds)
+    {
+        var rangeSec = Math.Max(0d, scrubRangeSeconds);
+        if (rangeSec <= 0)
+        {
+            // 範囲未計測のあいだは上限を使う（縮めすぎない）。
+            return ScrubTapeDirCrossfadeSeconds;
+        }
+
+        // 範囲 ≥ 下限なら範囲（と上限）で決め、範囲が下限未満でもクリック隠しの下限は守る。
+        var scaleSec = Math.Max(rangeSec, ScrubTapeDirCrossfadeMinSeconds);
+        return Math.Min(ScrubTapeDirCrossfadeSeconds, scaleSec);
     }
 
     private bool UsesTapeScrubNoLock() =>
@@ -1649,9 +1821,13 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
             _scrubTapeDirXfadeOutRate = 0;
             _scrubTapeDeclickPrimed = false;
             Array.Clear(_scrubTapeDeclick);
+            ResetScrubBoostNoLock();
+            ResetScrubRangeNoLock();
         }
 
         _scrubTargetFrame = frame;
+        NoteScrubRangeNoLock(frame);
+        NoteScrubRangeNoLock((long)Math.Floor(_sourceFrame));
         Ended = false;
     }
 

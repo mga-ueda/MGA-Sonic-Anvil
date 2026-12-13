@@ -1892,11 +1892,15 @@ public partial class MainWindow
             _lastRenderingTime = rendering.RenderingTime;
         }
 
-        // テープスクラブのシークバー追従は _tapeScrubUiTimer 専用（ここには載せない）。
-        // 再生中から入ったスクラブで購読が残っていたら外す。
+        // テープスクラブのシークバー追従は _tapeScrubUiTimer 専用。
+        // メーター／スペアナ／ゴニオだけここで更新する（音声が出ているあいだ）。
         if (_player.IsScrubbing && _player.UsesTapeScrub)
         {
-            StopMeterRendering();
+            if (_player.IsPlaying)
+            {
+                QueueAnalyzerTickThrottled();
+            }
+
             return;
         }
 
@@ -2191,9 +2195,8 @@ public partial class MainWindow
             Transport.SetPlaying(true);
             if (_player.UsesTapeScrub)
             {
-                // 再生中スクラブでも vsync/メーターは止める。間引きタイマーだけで音声ヘッドを追う。
-                StopMeterRendering();
-                ExtinguishMeter();
+                // シークバーは間引きタイマー。メーター／解析は通常どおり vsync で追う。
+                StartMeterRendering();
                 StartTapeScrubUiFollow();
                 SyncTapeScrubPlayhead();
             }
@@ -2305,12 +2308,13 @@ public partial class MainWindow
 
     private void StartTapeScrubUiFollow()
     {
-        // 追いつきで止めていた解析タイマー／出力デバイスを再開。
+        // 追いつきで止めていた解析タイマー／出力デバイス／メーター駆動を再開。
         if (_tapeScrubMetersIdle)
         {
             _player.SetScrubOutputIdle(false);
             Spectrum.StartTicks();
             VectorScope.StartTicks();
+            StartMeterRendering();
         }
 
         _tapeScrubUiTimer ??= new DispatcherTimer(DispatcherPriority.Input)
