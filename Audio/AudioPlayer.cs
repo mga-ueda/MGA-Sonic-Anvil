@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using MgaSonicAnvil.Domain;
 using NAudio.CoreAudioApi;
@@ -34,7 +35,6 @@ internal sealed class AudioPlayer : IDisposable
     private int _generation;
     private long _smoothRawFrame = -1;
     private long _smoothShownFrame = -1;
-    private long _smoothStampTicks;
     private double _smoothSpeed = 1;
 
     public AudioPlayer()
@@ -126,18 +126,34 @@ internal sealed class AudioPlayer : IDisposable
         get
         {
             _provider.ReadPlaybackVisuals(
-                out var raw, out _, out _, out var speed, out var sourceRate, out var playEnd);
-            return OffsetPlayheadForPluginLatency(SmoothFrom(raw, speed, sourceRate, playEnd), sourceRate);
+                out _,
+                out var rawExact,
+                out var audioStamp,
+                out _,
+                out _,
+                out var speed,
+                out var sourceRate,
+                out var playEnd);
+            return OffsetPlayheadForPluginLatency(
+                SmoothFrom(rawExact, audioStamp, speed, sourceRate, playEnd),
+                sourceRate);
         }
     }
 
     public void ReadPlayheadVisuals(out long playhead, out long exitFrame)
     {
         _provider.ReadPlaybackVisuals(
-            out var raw, out var fading, out exitFrame, out var speed, out var sourceRate, out var playEnd);
+            out var raw,
+            out var rawExact,
+            out var audioStamp,
+            out var fading,
+            out exitFrame,
+            out var speed,
+            out var sourceRate,
+            out var playEnd);
         playhead = fading
             ? WaveSelection.ClampVisualPlayhead(raw, playEnd)
-            : SmoothFrom(raw, speed, sourceRate, playEnd);
+            : SmoothFrom(rawExact, audioStamp, speed, sourceRate, playEnd);
         playhead = OffsetPlayheadForPluginLatency(playhead, sourceRate);
     }
 
@@ -150,33 +166,77 @@ internal sealed class AudioPlayer : IDisposable
             _provider.DeviceSampleRate,
             _playing && !_scrubbing);
 
-    private long SmoothFrom(long raw, double speed, int sourceRate, long playEndFrame)
+    private long SmoothFrom(
+        double rawExact,
+        long audioStampTicks,
+        double speed,
+        int sourceRate,
+        long playEndFrame)
     {
-        var now = System.Diagnostics.Stopwatch.GetTimestamp();
-        if (!_playing || _scrubbing)
+        // 通常再生、またはテープスクラブ追従中だけ外挿。グレインスクラブは生位置のまま。
+        var extrapolate = (_playing && !_scrubbing)
+            || (_scrubbing && _provider.UsesTapeScrub);
+        return AdvanceSmoothPlayhead(
+            rawExact,
+            audioStampTicks,
+            speed,
+            sourceRate,
+            playEndFrame,
+            Stopwatch.GetTimestamp(),
+            ref _smoothRawFrame,
+            ref _smoothShownFrame,
+            ref _smoothSpeed,
+            extrapolate);
+    }
+
+    /// <summary>
+    /// 描画用ヘッドの外挿。起点は音声スレッドが <paramref name="rawExact"/> を書いた時刻
+    /// （<paramref name="audioStampTicks"/>）。UI 観測時刻で stamp を切り直さないので、
+    /// WASAPI の 50〜100ms バッファでも vsync ごとに滑らかに進む。
+    /// テープスクラブのレート変化は符号反転／大きな段差だけスナップし、緩い加減速は連続させる。
+    /// </summary>
+    internal static long AdvanceSmoothPlayhead(
+        double rawExact,
+        long audioStampTicks,
+        double speed,
+        int sourceRate,
+        long playEndFrame,
+        long nowTicks,
+        ref long smoothRawFrame,
+        ref long smoothShownFrame,
+        ref double smoothSpeed,
+        bool extrapolate)
+    {
+        var raw = (long)Math.Floor(rawExact);
+        if (!extrapolate)
         {
             var shown = WaveSelection.ClampVisualPlayhead(raw, playEndFrame);
-            _smoothRawFrame = raw;
-            _smoothShownFrame = shown;
-            _smoothStampTicks = now;
-            _smoothSpeed = speed;
+            smoothRawFrame = raw;
+            smoothShownFrame = shown;
+            smoothSpeed = speed;
             return shown;
         }
 
-        if (Math.Abs(speed - _smoothSpeed) > 1e-9)
+        if (Math.Abs(speed - smoothSpeed) > 1e-9)
         {
-            // 早戻しへ切り替えた瞬間に、直前の外挿を逆方向へ伸ばさない。
-            _smoothSpeed = speed;
-            var shown = WaveSelection.ClampVisualPlayhead(raw, playEndFrame);
-            _smoothRawFrame = raw;
-            _smoothShownFrame = shown;
-            _smoothStampTicks = now;
-            return shown;
+            var signFlip = Math.Sign(speed) != Math.Sign(smoothSpeed)
+                && Math.Abs(speed) > 1e-9
+                && Math.Abs(smoothSpeed) > 1e-9;
+            var largeStep = Math.Abs(speed - smoothSpeed) >= 0.5;
+            smoothSpeed = speed;
+            if (signFlip || largeStep || Math.Abs(speed) <= 1e-12)
+            {
+                // 早戻し切替・大きな速度段差・停止は即座に生へ合わせる。
+                var shown = WaveSelection.ClampVisualPlayhead(raw, playEndFrame);
+                smoothRawFrame = raw;
+                smoothShownFrame = shown;
+                return shown;
+            }
         }
 
-        if (raw != _smoothRawFrame)
+        if (smoothRawFrame >= 0 && raw != smoothRawFrame)
         {
-            var delta = raw - _smoothRawFrame;
+            var delta = raw - smoothRawFrame;
             var discontinuity = speed < 0 ? delta > 0 : delta < 0;
             var maxStep = (long)(sourceRate * 0.25 * Math.Max(1, Math.Abs(speed)));
             if (Math.Abs(delta) > maxStep)
@@ -184,44 +244,49 @@ internal sealed class AudioPlayer : IDisposable
                 discontinuity = true;
             }
 
-            _smoothRawFrame = raw;
-            _smoothStampTicks = now;
             if (discontinuity)
             {
                 // ループ折り返し・大きなシークは追いかけず即座に反映する。
                 var shown = WaveSelection.ClampVisualPlayhead(raw, playEndFrame);
-                _smoothShownFrame = shown;
+                smoothRawFrame = raw;
+                smoothShownFrame = shown;
                 return shown;
             }
         }
 
-        // 外挿は曲の時間で 80ms まで。3 倍の早戻しで壁時計 80ms のまま伸ばすと、
-        // シーク待ちのあいだバーだけ先に進んで音とずれたままになる。
-        var maxWallSec = 0.08 / Math.Max(1d, Math.Abs(speed));
-        var elapsedSec = Math.Min(
-            maxWallSec,
-            (now - _smoothStampTicks) / (double)System.Diagnostics.Stopwatch.Frequency);
-        var value = _smoothRawFrame
-            + (long)(elapsedSec * sourceRate * speed);
-        // 生カーソル更新の直後に外挿分だけ戻って見えないよう、進行方向の単調性を保つ。
-        if (_smoothShownFrame >= 0)
+        smoothRawFrame = raw;
+
+        // 音声が位置を書いた時刻からの経過。UI 側で stamp を持ち直さない。
+        var stamp = audioStampTicks > 0 ? audioStampTicks : nowTicks;
+        var elapsedSec = Math.Max(0, (nowTicks - stamp) / (double)Stopwatch.Frequency);
+        // 外挿は曲の時間で 80ms まで。止まっている／速度 0 では伸ばさない。
+        var maxWallSec = Math.Abs(speed) <= 1e-12
+            ? 0
+            : 0.08 / Math.Max(1d, Math.Abs(speed));
+        elapsedSec = Math.Min(maxWallSec, elapsedSec);
+        var valueExact = rawExact + (elapsedSec * sourceRate * speed);
+        var value = (long)Math.Floor(valueExact);
+        // 量子化誤差での微小な逆行だけ抑える。
+        if (smoothShownFrame >= 0)
         {
             if (speed < 0)
             {
-                if (value > _smoothShownFrame)
+                if (value > smoothShownFrame)
                 {
-                    value = _smoothShownFrame;
+                    value = smoothShownFrame;
                 }
             }
-            else if (value < _smoothShownFrame)
+            else if (speed > 0)
             {
-                value = _smoothShownFrame;
+                if (value < smoothShownFrame)
+                {
+                    value = smoothShownFrame;
+                }
             }
         }
 
-        // 再生窓終端への外挿はみ出しを止め、次フレームの単調クランプにも残さない。
         value = WaveSelection.ClampVisualPlayhead(value, playEndFrame);
-        _smoothShownFrame = value;
+        smoothShownFrame = value;
         return value;
     }
 
@@ -697,7 +762,6 @@ internal sealed class AudioPlayer : IDisposable
     {
         _smoothRawFrame = frame;
         _smoothShownFrame = frame;
-        _smoothStampTicks = System.Diagnostics.Stopwatch.GetTimestamp();
     }
 
     public void SetPlayWindow(WaveSelection? playRange, bool loop)
@@ -812,6 +876,7 @@ internal sealed class AudioPlayer : IDisposable
 
         // PlaybackStopped が遅れて来ても EOF 扱いにしない。
         _scrubbing = true;
+        ResetSmoothPlayhead(_provider.CursorFrame);
         if (refillQueued)
         {
             RefillOutputForScrub();
@@ -865,6 +930,7 @@ internal sealed class AudioPlayer : IDisposable
 
         _provider.SetScrubbing(false);
         _scrubbing = false;
+        ResetSmoothPlayhead(_provider.CursorFrame);
     }
 
     public void Play()
@@ -1029,7 +1095,7 @@ internal sealed class AudioPlayer : IDisposable
     {
         _smoothRawFrame = -1;
         _smoothShownFrame = -1;
-        _smoothStampTicks = 0;
+        _smoothSpeed = 1;
     }
 
     public void Pause()

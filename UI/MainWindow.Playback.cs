@@ -1713,6 +1713,13 @@ public partial class MainWindow
     /// <summary>ホバー／プレビュー用。本再生の _playTimer とは別にし、Space の再生判定を汚さない。</summary>
     private void OnVisualPlayheadTick()
     {
+        // CompositionTarget が動いているときは代行しない。
+        // 非同期 16ms タイマーと vsync が重なると更新間隔が不均一になり、シークバーがたどたどしく見える。
+        if (_meterRendering)
+        {
+            return;
+        }
+
         if (IsLibraryVideoPlayheadClock() && !IsPlaybackVisualSyncBlocked())
         {
             SyncPlaybackVisuals();
@@ -1885,31 +1892,6 @@ public partial class MainWindow
             _lastRenderingTime = rendering.RenderingTime;
         }
 
-        var nowStamp = Stopwatch.GetTimestamp();
-        // 早送り中は映像を音声へ細かく合わせる（通常の間引きより短く）。
-        var minIntervalMs = videoShuttle
-            ? LibraryPlayerMode.VideoShuttleSeekSeconds * 1000d
-            : LibraryPlayerMode.PlaybackVisualMinIntervalMs;
-        var minTicks = minIntervalMs / 1000d * Stopwatch.Frequency;
-        if (nowStamp - _lastPlaybackVisualStamp < minTicks)
-        {
-
-            return;
-        }
-
-        _lastPlaybackVisualStamp = nowStamp;
-
-        if (AnyEffectPreviewing)
-        {
-            if (!ActivePreviewHidesHostTransport)
-            {
-                SyncPreviewPlayhead();
-            }
-
-            QueueAnalyzerTick();
-            return;
-        }
-
         // テープスクラブのシークバー追従は _tapeScrubUiTimer 専用（ここには載せない）。
         // 再生中から入ったスクラブで購読が残っていたら外す。
         if (_player.IsScrubbing && _player.UsesTapeScrub)
@@ -1918,8 +1900,19 @@ public partial class MainWindow
             return;
         }
 
-        // 再生ヘッドだけ vsync 側。スペアナ／ゴニオは Render より低い優先度へ回し、
-        // マウスとキー（Input）が描画の後ろに並ばないようにする。
+        if (AnyEffectPreviewing)
+        {
+            if (!ActivePreviewHidesHostTransport)
+            {
+                SyncPreviewPlayhead();
+            }
+
+            QueueAnalyzerTickThrottled();
+            return;
+        }
+
+        // シークバーは毎 vsync。16ms 間引きだと 60Hz でフレーム落ちしカクつく。
+        // スペアナ／ゴニオだけ従来どおり間引く。
         if (!IsPlaybackVisualSyncBlocked()
             && (_playTimer.IsEnabled
                 || IsLibraryVideoPlayheadClock()
@@ -1928,6 +1921,23 @@ public partial class MainWindow
             SyncPlaybackVisuals();
         }
 
+        QueueAnalyzerTickThrottled(videoShuttle);
+    }
+
+    /// <summary>解析系だけ <see cref="LibraryPlayerMode.PlaybackVisualMinIntervalMs"/> で間引く。</summary>
+    private void QueueAnalyzerTickThrottled(bool videoShuttle = false)
+    {
+        var nowStamp = Stopwatch.GetTimestamp();
+        var minIntervalMs = videoShuttle
+            ? LibraryPlayerMode.VideoShuttleSeekSeconds * 1000d
+            : LibraryPlayerMode.PlaybackVisualMinIntervalMs;
+        var minTicks = minIntervalMs / 1000d * Stopwatch.Frequency;
+        if (nowStamp - _lastPlaybackVisualStamp < minTicks)
+        {
+            return;
+        }
+
+        _lastPlaybackVisualStamp = nowStamp;
         QueueAnalyzerTick();
     }
 
@@ -2305,7 +2315,8 @@ public partial class MainWindow
 
         _tapeScrubUiTimer ??= new DispatcherTimer(DispatcherPriority.Input)
         {
-            Interval = TimeSpan.FromMilliseconds(33),
+            // 本再生ヘッドと同じ間隔。外挿位置はバッファ間でも進むので毎 Tick 描画する。
+            Interval = TimeSpan.FromMilliseconds(LibraryPlayerMode.PlaybackVisualMinIntervalMs),
         };
         _tapeScrubUiTimer.Tick -= OnTapeScrubUiTick;
         _tapeScrubUiTimer.Tick += OnTapeScrubUiTick;
@@ -2352,19 +2363,15 @@ public partial class MainWindow
             return;
         }
 
+        // 外挿ヘッドは生カーソルが止まっていても進むので、毎 Tick 同期する。
+        SyncTapeScrubPlayhead();
+
         var cur = _player.CursorFrame;
         var tgt = _player.ScrubTargetFrame;
         var rate = _player.ScrubTapeRate;
-
-        if (cur != _tapeScrubUiFrame)
-        {
-            SyncTapeScrubPlayhead();
-        }
-
-        var moving = cur != _tapeScrubUiFrame;
         if (LibraryPlayerMode.IsTapeScrubIdle(
                 scrubbing: true,
-                playheadMoving: moving,
+                playheadMoving: IsTapeScrubRawMoving(),
                 scrubTapeRate: rate,
                 cursorFrame: cur,
                 targetFrame: tgt))
@@ -2373,13 +2380,17 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>音声ヘッドの表示フレームが進んだときだけシークバーを追従する。</summary>
-    private bool IsTapeScrubPlayheadMoving() =>
+    /// <summary>生の音声ヘッド／レートがまだ動いているか（アイドル判定用。外挿位置は見ない）。</summary>
+    private bool IsTapeScrubRawMoving() =>
         _player.IsScrubbing
         && _player.UsesTapeScrub
-        && _player.CursorFrame != _tapeScrubUiFrame;
+        && (Math.Abs(_player.ScrubTapeRate) > LibraryPlayerMode.TapeScrubIdleRate
+            || _player.CursorFrame != _player.ScrubTargetFrame);
 
-    /// <summary>テープスクラブ中、シークバーを音声ヘッドへ合わせる。</summary>
+    /// <summary>音声ヘッドの表示フレームが進んだときだけシークバーを追従する。</summary>
+    private bool IsTapeScrubPlayheadMoving() => IsTapeScrubRawMoving();
+
+    /// <summary>テープスクラブ中、シークバーを外挿付き音声ヘッドへ合わせる。</summary>
     private void SyncTapeScrubPlayhead()
     {
         if (_document is null || !_player.IsScrubbing || !_player.UsesTapeScrub)
@@ -2387,7 +2398,7 @@ public partial class MainWindow
             return;
         }
 
-        var frame = _player.CursorFrame;
+        var frame = _player.SmoothCursorFrame;
         // 同じ位置への再同期はしない（シークバー追従の連続コール対策）。
         if (frame == _tapeScrubUiFrame)
         {

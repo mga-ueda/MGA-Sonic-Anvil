@@ -245,6 +245,7 @@ internal sealed partial class PlaybackSampleProvider
     {
         _sourceFrame = start;
         _cursor = checked((int)start * Math.Max(1, _channels));
+        NotePlayheadVisualNoLock();
         _frameGain = null;
         _loopFadePreview = null;
         _silenceOnly = false;

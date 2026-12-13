@@ -2580,6 +2580,9 @@ internal static class LibraryPlayerMode
     /// <summary>
     /// 再生ヘッド同期の最短間隔。144Hz でも 60fps 相当に抑え、7／9 のタイマーを飢餓させない。
     /// </summary>
+    /// <summary>
+    /// スペアナ／ゴニオ等の解析更新の最短間隔。シークバー描画は毎 vsync（間引かない）。
+    /// </summary>
     public const int PlaybackVisualMinIntervalMs = 16;
 
     /// <summary>
@@ -2709,7 +2712,11 @@ internal static class LibraryPlayerMode
     /// <summary>再生ヘッドが同じピクセルに居るときの再描画間隔。残光の減衰用。</summary>
     public const int PlayheadIdleInvalidateMs = 50;
 
-    public const double PlayheadMoveEpsilonPx = 0.5;
+    /// <summary>
+    /// これ未満の移動は静止扱い（残光用の間引き）。0.5px だとズームアウト時に
+    /// 小刻みな進行が 50ms ごとにまとまってシークバーがたどたどしく見える。
+    /// </summary>
+    public const double PlayheadMoveEpsilonPx = 0.05;
 
     public static bool ShouldRefreshPlayheadPaint(double lastX, long lastAtMs, double nextX, long nowMs)
     {

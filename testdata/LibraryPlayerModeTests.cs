@@ -2074,9 +2074,13 @@ public sealed class LibraryPlayerModeTests
             [@"D:\music\Alpha", @"D:\music\bass", @"D:\music\Zebra"],
             folders);
         Assert.Equal(50, LibraryPlayerMode.PlayheadIdleInvalidateMs);
+        Assert.Equal(0.05, LibraryPlayerMode.PlayheadMoveEpsilonPx);
         Assert.True(LibraryPlayerMode.ShouldRefreshPlayheadPaint(double.NaN, 0, 10, 0));
-        Assert.False(LibraryPlayerMode.ShouldRefreshPlayheadPaint(10, 100, 10.2, 120));
-        Assert.True(LibraryPlayerMode.ShouldRefreshPlayheadPaint(10, 100, 10.2, 160));
+        // 微小移動は即再描画（ズームアウト時のたどたどしさ防止）。
+        Assert.True(LibraryPlayerMode.ShouldRefreshPlayheadPaint(10, 100, 10.2, 120));
+        // ノイズ未満は静止扱い → 残光用の間引き。
+        Assert.False(LibraryPlayerMode.ShouldRefreshPlayheadPaint(10, 100, 10.02, 120));
+        Assert.True(LibraryPlayerMode.ShouldRefreshPlayheadPaint(10, 100, 10.02, 160));
         Assert.True(LibraryPlayerMode.ShouldRefreshPlayheadPaint(10, 100, 11, 110));
         Assert.True(LibraryPlayerMode.PlayerNumpadRepeatIsHold(LibraryNumpadCommand.SeekForward));
         Assert.True(LibraryPlayerMode.PlayerNumpadRepeatIsHold(LibraryNumpadCommand.SeekBack));

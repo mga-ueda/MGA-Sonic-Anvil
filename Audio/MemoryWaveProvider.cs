@@ -109,6 +109,11 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     private int _deviceRate = 48000;
     private int _sourceRate = 48000;
     private double _sourceFrame;
+    /// <summary>
+    /// <see cref="_sourceFrame"/> を最後に進めた／飛ばした時刻（Stopwatch）。
+    /// UI 外挿はこの音声スレッド時刻を起点にし、バッファ周期に縛られない。
+    /// </summary>
+    private long _playheadVisualStampTicks;
     private int _cursor;
     private int _loopStart;
     private int _playEnd;
@@ -851,6 +856,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
                 allowBeforePlayWindowStart);
             _sourceFrame = start;
             _cursor = checked((int)start * _channels);
+            NotePlayheadVisualNoLock();
             _frameGain = frameGain;
             _loopFadePreview = null;
             _silenceOnly = false;
@@ -924,6 +930,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
             source.SeekFrame(start, prebufferTimeoutMs: 200);
             _sourceFrame = start;
             _cursor = checked((int)start * _channels);
+            NotePlayheadVisualNoLock();
             InvalidateStreamRecentNoLock();
             _frameGain = frameGain;
             _loopFadePreview = null;
@@ -991,9 +998,13 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
 
     public bool HasGaplessAdvancePending => _gaplessAdvancePending != 0;
 
-    /// <summary>描画用。カーソル・フェード・Exit・速度・再生終端を 1 ロックで取る。</summary>
+    /// <summary>
+    /// 描画用。カーソル（整数／小数）・音声側スタンプ・フェード・Exit・速度・再生終端を 1 ロックで取る。
+    /// </summary>
     internal void ReadPlaybackVisuals(
         out long cursor,
+        out double cursorExact,
+        out long visualStampTicks,
         out bool seekFading,
         out long exitFrame,
         out double speed,
@@ -1003,13 +1014,22 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         lock (_gate)
         {
             var ch = _channels;
+            cursorExact = _sourceFrame;
             cursor = ch <= 0 ? 0 : (long)Math.Floor(_sourceFrame);
+            visualStampTicks = _playheadVisualStampTicks;
             seekFading = _seekFadePhase == 1;
             exitFrame = _exitPlaying ? (long)Math.Floor(_exitFrame) : -1;
-            speed = _playbackSpeed;
+            // テープスクラブ中は追従レートで外挿する（_playbackSpeed のままだと止まる／ズレる）。
+            speed = _scrubbing && UsesTapeScrubNoLock() ? _scrubTapeRate : _playbackSpeed;
             sourceRate = _sourceRate;
             playEndFrame = ch <= 0 ? 0 : _playEnd / ch;
         }
+    }
+
+    /// <summary>再生ヘッド外挿の起点を今の <see cref="_sourceFrame"/> に合わせる。</summary>
+    private void NotePlayheadVisualNoLock()
+    {
+        _playheadVisualStampTicks = System.Diagnostics.Stopwatch.GetTimestamp();
     }
 
 
@@ -1145,6 +1165,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         var next = Math.Clamp(frame, 0, max);
         _sourceFrame = next;
         _cursor = checked((int)next * _channels);
+        NotePlayheadVisualNoLock();
         // 音声スレッドも UI も _gate を握ったまま来る。先読み待ちで数秒止めない。
         _stream?.SeekFrame(next, prebufferTimeoutMs: 0);
         InvalidateStreamCursorCacheNoLock();
@@ -1216,6 +1237,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
 
         _sourceFrame = next;
         _cursor = checked((int)next * Math.Max(1, _channels));
+        NotePlayheadVisualNoLock();
     }
 
     private void CaptureSeekFadeOutPcmNoLock(int fadeFrames)
@@ -1256,6 +1278,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
 
         _sourceFrame = next;
         _cursor = checked((int)next * Math.Max(1, _channels));
+        NotePlayheadVisualNoLock();
     }
 
     internal bool WaitSeekFadeIncoming(int timeoutMs)
@@ -1617,6 +1640,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         {
             _sourceFrame = frame;
             _cursor = checked((int)frame * channels);
+            NotePlayheadVisualNoLock();
             _scrubTapeRate = 0;
             _scrubTapeEnv = 0;
             _scrubTapeDirSign = 0;
@@ -1668,6 +1692,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
             start = Math.Clamp(frame, 0, max);
             _sourceFrame = start;
             _cursor = checked((int)start * channels);
+            NotePlayheadVisualNoLock();
             var now = Environment.TickCount64;
             if (now - _lastStreamScrubCaptureMs < StreamScrubCaptureMinIntervalMs)
             {

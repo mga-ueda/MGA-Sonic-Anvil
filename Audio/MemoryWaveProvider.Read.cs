@@ -28,6 +28,13 @@ internal sealed partial class PlaybackSampleProvider
             }
 
             var playing = !_paused && !_silenceOnly;
+            // バッファを書き終えた時点のソース位置＋壁時計を UI 外挿の起点にする。
+            // Floor(cursor) だけだと WASAPI 等の十〜百 ms 刻みに表示が縛られる。
+            if (playing)
+            {
+                NotePlayheadVisualNoLock();
+            }
+
             transport = VstTransport.Live(
                 playing,
                 VstTransport.AudibleProjectSamples(projectTime, latency, playing));
