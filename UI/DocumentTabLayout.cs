@@ -7,8 +7,12 @@ namespace MgaSonicAnvil.UI;
 internal readonly record struct DocumentTabSlot(double Preferred, double Min, bool KeepWide);
 
 /// <summary>
-/// タブバーの幅配分。矢印の前にアクティブ以外を縮め、
-/// タイトルが 6 文字を切るところまで縮めても足りないときだけ送る。
+/// タブバーの幅配分。
+/// 希望幅合計がバーに入るときだけ矢印なし（黙って縮めない）。
+/// 収まらないときは矢印を出し、あわせて非アクティブを最大 6 文字 Min まで縮める
+/// （アクティブ KeepWide は希望幅を保つ）。
+/// 希望幅は App 既定の Display 測り＋オーバーハング＋切り上げ
+/// （Ideal 測りだと CJK が狭く、単一タブでも CharacterEllipsis する）。
 /// </summary>
 internal static class DocumentTabLayout
 {
@@ -18,11 +22,20 @@ internal static class DocumentTabLayout
     public const double GridPadLeft = 10;
     public const double GridPadRight = 4;
     public const double TitleMarginRight = 6;
+    /// <summary>
+    /// 末尾省略を避ける追加 DIP。App.xaml の TextBlock=Display 実測と、
+    /// UseLayoutRounding で星列が細る分を見込む（Ideal 測り＋2px では足りなかった）。
+    /// </summary>
+    public const double TitleSafetyPad = 4;
     /// <summary>上下のわずかな余白。</summary>
     public const double GapVertical = 1;
     /// <summary>タブ間のすき間。</summary>
     public const double GapRight = 2;
 
+    /// <summary>
+    /// Consolas 優先。日本語などは OS フォールバック（Yu Gothic UI 等）で測る。
+    /// TextBlock の FontFamily=Consolas と同じ経路。
+    /// </summary>
     private static readonly Typeface TitleTypeface =
         new(new FontFamily("Consolas"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
@@ -35,14 +48,51 @@ internal static class DocumentTabLayout
 
     public static Thickness ItemMargin => new(0, GapVertical, GapRight, GapVertical);
 
+    /// <summary>
+    /// 先頭から最大 <see cref="MinVisibleChars"/> 文字（書記素クラスタ）。
+    /// <see cref="string.Length"/>（UTF-16 符号単位）だとサロゲートでズレるため TextElement で切る。
+    /// </summary>
     public static string MinVisibleText(string? title)
     {
         title ??= "";
-        return title.Length <= MinVisibleChars ? title : title[..MinVisibleChars];
+        if (title.Length == 0)
+        {
+            return "";
+        }
+
+        var enumerator = StringInfo.GetTextElementEnumerator(title);
+        var count = 0;
+        var end = 0;
+        while (enumerator.MoveNext())
+        {
+            count++;
+            end = enumerator.ElementIndex + enumerator.GetTextElement().Length;
+            if (count >= MinVisibleChars)
+            {
+                break;
+            }
+        }
+
+        return count == 0 || end >= title.Length ? title : title[..end];
+    }
+
+    /// <summary>DIP 幅をデバイスピクセル境界へ切り上げ（丸めで狭くしない）。</summary>
+    public static double SnapWidthUp(double width, double pixelsPerDip)
+    {
+        if (width <= 0)
+        {
+            return 0;
+        }
+
+        var dpi = Math.Max(1e-6, pixelsPerDip);
+        return Math.Ceiling((width * dpi) - 1e-6) / dpi;
     }
 
     public static double MeasureTitle(string text, double pixelsPerDip)
     {
+        var dpi = Math.Max(1e-6, pixelsPerDip);
+        // App.xaml の TextBlock は Display。Ideal だと CJK が狭く出て
+        // CharacterEllipsis する（単一タブのカグツチ実例）。プレイリスト Name 列と同じ。
         var formatted = new FormattedText(
             text,
             CultureInfo.CurrentUICulture,
@@ -50,19 +100,40 @@ internal static class DocumentTabLayout
             TitleTypeface,
             TitleFontSize,
             Brushes.Black,
-            Math.Max(1e-6, pixelsPerDip));
-        return formatted.WidthIncludingTrailingWhitespace;
+            numberSubstitution: null,
+            TextFormattingMode.Display,
+            dpi);
+        var width = formatted.WidthIncludingTrailingWhitespace;
+        if (formatted.OverhangLeading < 0)
+        {
+            width -= formatted.OverhangLeading;
+        }
+
+        if (formatted.OverhangAfter > 0)
+        {
+            width += formatted.OverhangAfter;
+        }
+
+        return width;
     }
 
     public static double WidthFor(double titleWidth) =>
         ChromeWidth + Math.Max(0, titleWidth);
 
     public static double PreferredWidth(string? title, double pixelsPerDip, double extra = 0) =>
-        WidthFor(MeasureTitle(title ?? "", pixelsPerDip) + Math.Max(0, extra));
+        SnapWidthUp(
+            WidthFor(MeasureTitle(title ?? "", pixelsPerDip) + Math.Max(0, extra) + TitleSafetyPad),
+            pixelsPerDip);
 
     public static double MinWidth(string? title, double pixelsPerDip, double extra = 0) =>
-        WidthFor(MeasureTitle(MinVisibleText(title), pixelsPerDip) + Math.Max(0, extra));
+        SnapWidthUp(
+            WidthFor(MeasureTitle(MinVisibleText(title), pixelsPerDip) + Math.Max(0, extra) + TitleSafetyPad),
+            pixelsPerDip);
 
+    /// <summary>
+    /// 全タブを希望幅のまま置けるか。旧くは非アクティブを Min（6 文字）換算していたため、
+    /// 希望幅合計が溢れていても矢印が出ず、非アクティブだけが黙って縮められていた。
+    /// </summary>
     public static bool FitsWithoutArrows(ReadOnlySpan<DocumentTabSlot> tabs, double hostWidth)
     {
         if (hostWidth <= 0)
@@ -73,7 +144,7 @@ internal static class DocumentTabLayout
         var need = 0d;
         foreach (var tab in tabs)
         {
-            need += tab.KeepWide ? tab.Preferred : tab.Min;
+            need += Math.Max(tab.Min, tab.Preferred);
         }
 
         return need <= hostWidth + 0.5;

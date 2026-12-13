@@ -1240,9 +1240,10 @@ public partial class MainWindow
         for (var i = 0; i < tabs.Length; i++)
         {
             var title = tabs[i].Tag is DocumentSession session ? session.TabTitle : "";
+            // SnapsToDevicePixels のマーカーは Width/Gap を別々に切り上げる（合算だと足りない）。
             var markerExtra = tabs[i].Tag is DocumentSession named
                 && FileNameColorResolve.TryResolve(named.DisplayName, named.Document.SourcePath, out _, out _)
-                ? FileNameColorMarkerVisual.SlotWidth
+                ? FileNameColorMarkerVisual.SnappedSlotWidth(dpi)
                 : 0;
             var preferred = DocumentTabLayout.PreferredWidth(title, dpi, markerExtra);
             var min = Math.Min(preferred, DocumentTabLayout.MinWidth(title, dpi, markerExtra));
@@ -1299,9 +1300,11 @@ public partial class MainWindow
                 border.MinWidth = 0;
                 border.MaxWidth = double.PositiveInfinity;
                 border.Margin = DocumentTabLayout.ItemMargin;
-                if (double.IsNaN(border.Width) || Math.Abs(border.Width - width) > 0.5)
+                // 配分結果も切り上げ。UseLayoutRounding の切り捨てで拡張子が欠けないようにする。
+                var snapped = DocumentTabLayout.SnapWidthUp(width, dpi);
+                if (double.IsNaN(border.Width) || Math.Abs(border.Width - snapped) > 0.5)
                 {
-                    border.Width = width;
+                    border.Width = snapped;
                 }
             }
 
