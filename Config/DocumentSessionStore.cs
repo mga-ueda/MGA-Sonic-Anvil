@@ -280,6 +280,26 @@ internal static class DocumentSessionStore
         || HasRestorableHistory(Path.Combine(rootDirectory, SessionDirectoryName), snap)
         || TryResolveLoadPath(rootDirectory, snap, out _, out _);
 
+    /// <summary>
+    /// プレイヤー起動時にフル PCM を読まず、プレイリスト用の遅延スタブで戻せるか。
+    /// セッション WAV または履歴再実行が必要なタブだけフル復元。
+    /// SourcePath の File.Exists は呼ばない（共有ドライブ等で UI が止まるのを避ける）。
+    /// </summary>
+    public static bool CanRestoreDeferredForPlayer(string rootDirectory, OpenDocumentSnapshot snap)
+    {
+        if (string.IsNullOrWhiteSpace(snap.SourcePath)
+            || NeedsHistoryReplay(rootDirectory, snap))
+        {
+            return false;
+        }
+
+        // セッション WAV があるときは未保存の実体としてフル読みする。
+        // Dirty でもセッションが無ければマーカー等のみとみなし、遅延スタブでよい。
+        return !HasUsableSessionAudio(
+            Path.Combine(rootDirectory, SessionDirectoryName),
+            snap.SessionFileName);
+    }
+
     /// <summary>次起動で現状の PCM を読めるなら origin / history は残さない（再実行しない）。</summary>
     public static bool ShouldPersistHistorySidecars(
         bool hasSessionAudio,
@@ -1387,7 +1407,7 @@ internal static class DocumentSessionStore
 
     /// <summary>
     /// 前回エディタで開いていたファイルを次起動で戻せるか。
-    /// 戻せるときは起動モード設定より復元（エディタ）を優先する。
+    /// 戻せるとき起動は復元完了までクロークし、その後に起動モード（F9–F12）を載せる。
     /// </summary>
     public static bool HasRestorableOpenDocuments(string rootDirectory, AppSettings settings)
     {

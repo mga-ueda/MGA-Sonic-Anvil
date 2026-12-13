@@ -546,8 +546,8 @@ public sealed class LibraryPlayerModeTests
         Assert.False(LibraryPlayerMode.IsMonitorBpmCycle(Key.B, ModifierKeys.None));
         Assert.True(LibraryPlayerMode.IsPlaylistFolderAddKey(Key.Enter, ModifierKeys.None));
         Assert.True(LibraryPlayerMode.IsPlaylistFolderAddKey(Key.Enter, ModifierKeys.Control));
-        Assert.True(LibraryPlayerMode.IsPlaylistFolderAddKey(Key.Enter, ModifierKeys.Shift));
-        Assert.True(LibraryPlayerMode.IsPlaylistFolderAddKey(Key.Enter, ModifierKeys.Control | ModifierKeys.Shift));
+        Assert.False(LibraryPlayerMode.IsPlaylistFolderAddKey(Key.Enter, ModifierKeys.Shift));
+        Assert.False(LibraryPlayerMode.IsPlaylistFolderAddKey(Key.Enter, ModifierKeys.Control | ModifierKeys.Shift));
         Assert.False(LibraryPlayerMode.IsPlaylistFolderAddKey(Key.Enter, ModifierKeys.Alt));
         Assert.True(LibraryPlayerMode.ClearsPlaylistOnFolderAdd(ModifierKeys.None));
         Assert.True(LibraryPlayerMode.ClearsPlaylistOnFolderAdd(ModifierKeys.Control));

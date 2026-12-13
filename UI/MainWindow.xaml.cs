@@ -209,6 +209,7 @@ public partial class MainWindow : Window
         };
         LibraryBrowser.SortChanged += LibraryBrowser_SortChanged;
         LibraryBrowser.ExplorerFolderChanged += LibraryBrowser_ExplorerFolderChanged;
+        LibraryBrowser.SideNavFocusGained += LibraryBrowser_SideNavFocusGained;
         LibraryBrowser.ExplorerExpandedChanged += LibraryBrowser_ExplorerExpandedChanged;
         LibraryBrowser.ExplorerFolderOpened += LibraryBrowser_ExplorerFolderOpened;
         LibraryBrowser.ExplorerFoldersOpened += LibraryBrowser_ExplorerFoldersOpened;
@@ -257,7 +258,13 @@ public partial class MainWindow : Window
         LibraryBrowser.SetThisPcExpanded(AppStorage.Settings.ResolvedLibraryThisPcExpanded());
         LibraryBrowser.SetExplorerFolder(AppStorage.Settings.ResolvedLibraryExplorerPath());
         LibraryBrowser.SetExplorerWidth(AppStorage.Settings.LibraryExplorerWidth);
+        // 高さ比と開閉は分離。既定は開いた状態。フラグが true のときだけ畳む（ユーザーが閉じた記憶）。
         LibraryBrowser.SetFavoritesSplit(AppStorage.Settings.LibraryFavoritesSplit);
+        if (AppStorage.Settings.LibraryThisPcPaneCollapsed)
+        {
+            LibraryBrowser.SetThisPcCollapsed(collapsed: true, moveFocus: false);
+        }
+
         LibraryBrowser.AutoPlayEnabled = AppStorage.Settings.LibraryAutoPlay;
         LibraryBrowser.ShuffleEnabled = AppStorage.Settings.LibraryShuffle;
         LibraryBrowser.AutoPlayNextEnabled = AppStorage.Settings.LibraryAutoPlayNext;
@@ -635,10 +642,12 @@ public partial class MainWindow : Window
         var editorLaunch = arglessStartup && !WindowLayoutPreset.IsPlayerLayoutSlot(launchSlot);
 
         // プレイヤー起動: 復元中はプラグイン実体を作らない（モード適用は復元のあと）。
+        // 保存済みタブは遅延スタブで戻し、フル PCM は再生／エディタ進入まで読まない。
         // ※モードを先に入れるとプレイリスト未同期のまま復元され、タブが欠ける。
         if (playerLaunch)
         {
             _startupPlayerVstBypass = true;
+            _startupPlayerDeferredRestore = true;
         }
 
         // エディタ起動: 復元中の自動 Sync を抑え、表示後にすりガラスで載せる。
@@ -647,7 +656,14 @@ public partial class MainWindow : Window
             _startupDeferVstSync = true;
         }
 
-        await TryRestoreLastDocumentAsync().ConfigureAwait(true);
+        try
+        {
+            await TryRestoreLastDocumentAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            _startupPlayerDeferredRestore = false;
+        }
         EnterLibraryPlayerIfLaunchHasMp3(launch);
         var enteredStartupMode = false;
         if (launch.Length > 0)
@@ -767,7 +783,12 @@ public partial class MainWindow : Window
                 || (!IsLibraryMaximized && session.Document.IsStreamPlayback)))
         {
             BindSingleWorkspace(session);
-            _ = EnsureLibrarySessionLoadedAsync(session);
+            // プレイヤー起動復元中はフル展開しない（EnterStartupMode 後の再生／ストリームに任せる）。
+            if (!_startupPlayerDeferredRestore)
+            {
+                _ = EnsureLibrarySessionLoadedAsync(session);
+            }
+
             return;
         }
 

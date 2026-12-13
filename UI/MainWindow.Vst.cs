@@ -22,6 +22,11 @@ public partial class MainWindow
     /// プレイヤー起動モード適用前。復元中の BindWorkspace でプラグイン実体を作らない。
     /// </summary>
     private bool _startupPlayerVstBypass;
+
+    /// <summary>
+    /// プレイヤー起動のタブ復元中。遅延スタブのまま戻し、Bind 時のフル PCM 昇格を抑止する。
+    /// </summary>
+    private bool _startupPlayerDeferredRestore;
     /// <summary>
     /// エディタ起動のスプラッシュ付きロードまで、復元中の自動 Sync を抑止する。
     /// </summary>

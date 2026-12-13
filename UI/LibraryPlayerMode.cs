@@ -552,8 +552,8 @@ internal static class LibraryPlayerMode
         editingFileName || editingMarkerComment || focusedEditableText;
 
     /// <summary>
-    /// ツリー／お気に入りの Enter 追加コード。
-    /// Enter／Ctrl+Enter／Shift+Enter／Ctrl+Shift+Enter（Alt なし）。
+    /// ツリー／このPCの Enter 本読み込みコード。
+    /// Enter／Ctrl+Enter のみ（Shift 系ショートカットは廃止。追加はメニュー／ドロップ）。
     /// </summary>
     public static bool IsPlaylistFolderAddKey(Key key, ModifierKeys modifiers)
     {
@@ -563,13 +563,12 @@ internal static class LibraryPlayerMode
         }
 
         var chord = modifiers & (ModifierKeys.Shift | ModifierKeys.Control | ModifierKeys.Alt);
-        return chord is ModifierKeys.None
-            or ModifierKeys.Control
-            or ModifierKeys.Shift
-            or (ModifierKeys.Control | ModifierKeys.Shift);
+        return chord is ModifierKeys.None or ModifierKeys.Control;
     }
 
-    /// <summary>Shift なし＝クリアして追加。Shift＝既存へ足す。</summary>
+    /// <summary>
+    /// Shift なし＝クリアして追加。Shift＝既存へ足す（ドロップ／メニュー用）。
+    /// </summary>
     public static bool ClearsPlaylistOnFolderAdd(ModifierKeys modifiers) =>
         (modifiers & ModifierKeys.Shift) == 0;
 

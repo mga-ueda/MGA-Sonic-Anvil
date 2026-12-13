@@ -131,10 +131,11 @@ public partial class MainWindow
     private int _editorEnterBackgroundTicket;
     private CancellationTokenSource _libraryPeakCts = new();
     private int _libraryFolderShowGeneration;
+    private CancellationTokenSource? _libraryFolderShowCts;
     private int _libraryArtworkShowGeneration;
     /// <summary>
     /// フォルダ追加の実行中。
-    /// Shift 付き追加／追加ドロップは重ねない。クリアして追加は Cancel して差し替える。
+    /// 追加ドロップは重ねない。クリアして追加は Cancel して差し替える（NewestWins）。
     /// </summary>
     private bool _libraryFolderShowInProgress;
     private int _gaplessToken;
@@ -1678,21 +1679,44 @@ public partial class MainWindow
     /// <summary>
     /// プレイヤーを抜けるとき、リストで選んだファイルだけ残す。保存確認でキャンセルしたら false。
     /// dirty の確認を先に行い、キャンセル時は未編集セッションを消さない（途中破壊を防ぐ）。
+    /// 簡易表示（本読み込み前）でも、編集で開ける選択行があればそれを持ち込む（フォルダは無視）。
     /// </summary>
     private bool KeepOnlyLibrarySelectedSessions()
     {
-        var selected = LibraryBrowser.SelectedSessions;
-        var current = LibraryBrowser.SelectedSession ?? _activeSession;
-        var keep = LibraryPlayerMode.ExcludeEditorBlocked(
-            LibraryPlayerMode.SessionsToKeep(selected, current));
-        if (current is not null && LibraryPlaylistDocuments.BlocksEditor(current.Document))
+        var fromBrowsePreview = false;
+        DocumentSession[] keep;
+        if (LibraryBrowser.IsBrowsePreviewActive
+            && LibraryBrowser.TryResolveBrowsePreviewEditorHandoff(out var paths, out _))
         {
-            current = keep.Length > 0 ? keep[0] : null;
+            keep = MaterializeEditorSessionsFromPaths(paths);
+            fromBrowsePreview = keep.Length > 0;
         }
+        else
+        {
+            keep = [];
+        }
+
+        if (!fromBrowsePreview)
+        {
+            var selected = LibraryBrowser.SelectedSessions;
+            var fallback = LibraryBrowser.SelectedSession ?? _activeSession;
+            keep = LibraryPlayerMode.ExcludeEditorBlocked(
+                LibraryPlayerMode.SessionsToKeep(selected, fallback));
+        }
+
+        // 複数持ち込みでもプレイリストのカーソルは使わず、持ち込んだ先頭タブをアクティブにする。
+        var current = keep.Length > 0 ? keep[0] : null;
+
         var drop = LibraryPlayerMode.SessionsToDrop(_sessions, keep);
         if (drop.Length == 0)
         {
+            EnsureHandoffSessionsPresent(keep);
             ApplyLibraryHandoffSelection(keep, current);
+            if (fromBrowsePreview)
+            {
+                LibraryBrowser.SetSessions(_sessions, current);
+            }
+
             return true;
         }
 
@@ -1752,13 +1776,64 @@ public partial class MainWindow
             DetachSessionsForPlaylistPark(clean);
         }
 
+        EnsureHandoffSessionsPresent(keep);
         ApplyLibraryHandoffSelection(keep, current);
+        if (fromBrowsePreview)
+        {
+            // 簡易表示を捨て、持ち込みタブとリストを揃える。
+            LibraryBrowser.SetSessions(_sessions, current);
+        }
+
         if (_tileMode)
         {
             DropStaleTilePanes();
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// パスからエディタ持ち込み用セッションを用意する。既存があれば再利用、無ければスタブ。
+    /// 並びは選択の表示順。アクティブは呼び出し側で先頭を選ぶ。
+    /// </summary>
+    private DocumentSession[] MaterializeEditorSessionsFromPaths(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0)
+        {
+            return [];
+        }
+
+        var keep = new List<DocumentSession>(paths.Count);
+        var seen = new HashSet<DocumentSession>();
+        foreach (var path in paths)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !AudioCodec.IsOpenable(path))
+            {
+                continue;
+            }
+
+            var session = FindSessionByPath(path) ?? CreateLibrarySessionStub(path);
+            if (!seen.Add(session))
+            {
+                continue;
+            }
+
+            keep.Add(session);
+        }
+
+        return [.. keep];
+    }
+
+    /// <summary>持ち込み対象でまだ _sessions に無いものを足す（簡易表示からの新規）。</summary>
+    private void EnsureHandoffSessionsPresent(IReadOnlyList<DocumentSession> keep)
+    {
+        foreach (var session in keep)
+        {
+            if (!_sessions.Contains(session))
+            {
+                _sessions.Add(session);
+            }
+        }
     }
 
     private void DropLibrarySessionsFast(IReadOnlyList<DocumentSession> drop)
@@ -2907,7 +2982,7 @@ public partial class MainWindow
             {
                 // 映像の Open／表示を最優先。波形・タグ・ジャケットはその後。
                 // ホバー／選択プレビューはプロキシを待たず原ファイルでも開く（本再生で必要なら作る）。
-                // Shift+Enter 追加は SessionActivated を飛ばすので、呼び出し側がここで開く。
+                // クリアしない追加は SessionActivated を飛ばすので、呼び出し側がここで開く。
                 ActivateVisualLibraryMeta(session);
                 LibraryBrowser.ShowPlaylistVisual(session, play: false);
                 ApplyLoadedLibrarySession(session);
@@ -3349,7 +3424,13 @@ public partial class MainWindow
 
     private void LibraryBrowser_ExplorerFolderChanged(object? sender, string path)
     {
-        AppStorage.Settings.ApplyLibraryExplorerPath(path);
+        // このPCの選択パスをライブラリツリー復元用設定へ書き込まない。
+        var persistExplorerPath = LibraryBrowser.BrowseNavPane != LibraryPane.ThisPc;
+        if (persistExplorerPath)
+        {
+            AppStorage.Settings.ApplyLibraryExplorerPath(path);
+        }
+
         // 進行中の本読み込みがプレビューを上書きしないよう世代を進める。
         CancelLibraryFolderShow();
 
@@ -3357,12 +3438,43 @@ public partial class MainWindow
         if (IsExplorerNavKeyHeld())
         {
             _browsePreviewPendingAfterTreeNav = true;
-            _explorerPathSavePending = true;
+            if (persistExplorerPath)
+            {
+                _explorerPathSavePending = true;
+            }
+
             return;
         }
 
-        AppStorage.Save();
+        if (persistExplorerPath)
+        {
+            AppStorage.Save();
+        }
+
         // 複数選択なら直下を合体して簡易表示する。
+        LibraryBrowser.ShowSelectedExplorerBrowsePreview();
+        RefreshTransportCommandsEnabled();
+    }
+
+    /// <summary>
+    /// ツリー／このPCへフォーカスが移ったとき、選択フォルダの軽量プレビューをすぐ出す。
+    /// 選択変更が無くても <see cref="LibraryBrowserView.SelectedNavFolders"/> の切替に追従する。
+    /// </summary>
+    private void LibraryBrowser_SideNavFocusGained(object? sender, LibraryPane _)
+    {
+        if (!IsLibraryMaximized)
+        {
+            return;
+        }
+
+        CancelLibraryFolderShow();
+
+        if (IsExplorerNavKeyHeld())
+        {
+            _browsePreviewPendingAfterTreeNav = true;
+            return;
+        }
+
         LibraryBrowser.ShowSelectedExplorerBrowsePreview();
         RefreshTransportCommandsEnabled();
     }
@@ -3419,6 +3531,8 @@ public partial class MainWindow
 
     private void LibraryBrowser_FavoritesSplitChanged(object? sender, double ratio)
     {
+        // 開閉は専用フラグ。比は展開時の高さだけ（畳みで 0 を書かない）。
+        AppStorage.Settings.LibraryThisPcPaneCollapsed = LibraryBrowser.IsThisPcCollapsed;
         AppStorage.Settings.LibraryFavoritesSplit = DesignMetrics.ClampLibraryFavoritesSplit(ratio);
         AppStorage.Save();
     }

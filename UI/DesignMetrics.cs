@@ -504,17 +504,12 @@ internal static class DesignMetrics
 
     public static double ClampLibraryFavoritesSplit(double ratio)
     {
-        if (double.IsNaN(ratio) || ratio < 0d || ratio >= 1d)
+        if (double.IsNaN(ratio) || ratio <= 0d || ratio >= 1d)
         {
             return LibraryFavoritesSplitDefault;
         }
 
-        // 0 は畳み込み。それ以外は従来の下限〜上限。
-        if (ratio <= LibraryFavoritesSplitCollapsedEpsilon)
-        {
-            return 0;
-        }
-
+        // 畳み込みは LibraryThisPcPaneCollapsed。ここは展開時の高さ比だけ。
         return Math.Clamp(ratio, LibraryFavoritesSplitMin, LibraryFavoritesSplitMax);
     }
 

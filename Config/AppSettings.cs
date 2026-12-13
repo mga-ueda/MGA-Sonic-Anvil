@@ -655,8 +655,15 @@ internal sealed class AppSettings
     /// <summary>F10 左のフォルダツリー幅。0 以下は既定。</summary>
     public double LibraryExplorerWidth { get; set; }
 
-    /// <summary>F10 このPCの高さ比（ツリーとの合計に対するこのPC側）。0 は半分または畳み込み。</summary>
+    /// <summary>F10 このPCの高さ比（ツリーとの合計に対するこのPC側）。0 以下は半分。</summary>
     public double LibraryFavoritesSplit { get; set; }
+
+    /// <summary>
+    /// F10 このPCペイン（エクスプローラーエリア）を畳んでいるか。
+    /// 既定は false＝開いた状態。ユーザーが畳む／開いたあとはその状態を覚える。
+    /// 高さ比 <see cref="LibraryFavoritesSplit"/> とは別（旧く 0＝畳みと兼用していたのを分離）。
+    /// </summary>
+    public bool LibraryThisPcPaneCollapsed { get; set; }
 
     /// <summary>終了時のタイル表示。off / vertical / horizontal / grid。タブが 2 未満なら起動時は無視。</summary>
     public string WaveformTileArrange { get; set; } = string.Empty;

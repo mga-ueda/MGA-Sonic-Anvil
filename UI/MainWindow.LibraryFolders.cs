@@ -403,7 +403,12 @@ public partial class MainWindow
         // ツリー軽量プレビューを捨て、本プレイリスト（セッション）を戻してから載せる。
         RestorePlaylistFromBrowsePreviewIfNeeded();
         LibraryPlaylistDocuments.ApplyFromSettings(AppStorage.Settings);
+        // 直前バッチの CancellationToken を切ってから世代を進める（NewestWins）。
+        CancelLibraryFolderShowToken();
         var generation = ++_libraryFolderShowGeneration;
+        var folderShowCts = new CancellationTokenSource();
+        _libraryFolderShowCts = folderShowCts;
+        var folderShowToken = folderShowCts.Token;
         _libraryFolderPlaySession = null;
         SetLibraryFolderShowInProgress(true);
         ClearPendingLibraryWash();
@@ -446,6 +451,10 @@ public partial class MainWindow
                 SingleReader = true,
                 SingleWriter = true,
             });
+        bool FolderShowCancelled() =>
+            folderShowToken.IsCancellationRequested
+            || generation != _libraryFolderShowGeneration;
+        // Token は Produce 内の cancelled で見る。Task.Run に渡すと未開始キャンセルで Writer が閉じない。
         var produce = Task.Run(() =>
         {
             try
@@ -455,7 +464,7 @@ public partial class MainWindow
                     filter,
                     known,
                     channel.Writer,
-                    () => generation != _libraryFolderShowGeneration,
+                    FolderShowCancelled,
                     recursive);
             }
             finally
@@ -474,7 +483,10 @@ public partial class MainWindow
         var enrichTasks = new List<Task>();
         var flushClock = Stopwatch.StartNew();
 
-        bool Alive() => generation == _libraryFolderShowGeneration && IsLibraryMaximized;
+        bool Alive() =>
+            !folderShowToken.IsCancellationRequested
+            && generation == _libraryFolderShowGeneration
+            && IsLibraryMaximized;
 
         void NotePlanned(int count)
         {
@@ -1124,7 +1136,7 @@ public partial class MainWindow
         !string.IsNullOrWhiteSpace(path) && !LibraryPlaylistDocuments.IsDocument(path);
 
     /// <summary>
-    /// 追加した曲をリストで選ぶか。Enter 再生は先頭のみ。Shift+Enter は空リストへ足したときだけ 1 行目を選ぶ。
+    /// 追加した曲をリストで選ぶか。Enter 再生は先頭のみ。クリアしない追加は空リストへ足したときだけ 1 行目を選ぶ。
     /// </summary>
     internal static bool ShouldSelectAppendedLibrarySession(
         bool playFirst,
@@ -1218,11 +1230,32 @@ public partial class MainWindow
     {
         _libraryFolderShowGeneration++;
         _libraryArtworkShowGeneration++;
+        CancelLibraryFolderShowToken();
         _libraryFolderPlaySession = null;
         SetLibraryFolderShowInProgress(false);
         // 差し替え側のバッチが新しい保留を積む。旧バッチの Flush は世代不一致で走らない。
         ClearPendingLibraryWash();
         ClearOpenStatus();
+    }
+
+    /// <summary>本読み込み用 CancellationToken だけ切る（世代は呼び出し側）。</summary>
+    private void CancelLibraryFolderShowToken()
+    {
+        if (_libraryFolderShowCts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _libraryFolderShowCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _libraryFolderShowCts.Dispose();
+        _libraryFolderShowCts = null;
     }
 
     private void SetLibraryFolderShowInProgress(bool inProgress)

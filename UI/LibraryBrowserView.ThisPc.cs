@@ -51,9 +51,14 @@ internal sealed partial class LibraryBrowserView
         }
     }
 
-    /// <summary>フォーカス中のナビ（ライブラリー or このPC）の選択フォルダ。</summary>
+    /// <summary>
+    /// 対象ナビ（フォーカス中、または直近／プレビュー所有者）の選択フォルダ。
+    /// リストにフォーカスがあっても、このPC由来のプレビューではこのPC選択を返す。
+    /// </summary>
     public string[] SelectedNavFolders =>
-        IsThisPcFocused ? SelectedThisPcFolders : SelectedExplorerFolders;
+        BrowseNavPane == LibraryPane.ThisPc
+            ? SelectedThisPcFolders
+            : SelectedExplorerFolders;
 
     public void SetThisPcExpanded(IEnumerable<string> paths)
     {
@@ -214,13 +219,7 @@ internal sealed partial class LibraryBrowserView
             }
         }
 
-        var restore = _thisPcSplitBeforeCollapse;
-        if (restore <= DesignMetrics.LibraryFavoritesSplitCollapsedEpsilon)
-        {
-            restore = DesignMetrics.LibraryFavoritesSplitDefault;
-        }
-
-        var targetRatio = collapsed ? 0d : restore;
+        var restore = ResolveThisPcExpandSplitRatio();
         var animate = ThisPcPaneAnimate
             && IsLoaded
             && IsVisible
@@ -229,8 +228,9 @@ internal sealed partial class LibraryBrowserView
         if (!animate)
         {
             StopThisPcPaneAnimation();
-            ApplyFavoritesSplitInstant(targetRatio);
-            FavoritesSplitChanged?.Invoke(this, ReadFavoritesSplit());
+            ApplyThisPcPaneRatioOrCollapsed(collapsed, restore);
+            // 畳み時も展開比を渡し、設定の高さ比を 0 で潰さない。
+            FavoritesSplitChanged?.Invoke(this, restore);
             if (moveFocus)
             {
                 ApplyThisPcPaneOpenCloseFocus(collapsed);
@@ -244,6 +244,17 @@ internal sealed partial class LibraryBrowserView
         {
             ApplyThisPcPaneOpenCloseFocus(collapsed);
         }
+    }
+
+    /// <summary>畳む前の高さ比（設定保存用。未設定なら半分）。</summary>
+    internal double ResolveThisPcExpandSplitRatio()
+    {
+        if (_thisPcSplitBeforeCollapse > DesignMetrics.LibraryFavoritesSplitCollapsedEpsilon)
+        {
+            return DesignMetrics.ClampLibraryFavoritesSplit(_thisPcSplitBeforeCollapse);
+        }
+
+        return DesignMetrics.LibraryFavoritesSplitDefault;
     }
 
     public bool IsThisPcCollapsed => IsThisPcCollapsedLayout();
@@ -297,8 +308,8 @@ internal sealed partial class LibraryBrowserView
         if (total <= chrome + 1d)
         {
             StopThisPcPaneAnimation();
-            ApplyFavoritesSplitInstant(collapse ? 0d : expandRatio);
-            FavoritesSplitChanged?.Invoke(this, ReadFavoritesSplit());
+            ApplyThisPcPaneRatioOrCollapsed(collapse, expandRatio);
+            FavoritesSplitChanged?.Invoke(this, expandRatio);
             return;
         }
 
@@ -309,8 +320,8 @@ internal sealed partial class LibraryBrowserView
         if (Math.Abs(from - to) < 0.5d)
         {
             StopThisPcPaneAnimation();
-            ApplyFavoritesSplitInstant(collapse ? 0d : expandRatio);
-            FavoritesSplitChanged?.Invoke(this, ReadFavoritesSplit());
+            ApplyThisPcPaneRatioOrCollapsed(collapse, expandRatio);
+            FavoritesSplitChanged?.Invoke(this, expandRatio);
             return;
         }
 
@@ -349,8 +360,8 @@ internal sealed partial class LibraryBrowserView
 
             host.BeginAnimation(ThisPcPaneHeightHost.ValueProperty, null);
             host.ValueChanged = null;
-            ApplyFavoritesSplitInstant(collapse ? 0d : expandRatio);
-            FavoritesSplitChanged?.Invoke(this, ReadFavoritesSplit());
+            ApplyThisPcPaneRatioOrCollapsed(collapse, expandRatio);
+            FavoritesSplitChanged?.Invoke(this, expandRatio);
         };
         host.BeginAnimation(ThisPcPaneHeightHost.ValueProperty, anim);
     }

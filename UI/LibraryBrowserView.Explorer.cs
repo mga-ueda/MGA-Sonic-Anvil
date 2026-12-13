@@ -569,7 +569,15 @@ internal sealed partial class LibraryBrowserView
     private void ApplyFavoritesSplitInstant(double ratio)
     {
         var clamped = DesignMetrics.ClampLibraryFavoritesSplit(ratio);
-        if (clamped <= DesignMetrics.LibraryFavoritesSplitCollapsedEpsilon)
+        ApplyThisPcCollapsedChrome(collapsed: false);
+        _explorerTreeRow.Height = new GridLength(Math.Max(0.01d, 1d - clamped), GridUnitType.Star);
+        _favoritesRow.Height = new GridLength(clamped, GridUnitType.Star);
+    }
+
+    /// <summary>畳みは見出しバーのみ。展開は高さ比（0 以下は半分）。</summary>
+    private void ApplyThisPcPaneRatioOrCollapsed(bool collapsed, double expandRatio)
+    {
+        if (collapsed)
         {
             ApplyThisPcCollapsedChrome(collapsed: true);
             _explorerTreeRow.Height = new GridLength(1, GridUnitType.Star);
@@ -578,9 +586,7 @@ internal sealed partial class LibraryBrowserView
             return;
         }
 
-        ApplyThisPcCollapsedChrome(collapsed: false);
-        _explorerTreeRow.Height = new GridLength(Math.Max(0.01d, 1d - clamped), GridUnitType.Star);
-        _favoritesRow.Height = new GridLength(clamped, GridUnitType.Star);
+        ApplyFavoritesSplitInstant(expandRatio);
     }
 
     public double ReadFavoritesSplit()

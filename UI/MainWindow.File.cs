@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
@@ -2910,43 +2911,68 @@ public partial class MainWindow
 
         var restored = new List<(int SourceIndex, DocumentSession Session)>();
         var activeIndex = DocumentSessionStore.ResolveActiveIndex(docs, settings.ActiveDocumentIndex);
-        var restorable = new List<(int SourceIndex, OpenDocumentSnapshot Snap)>(docs.Length);
+        var preferDeferred = _startupPlayerDeferredRestore;
+        var deferred = new List<(int SourceIndex, OpenDocumentSnapshot Snap)>(docs.Length);
+        var fullLoad = new List<(int SourceIndex, OpenDocumentSnapshot Snap)>(docs.Length);
+
+        // プレイヤー起動: 共有ドライブ上の File.Exists を避け、遅延可能なタブはパスだけで戻す。
+        // フル Load が必要なタブだけ進捗ガラスに載せる（1 件編集でも 96 件リストにしない）。
         for (var i = 0; i < docs.Length; i++)
         {
-            if (DocumentSessionStore.CanRestoreDocument(root, docs[i]))
+            var snap = docs[i];
+            if (preferDeferred && DocumentSessionStore.CanRestoreDeferredForPlayer(root, snap))
             {
-                restorable.Add((i, docs[i]));
+                deferred.Add((i, snap));
+                continue;
+            }
+
+            if (DocumentSessionStore.CanRestoreDocument(root, snap))
+            {
+                fullLoad.Add((i, snap));
             }
         }
 
-        var showProgress = restorable.Count > 1;
-        BeginOpenWork(restorable.Select(item => SnapshotDisplayName(item.Snap)).ToArray());
+        Debug.WriteLine(
+            $"[StartupRestore] tabs={docs.Length} deferred={deferred.Count} full={fullLoad.Count} playerDefer={preferDeferred}");
+
+        var showProgress = fullLoad.Count > 1;
+        var beganOpenWork = fullLoad.Count > 0;
+        if (beganOpenWork)
+        {
+            BeginOpenWork(fullLoad.Select(item => SnapshotDisplayName(item.Snap)).ToArray());
+        }
+
         var cancelled = false;
         try
         {
-            int JobIndex(int sourceIndex)
+            int FullJobIndex(int sourceIndex)
             {
-                for (var i = 0; i < restorable.Count; i++)
+                for (var i = 0; i < fullLoad.Count; i++)
                 {
-                    if (restorable[i].SourceIndex == sourceIndex)
+                    if (fullLoad[i].SourceIndex == sourceIndex)
                     {
                         return i;
                     }
                 }
 
-                return 0;
+                return -1;
             }
 
-            async Task<DocumentSession?> RestoreIndexedAsync(int sourceIndex, OpenDocumentSnapshot snap)
+            async Task<DocumentSession?> RestoreFullAsync(int sourceIndex, OpenDocumentSnapshot snap)
             {
-                var job = JobIndex(sourceIndex);
-                if (showProgress)
+                var job = FullJobIndex(sourceIndex);
+                if (beganOpenWork && job >= 0)
                 {
                     SetOpenJobRunning(job);
+                    // 進捗ガラスを描いてから重い Load に入る。
+                    await Dispatcher.InvokeAsync(static () => { }, DispatcherPriority.Render);
                 }
 
+                var sw = Stopwatch.StartNew();
                 var session = await TryRestoreSessionAsync(snap).ConfigureAwait(true);
-                if (showProgress)
+                Debug.WriteLine(
+                    $"[StartupRestore] full {SnapshotDisplayName(snap)} {sw.ElapsedMilliseconds}ms ok={session is not null}");
+                if (beganOpenWork && job >= 0)
                 {
                     SetOpenJobDone(job);
                 }
@@ -2954,36 +2980,17 @@ public partial class MainWindow
                 return session;
             }
 
-            var activeSnap = (uint)activeIndex < (uint)docs.Length ? docs[activeIndex] : null;
-            if (activeSnap is not null && DocumentSessionStore.CanRestoreDocument(root, activeSnap))
+            // 遅延スタブを先に全部載せる（ネットワーク Exists なし・進捗対象外）。
+            var deferredSw = Stopwatch.StartNew();
+            foreach (var (sourceIndex, snap) in deferred)
             {
-                var session = await RestoreIndexedAsync(activeIndex, activeSnap).ConfigureAwait(true);
-                if (session is not null)
-                {
-                    DocumentSessionStore.InsertRestoredBySourceIndex(
-                        restored, _sessions, activeIndex, session);
-                }
-            }
-
-            if (_openCancelRequested)
-            {
-                cancelled = true;
-            }
-
-            foreach (var (sourceIndex, snap) in restorable)
-            {
-                if (cancelled || _openCancelRequested)
+                if (_openCancelRequested)
                 {
                     cancelled = true;
                     break;
                 }
 
-                if (sourceIndex == activeIndex)
-                {
-                    continue;
-                }
-
-                var session = await RestoreIndexedAsync(sourceIndex, snap).ConfigureAwait(true);
+                var session = TryRestoreSessionDeferred(snap);
                 if (session is null)
                 {
                     continue;
@@ -2991,6 +2998,63 @@ public partial class MainWindow
 
                 DocumentSessionStore.InsertRestoredBySourceIndex(
                     restored, _sessions, sourceIndex, session);
+            }
+
+            Debug.WriteLine(
+                $"[StartupRestore] deferred done count={restored.Count} {deferredSw.ElapsedMilliseconds}ms");
+
+            if (!cancelled && !(_openCancelRequested))
+            {
+                // アクティブがフル Load 対象なら先に読む。
+                var activeFull = -1;
+                for (var i = 0; i < fullLoad.Count; i++)
+                {
+                    if (fullLoad[i].SourceIndex == activeIndex)
+                    {
+                        activeFull = i;
+                        break;
+                    }
+                }
+
+                if (activeFull >= 0)
+                {
+                    var (sourceIndex, snap) = fullLoad[activeFull];
+                    var session = await RestoreFullAsync(sourceIndex, snap).ConfigureAwait(true);
+                    if (session is not null)
+                    {
+                        DocumentSessionStore.InsertRestoredBySourceIndex(
+                            restored, _sessions, sourceIndex, session);
+                    }
+                }
+
+                if (_openCancelRequested)
+                {
+                    cancelled = true;
+                }
+
+                for (var i = 0; i < fullLoad.Count && !cancelled; i++)
+                {
+                    if (_openCancelRequested)
+                    {
+                        cancelled = true;
+                        break;
+                    }
+
+                    var (sourceIndex, snap) = fullLoad[i];
+                    if (sourceIndex == activeIndex)
+                    {
+                        continue;
+                    }
+
+                    var session = await RestoreFullAsync(sourceIndex, snap).ConfigureAwait(true);
+                    if (session is null)
+                    {
+                        continue;
+                    }
+
+                    DocumentSessionStore.InsertRestoredBySourceIndex(
+                        restored, _sessions, sourceIndex, session);
+                }
             }
 
             if (_sessions.Count == 0)
@@ -3009,10 +3073,17 @@ public partial class MainWindow
         }
         finally
         {
-            EndOpenWork(showProgress);
+            if (beganOpenWork)
+            {
+                EndOpenWork(showProgress);
+            }
         }
 
-        ApplyPreferredOrRestoredTileArrange(settings);
+        // プレイヤー起動直後はタイルを組まない（F9/F10 で隠れるだけなので無駄）。
+        if (!preferDeferred)
+        {
+            ApplyPreferredOrRestoredTileArrange(settings);
+        }
 
         if (cancelled)
         {
@@ -3072,6 +3143,34 @@ public partial class MainWindow
                 LoopEnabled = snap.LoopEnabled,
             };
             RememberPersistedSessionFiles(session, snap, fromSession);
+            TryRestoreSessionInserts(session, snap);
+            return session;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// プレイヤー起動用。パスとメタだけ戻し、PCM／ピークは再生やエディタ進入まで読まない。
+    /// SourcePath の存在確認はしない（共有ドライブの Exists 待ちで起動が固まるのを避ける）。
+    /// </summary>
+    private DocumentSession? TryRestoreSessionDeferred(OpenDocumentSnapshot snap)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(snap.SourcePath))
+            {
+                return null;
+            }
+
+            var document = AudioDocument.CreateDeferred(snap.SourcePath);
+            DocumentSessionStore.ApplyMeta(document, snap);
+            var session = new DocumentSession(document)
+            {
+                LoopEnabled = snap.LoopEnabled,
+            };
             TryRestoreSessionInserts(session, snap);
             return session;
         }

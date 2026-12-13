@@ -292,6 +292,12 @@ internal sealed partial class LibraryBrowserView : UserControl
     /// プレイリストからの Ctrl+← で戻す先。既定はツリー。
     /// </summary>
     private LibraryPane _lastSideNavPane = LibraryPane.Explorer;
+
+    /// <summary>
+    /// いまキーボードフォーカスがある左ナビ（ツリー／このPC）。無しは null。
+    /// 獲得時だけ <see cref="SideNavFocusGained"/> を上げる判定に使う。
+    /// </summary>
+    private LibraryPane? _focusedSideNavPane;
     private HashSet<string>? _explorerVisibleFolders;
     private Dictionary<string, string[]>? _explorerTagTexts;
     /// <summary>トーストに出す打ち込み中の文字。トースト消去と同時に捨てる。</summary>
@@ -614,6 +620,12 @@ internal sealed partial class LibraryBrowserView : UserControl
     public event EventHandler<LibraryPlaylistSort>? SortChanged;
 
     public event EventHandler<string>? ExplorerFolderChanged;
+
+    /// <summary>
+    /// ライブラリツリーまたはこのPCへフォーカスが入ったとき。
+    /// 選択が変わらなくても、フォーカス中ペインの選択フォルダをプレイリスト側へ載せる契機。
+    /// </summary>
+    public event EventHandler<LibraryPane>? SideNavFocusGained;
 
     /// <summary>ツリーの展開セットが変わった（パスはフルパス）。</summary>
     public event EventHandler<IReadOnlyList<string>>? ExplorerExpandedChanged;
@@ -2209,14 +2221,25 @@ internal sealed partial class LibraryBrowserView : UserControl
     public void FocusList()
     {
         ClearExplorerTypeahead();
-        // ItemsSource 再構築直後は SelectedItem が落ちていても _playlistCaretRow は残る。
-        // 先に揃えてからフォーカス／スクロールしないとカーソルが見えない。
-        var caret = ResolvePlaylistCaretRow();
-        if (caret is not null
-            && (!ReferenceEquals(_grid.SelectedItem, caret)
-                || !ReferenceEquals(_grid.CurrentItem, caret)))
+        // ツリー／このPCから出した簡易表示は未選択のままなので、フォーカス時に先頭を選ぶ。
+        if (_browsePreviewActive
+            && _items.Count > 0
+            && ResolvePlaylistCaretRow() is null
+            && _grid.SelectedItem is null)
         {
-            ReassertPlaylistCaretOnly(caret);
+            SelectFirstBrowsePreviewRow();
+        }
+        else
+        {
+            // ItemsSource 再構築直後は SelectedItem が落ちていても _playlistCaretRow は残る。
+            // 先に揃えてからフォーカス／スクロールしないとカーソルが見えない。
+            var caret = ResolvePlaylistCaretRow();
+            if (caret is not null
+                && (!ReferenceEquals(_grid.SelectedItem, caret)
+                    || !ReferenceEquals(_grid.CurrentItem, caret)))
+            {
+                ReassertPlaylistCaretOnly(caret);
+            }
         }
 
         EnsureListFocused();
@@ -2744,6 +2767,35 @@ internal sealed partial class LibraryBrowserView : UserControl
         _structureDetailFocusLine.Visibility = IsHeaderStructureDetailFocused
             ? Visibility.Visible
             : Visibility.Collapsed;
+
+        NotifySideNavFocusGainedIfNeeded();
+    }
+
+    /// <summary>
+    /// ツリー／このPCのフォーカス獲得だけを通知する（同一ペイン内の移動では上げない）。
+    /// </summary>
+    private void NotifySideNavFocusGainedIfNeeded()
+    {
+        LibraryPane? side = null;
+        if (IsExplorerFocused)
+        {
+            side = LibraryPane.Explorer;
+        }
+        else if (IsThisPcFocused)
+        {
+            side = LibraryPane.ThisPc;
+        }
+
+        if (side == _focusedSideNavPane)
+        {
+            return;
+        }
+
+        _focusedSideNavPane = side;
+        if (side is { } pane)
+        {
+            SideNavFocusGained?.Invoke(this, pane);
+        }
     }
 
     /// <summary>プレイリストからの Ctrl+← 用。直前の左ペイン（ツリー／このPC）。</summary>
@@ -4805,12 +4857,21 @@ internal sealed partial class LibraryBrowserView : UserControl
             PinSelectionCurrent();
         }
 
+        // 本プレイリストは未選択のままフォーカス可。簡易表示だけは操作対象が必要なので先頭を選ぶ。
+        if (_browsePreviewActive
+            && _items.Count > 0
+            && ResolvePlaylistCaretRow() is null
+            && _grid.SelectedItem is null)
+        {
+            SelectFirstBrowsePreviewRow();
+        }
+
         if (_grid.IsKeyboardFocusWithin)
         {
             return;
         }
 
-        // 未選択でも先頭を選ばない（シアン＝IsSelected が1行目へ固定されるのを防ぐ）。
+        // 本プレイリストでは未選択でも先頭を選ばない（シアン＝IsSelected が1行目へ固定されるのを防ぐ）。
 
         if (_grid.SelectedItem is { } item)
         {

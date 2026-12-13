@@ -2414,19 +2414,10 @@ public partial class MainWindow
 
             if (LibraryPlayerMode.IsPlaylistFolderAddKey(key, modifiers))
             {
-                // Enter＝クリア直下／Ctrl+Enter＝クリア再帰／Shift＋＝追加（Ctrl で再帰）。
+                // Enter＝クリア直下／Ctrl+Enter＝クリア再帰。追加はメニュー／ドロップ。
                 LibraryBrowser.ClearExplorerTypeahead();
-                var clear = LibraryPlayerMode.ClearsPlaylistOnFolderAdd(modifiers);
-                var recursive = LibraryPlayerMode.RecursesPlaylistFolderAdd(modifiers);
-                if (clear)
-                {
-                    LibraryBrowser.ReplacePlaylistFromSelection(recursive);
-                }
-                else
-                {
-                    LibraryBrowser.OpenSelectedFolder(recursive);
-                }
-
+                LibraryBrowser.ReplacePlaylistFromSelection(
+                    LibraryPlayerMode.RecursesPlaylistFolderAdd(modifiers));
                 return true;
             }
 

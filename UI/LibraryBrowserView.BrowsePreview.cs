@@ -1,6 +1,9 @@
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Threading;
 using MgaSonicAnvil.Audio;
 using MgaSonicAnvil.Domain;
 
@@ -16,12 +19,64 @@ internal sealed partial class LibraryBrowserView
         LibraryFileColumn.Date,
     ];
 
+    /// <summary>
+    /// フォルダ移動キーオフ直後、列挙開始前の待ち（ミリ秒）。
+    /// この間に次のキーオフ／キャンセルが来れば列挙自体をスキップできる。
+    /// </summary>
+    private const int DefaultBrowsePreviewLoadDelayMilliseconds = 200;
+
     private bool _browsePreviewActive;
     private int _browsePreviewGeneration;
     private string[] _browsePreviewFolders = [];
+    private CancellationTokenSource? _browsePreviewCts;
+    private Task? _browsePreviewLoadTask;
+    private int _browsePreviewApplyPending;
+    private bool _browsePreviewSelectFirstAfterLoad;
+
+    /// <summary>
+    /// テスト用。Application メッセージループ無し STA では非同期 Apply 待ちが難しいため、
+    /// 列挙と UI 反映を同期で行う（本番は false のまま CancellationToken NewestWins）。
+    /// </summary>
+    internal static bool ForceSyncBrowsePreviewLoadForTests { get; set; }
+
+    /// <summary>列挙前ディレイ。テストで短縮／延長する。既定は <see cref="DefaultBrowsePreviewLoadDelayMilliseconds"/>。</summary>
+    internal static int BrowsePreviewLoadDelayMilliseconds { get; set; } =
+        DefaultBrowsePreviewLoadDelayMilliseconds;
+
+    /// <summary>
+    /// いまの軽量プレビューがツリー由来かこのPC由来か。
+    /// リストフォーカス中のフォルダ進入でも、書き戻し先を取り違えない。
+    /// </summary>
+    private LibraryPane _browsePreviewNavPane = LibraryPane.Explorer;
 
     /// <summary>ツリー選択の超軽量プレビューをリストに出しているか。</summary>
     public bool IsBrowsePreviewActive => _browsePreviewActive;
+
+    /// <summary>軽量プレビュー／フォルダ進入の対象ナビ（ツリー or このPC）。</summary>
+    internal LibraryPane BrowseNavPane
+    {
+        get
+        {
+            if (IsThisPcFocused)
+            {
+                return LibraryPane.ThisPc;
+            }
+
+            if (IsExplorerFocused)
+            {
+                return LibraryPane.Explorer;
+            }
+
+            if (_browsePreviewActive)
+            {
+                return _browsePreviewNavPane;
+            }
+
+            return _lastSideNavPane == LibraryPane.ThisPc
+                ? LibraryPane.ThisPc
+                : LibraryPane.Explorer;
+        }
+    }
 
     /// <summary>テスト用。プレビュー中の行（表示順）。</summary>
     internal IReadOnlyList<LibraryFileRow> BrowsePreviewRowsForTests =>
@@ -31,7 +86,34 @@ internal sealed partial class LibraryBrowserView
     /// プレビューでシアン帯選択されたファイルのパス（フォルダは除く。プレイヤーで開けるものだけ）。
     /// 帯が空ならキャレット行のファイルを使う。
     /// </summary>
-    public string[] SelectedBrowsePreviewFilePaths()
+    public string[] SelectedBrowsePreviewFilePaths() =>
+        SelectedBrowsePreviewPaths(AudioCodec.IsPlayerOpenable);
+
+    /// <summary>
+    /// プレビュー選択のうち、エディタで開けるファイルだけ（フォルダ・動画／PDF・M4A などは除く）。
+    /// 帯が空ならキャレット行。エディタ持ち込み（F11／F12）用。
+    /// </summary>
+    public string[] SelectedBrowsePreviewEditorPaths() =>
+        SelectedBrowsePreviewPaths(AudioCodec.IsOpenable);
+
+    /// <summary>
+    /// 簡易表示からエディタへ持ち込むパス。開ける選択が無ければ false。
+    /// <paramref name="activePath"/> は持ち込み先頭（表示順）。カーソル位置は使わない。
+    /// </summary>
+    public bool TryResolveBrowsePreviewEditorHandoff(out string[] paths, out string? activePath)
+    {
+        paths = SelectedBrowsePreviewEditorPaths();
+        activePath = null;
+        if (paths.Length == 0)
+        {
+            return false;
+        }
+
+        activePath = paths[0];
+        return true;
+    }
+
+    private string[] SelectedBrowsePreviewPaths(Func<string, bool> isOpenable)
     {
         if (!_browsePreviewActive)
         {
@@ -46,7 +128,7 @@ internal sealed partial class LibraryBrowserView
                 || row.IsBrowseFolder
                 || row.Tag is not string path
                 || !seen.Add(path)
-                || !AudioCodec.IsPlayerOpenable(path))
+                || !isOpenable(path))
             {
                 continue;
             }
@@ -61,7 +143,7 @@ internal sealed partial class LibraryBrowserView
 
         var caret = ResolvePlaylistCaretRow();
         if (caret is { IsBrowseFolder: false, Tag: string caretPath }
-            && AudioCodec.IsPlayerOpenable(caretPath))
+            && isOpenable(caretPath))
         {
             return [caretPath];
         }
@@ -265,7 +347,8 @@ internal sealed partial class LibraryBrowserView
     }
 
     /// <summary>
-    /// ツリーをそのフォルダへ移し、軽量プレビューを出し直す（Explorer のフォルダを開く相当）。
+    /// 対象ナビ（ツリー or このPC）をそのフォルダへ移し、軽量プレビューを出し直す。
+    /// このPC由来のときはライブラリツリー選択を動かさない。
     /// </summary>
     public void EnterBrowsePreviewFolder(string path)
     {
@@ -279,6 +362,18 @@ internal sealed partial class LibraryBrowserView
             full = path;
         }
 
+        // 列挙は非同期。適用後に先頭行を選ぶ。
+        _browsePreviewSelectFirstAfterLoad = true;
+        if (BrowseNavPane == LibraryPane.ThisPc)
+        {
+            _browsePreviewNavPane = LibraryPane.ThisPc;
+            RevealThisPcFolder(full);
+            // SelectThisPcPaths は _thisPcSyncing 中なので SelectedItemChanged を飛ばす。
+            ExplorerFolderChanged?.Invoke(this, full);
+            return;
+        }
+
+        _browsePreviewNavPane = LibraryPane.Explorer;
         // 複数選択をこのフォルダだけに揃えてから入る。
         ClearTreeMultiSelect();
         RevealFolder(full);
@@ -290,11 +385,11 @@ internal sealed partial class LibraryBrowserView
 
         // RevealFolder は _treeSyncing 中なので SelectedItemChanged を飛ばす。明示通知する。
         ExplorerFolderChanged?.Invoke(this, full);
-        SelectFirstBrowsePreviewRow();
     }
 
     /// <summary>
-    /// 簡易表示で一階層上へ。ライブラリツリーのルートより上には行けない。
+    /// 簡易表示で一階層上へ。
+    /// ツリー由来はライブラリルートより上へ行かず、このPC由来はドライブ根まで。
     /// </summary>
     public bool TryNavigateBrowsePreviewParent()
     {
@@ -310,9 +405,17 @@ internal sealed partial class LibraryBrowserView
     }
 
     /// <summary>
-    /// ライブラリツリー内で一階層上へ行けるとき、親パスを返す。
+    /// 一階層上へ行けるとき親パスを返す。
+    /// ツリー由来はライブラリルートより上へ行かない。このPC由来はドライブ根まで。
     /// </summary>
-    private bool TryResolveBrowsePreviewParentPath(string current, out string parent)
+    private bool TryResolveBrowsePreviewParentPath(string current, out string parent) =>
+        TryResolveBrowsePreviewParentPath(current, _browsePreviewNavPane, _explorerRoots, out parent);
+
+    private static bool TryResolveBrowsePreviewParentPath(
+        string current,
+        LibraryPane navPane,
+        IReadOnlyList<string> explorerRoots,
+        out string parent)
     {
         parent = string.Empty;
         if (string.IsNullOrWhiteSpace(current))
@@ -325,7 +428,19 @@ internal sealed partial class LibraryBrowserView
             full = LibraryFileTransfer.NormalizePrefix(current);
         }
 
-        foreach (var root in _explorerRoots)
+        var up = Path.GetDirectoryName(full);
+        if (string.IsNullOrEmpty(up) || !Directory.Exists(up))
+        {
+            return false;
+        }
+
+        if (navPane == LibraryPane.ThisPc)
+        {
+            parent = up;
+            return true;
+        }
+
+        foreach (var root in explorerRoots)
         {
             if (!PathUtil.TryNormalizePrefix(root, out var rootFull))
             {
@@ -338,13 +453,7 @@ internal sealed partial class LibraryBrowserView
             }
         }
 
-        var up = Path.GetDirectoryName(full);
-        if (string.IsNullOrEmpty(up) || !Directory.Exists(up))
-        {
-            return false;
-        }
-
-        foreach (var root in _explorerRoots)
+        foreach (var root in explorerRoots)
         {
             if (LibraryFileTransfer.IsSameOrUnder(up, root))
             {
@@ -368,7 +477,27 @@ internal sealed partial class LibraryBrowserView
         EnsureRowVisible(_items[0]);
     }
 
-    /// <summary>ツリーで選ばれているフォルダ（複数可）の直下を合体して軽量表示する。</summary>
+    /// <summary>
+    /// プレビュー所有者をフォーカス／直近左ナビから決める（リストフォーカス中は直近を使う）。
+    /// </summary>
+    private LibraryPane CaptureBrowseNavPaneForPreview()
+    {
+        if (IsThisPcFocused)
+        {
+            return LibraryPane.ThisPc;
+        }
+
+        if (IsExplorerFocused)
+        {
+            return LibraryPane.Explorer;
+        }
+
+        return _lastSideNavPane == LibraryPane.ThisPc
+            ? LibraryPane.ThisPc
+            : LibraryPane.Explorer;
+    }
+
+    /// <summary>対象ナビで選ばれているフォルダ（複数可）の直下を合体して軽量表示する。</summary>
     public void ShowSelectedExplorerBrowsePreview()
     {
         var folders = LibraryShellFiles.ExistingPaths(SelectedNavFolders);
@@ -384,39 +513,184 @@ internal sealed partial class LibraryBrowserView
     /// <summary>
     /// 複数フォルダ直下を合体した軽量行（ファイル: 名前／種類／サイズ／日時、フォルダ: 名前／種類／日時）。
     /// アプリのソート／グループ設定は使わず、ファイル名昇順のみ。本読み込み前のプレビュー。
+    /// 進行中の列挙はキャンセルし、最新要求だけを反映する（NewestWins）。
     /// </summary>
     public void ShowFoldersBrowsePreview(IReadOnlyList<string> folders)
     {
         var roots = NormalizeBrowsePreviewFolders(folders);
         if (roots.Length == 0)
         {
+            CancelBrowsePreviewLoad();
             ClearBrowsePreviewRows();
             return;
         }
 
+        // 行構築前に所有者を固定（「..」判定と進入時の書き戻し先）。
+        _browsePreviewNavPane = CaptureBrowseNavPaneForPreview();
+        var navPane = _browsePreviewNavPane;
+        var explorerRoots = (string[])_explorerRoots.Clone();
+
+        CancelBrowsePreviewLoad();
+        var cts = new CancellationTokenSource();
+        _browsePreviewCts = cts;
         var generation = ++_browsePreviewGeneration;
+        var token = cts.Token;
+        if (ForceSyncBrowsePreviewLoadForTests)
+        {
+            try
+            {
+                var rows = BuildBrowsePreviewRows(roots, navPane, explorerRoots, token);
+                ApplyBrowsePreviewRows(rows, roots);
+                _browsePreviewLoadTask = Task.CompletedTask;
+            }
+            catch (OperationCanceledException)
+            {
+                _browsePreviewLoadTask = Task.FromCanceled(token);
+            }
+
+            return;
+        }
+
+        _browsePreviewLoadTask = LoadBrowsePreviewAsync(roots, generation, navPane, explorerRoots, token);
+    }
+
+    /// <summary>テスト用。簡易表示の列挙と UI 反映が終わっているか。</summary>
+    internal bool IsBrowsePreviewLoadIdleForTests
+    {
+        get
+        {
+            var task = _browsePreviewLoadTask;
+            return _browsePreviewApplyPending == 0
+                && (task is null || task.IsCompleted);
+        }
+    }
+
+    /// <summary>進行中の簡易表示列挙をキャンセルする（世代は進める）。</summary>
+    private void CancelBrowsePreviewLoad()
+    {
+        _browsePreviewLoadTask = null;
+        if (_browsePreviewCts is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _browsePreviewCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _browsePreviewCts.Dispose();
+        _browsePreviewCts = null;
+    }
+
+    private async Task LoadBrowsePreviewAsync(
+        string[] roots,
+        int generation,
+        LibraryPane navPane,
+        string[] explorerRoots,
+        CancellationToken cancellationToken)
+    {
         LibraryFileRow[] rows;
         try
         {
-            rows = BuildBrowsePreviewRows(roots);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            if (generation != _browsePreviewGeneration)
+            // キー連打の合間でキャンセルできるよう、列挙前に短い待ちを入れる。
+            await WaitBrowsePreviewLoadDelayAsync(cancellationToken).ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested
+                || generation != _browsePreviewGeneration)
             {
                 return;
             }
 
-            ClearBrowsePreviewRows();
+            rows = await Task.Run(
+                    () => BuildBrowsePreviewRows(roots, navPane, explorerRoots, cancellationToken),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            if (cancellationToken.IsCancellationRequested
+                || generation != _browsePreviewGeneration)
+            {
+                return;
+            }
+
+            // BeginInvoke（await しない）で UI 反映。スレッドプールからの InvokeAsync 待ちデッドロックを避ける。
+            QueueBrowsePreviewApply(
+                generation,
+                cancellationToken,
+                () => ClearBrowsePreviewRows());
             return;
         }
 
-        if (generation != _browsePreviewGeneration)
+        if (cancellationToken.IsCancellationRequested
+            || generation != _browsePreviewGeneration)
         {
             return;
         }
 
-        ApplyBrowsePreviewRows(rows, roots);
+        QueueBrowsePreviewApply(
+            generation,
+            cancellationToken,
+            () => ApplyBrowsePreviewRows(rows, roots));
+    }
+
+    /// <summary>列挙前ディレイ。キャンセルされれば <see cref="OperationCanceledException"/>。</summary>
+    private static async Task WaitBrowsePreviewLoadDelayAsync(CancellationToken cancellationToken)
+    {
+        var delayMs = BrowsePreviewLoadDelayMilliseconds;
+        if (delayMs <= 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return;
+        }
+
+        await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>テスト用。列挙前ディレイ本体。</summary>
+    internal static Task WaitBrowsePreviewLoadDelayForTestsAsync(CancellationToken cancellationToken) =>
+        WaitBrowsePreviewLoadDelayAsync(cancellationToken);
+
+    private void QueueBrowsePreviewApply(
+        int generation,
+        CancellationToken cancellationToken,
+        Action apply)
+    {
+        Interlocked.Increment(ref _browsePreviewApplyPending);
+        try
+        {
+            Dispatcher.BeginInvoke(
+                () =>
+                {
+                    try
+                    {
+                        if (cancellationToken.IsCancellationRequested
+                            || generation != _browsePreviewGeneration)
+                        {
+                            return;
+                        }
+
+                        apply();
+                    }
+                    finally
+                    {
+                        Interlocked.Decrement(ref _browsePreviewApplyPending);
+                    }
+                },
+                DispatcherPriority.DataBind);
+        }
+        catch
+        {
+            Interlocked.Decrement(ref _browsePreviewApplyPending);
+            throw;
+        }
     }
 
     /// <summary>F5 など。プレビュー中なら表示中フォルダを読み直す。</summary>
@@ -472,6 +746,8 @@ internal sealed partial class LibraryBrowserView
     /// <summary>プレビュー状態だけ落とす。行の差し替えは呼び出し側（SetSessions など）。</summary>
     private void ExitBrowsePreviewMode()
     {
+        CancelBrowsePreviewLoad();
+        _browsePreviewSelectFirstAfterLoad = false;
         if (!_browsePreviewActive)
         {
             return;
@@ -519,6 +795,7 @@ internal sealed partial class LibraryBrowserView
 
     private void ClearBrowsePreviewRows()
     {
+        CancelBrowsePreviewLoad();
         _browsePreviewGeneration++;
         _browsePreviewActive = true;
         _browsePreviewFolders = [];
@@ -585,6 +862,14 @@ internal sealed partial class LibraryBrowserView
         {
             EndColumnOrderCommitGate();
         }
+
+        if (!_browsePreviewSelectFirstAfterLoad)
+        {
+            return;
+        }
+
+        _browsePreviewSelectFirstAfterLoad = false;
+        SelectFirstBrowsePreviewRow();
     }
 
     private void BindBrowsePreviewRowsCore()
@@ -648,12 +933,27 @@ internal sealed partial class LibraryBrowserView
         return [.. roots];
     }
 
-    private LibraryFileRow[] BuildBrowsePreviewRows(IReadOnlyList<string> folderPaths)
+    /// <summary>テスト用。キャンセル可能な列挙本体。</summary>
+    internal LibraryFileRow[] BuildBrowsePreviewRowsForTests(
+        IReadOnlyList<string> folderPaths,
+        CancellationToken cancellationToken) =>
+        BuildBrowsePreviewRows(
+            folderPaths,
+            _browsePreviewNavPane,
+            _explorerRoots,
+            cancellationToken);
+
+    private LibraryFileRow[] BuildBrowsePreviewRows(
+        IReadOnlyList<string> folderPaths,
+        LibraryPane navPane,
+        IReadOnlyList<string> explorerRoots,
+        CancellationToken cancellationToken)
     {
         var rows = new List<LibraryFileRow>();
         var seenEntries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var f = 0; f < folderPaths.Count; f++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             FileSystemInfo[] entries;
             try
             {
@@ -666,6 +966,11 @@ internal sealed partial class LibraryBrowserView
 
             for (var i = 0; i < entries.Length; i++)
             {
+                if ((i & 31) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
                 var entry = entries[i];
                 if (ShouldSkipBrowsePreviewEntry(entry)
                     || !seenEntries.Add(entry.FullName))
@@ -676,6 +981,8 @@ internal sealed partial class LibraryBrowserView
                 rows.Add(CreateBrowsePreviewRow(entry));
             }
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         // フォルダを名前順で先頭にまとめ、その下にファイルを名前順。
         rows.Sort(static (left, right) =>
@@ -688,7 +995,11 @@ internal sealed partial class LibraryBrowserView
 
         // ツリー内で上へ戻れるときだけ先頭に「..」。
         if (folderPaths.Count == 1
-            && TryResolveBrowsePreviewParentPath(folderPaths[0], out var parent))
+            && TryResolveBrowsePreviewParentPath(
+                folderPaths[0],
+                navPane,
+                explorerRoots,
+                out var parent))
         {
             rows.Insert(0, CreateBrowseParentRow(parent));
         }

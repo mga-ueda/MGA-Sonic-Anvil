@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.IO;
 using System.Runtime.ExceptionServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -18,6 +19,138 @@ namespace MgaSonicAnvil.Tests;
 
 public sealed class LibraryBrowserSelectionTests
 {
+    [Fact]
+    public void BuildBrowsePreviewRows_HonorsCancellationToken()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var root = Path.Combine(Path.GetTempPath(), "mga-browse-cancel-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            File.WriteAllText(Path.Combine(root, "a.wav"), "x");
+            try
+            {
+                var view = new LibraryBrowserView();
+                using var cts = new CancellationTokenSource();
+                cts.Cancel();
+                Assert.ThrowsAny<OperationCanceledException>(
+                    () => view.BuildBrowsePreviewRowsForTests([root], cts.Token));
+            }
+            finally
+            {
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public async Task WaitBrowsePreviewLoadDelay_HonorsCancellationToken()
+    {
+        var previousDelay = LibraryBrowserView.BrowsePreviewLoadDelayMilliseconds;
+        try
+        {
+            LibraryBrowserView.BrowsePreviewLoadDelayMilliseconds = 2_000;
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => LibraryBrowserView.WaitBrowsePreviewLoadDelayForTestsAsync(cts.Token));
+        }
+        finally
+        {
+            LibraryBrowserView.BrowsePreviewLoadDelayMilliseconds = previousDelay;
+        }
+    }
+
+    [Fact]
+    public void ShowFoldersBrowsePreview_CancelDuringLoadDelay_SkipsEnumeration()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var previousSync = LibraryBrowserView.ForceSyncBrowsePreviewLoadForTests;
+            var previousDelay = LibraryBrowserView.BrowsePreviewLoadDelayMilliseconds;
+            var root = Path.Combine(Path.GetTempPath(), "mga-browse-delay-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            File.WriteAllText(Path.Combine(root, "skip-me.wav"), "x");
+            try
+            {
+                // 非同期パス＋長いディレイ中にキャンセルし、列挙・Apply しないこと。
+                LibraryBrowserView.ForceSyncBrowsePreviewLoadForTests = false;
+                LibraryBrowserView.BrowsePreviewLoadDelayMilliseconds = 500;
+
+                var view = new LibraryBrowserView();
+                view.ShowFolderBrowsePreview(root);
+                view.ShowFoldersBrowsePreview([]);
+                WaitBrowsePreview(view);
+
+                // ClearBrowsePreviewRows は空プレビューとして Active のまま残す。
+                Assert.Empty(view.BrowsePreviewRowsForTests);
+                Assert.DoesNotContain(
+                    view.BrowsePreviewRowsForTests,
+                    row => row.Name == "skip-me.wav");
+            }
+            finally
+            {
+                LibraryBrowserView.ForceSyncBrowsePreviewLoadForTests = previousSync;
+                LibraryBrowserView.BrowsePreviewLoadDelayMilliseconds = previousDelay;
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public void ShowFoldersBrowsePreview_NewestWins_KeepsLatestFolderOnly()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var root = Path.Combine(Path.GetTempPath(), "mga-browse-newest-" + Guid.NewGuid().ToString("N"));
+            var first = Path.Combine(root, "first");
+            var second = Path.Combine(root, "second");
+            Directory.CreateDirectory(first);
+            Directory.CreateDirectory(second);
+            File.WriteAllText(Path.Combine(first, "old-only.wav"), "o");
+            File.WriteAllText(Path.Combine(second, "new-only.wav"), "n");
+            try
+            {
+                var view = new LibraryBrowserView();
+                view.ShowFolderBrowsePreview(first);
+                view.ShowFolderBrowsePreview(second);
+                WaitBrowsePreview(view);
+
+                Assert.True(view.IsBrowsePreviewActive);
+                Assert.Contains(
+                    view.BrowsePreviewRowsForTests,
+                    row => row.Name == "new-only.wav");
+                Assert.DoesNotContain(
+                    view.BrowsePreviewRowsForTests,
+                    row => row.Name == "old-only.wav");
+            }
+            finally
+            {
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+    }
+
     [Fact]
     public void ShowFolderBrowsePreview_ListsNameSortedRows_ClearedBySetSessions()
     {
@@ -39,6 +172,7 @@ public sealed class LibraryBrowserSelectionTests
                 // 設定の Album 降順／Folder グループを無視して名前昇順になること。
                 view.SetSort(new LibraryPlaylistSort(LibraryFileColumn.Album, LibrarySortDirection.Descending));
                 view.ShowFolderBrowsePreview(root);
+                WaitBrowsePreview(view);
 
                 Assert.True(view.IsBrowsePreviewActive);
                 Assert.Equal(UiStrings.LibraryPlaylistBrowseLabel, view.PlaylistPaneTitle);
@@ -86,6 +220,19 @@ public sealed class LibraryBrowserSelectionTests
                     view.SelectedBrowsePreviewFilePaths()
                         .Select(Path.GetFullPath)
                         .ToArray());
+                Assert.Equal(
+                    [Path.GetFullPath(Path.Combine(root, "aaa.wav"))],
+                    view.SelectedBrowsePreviewEditorPaths()
+                        .Select(Path.GetFullPath)
+                        .ToArray());
+                Assert.True(
+                    view.TryResolveBrowsePreviewEditorHandoff(out var editorPaths, out var editorActive));
+                Assert.Equal(
+                    [Path.GetFullPath(Path.Combine(root, "aaa.wav"))],
+                    editorPaths.Select(Path.GetFullPath).ToArray());
+                Assert.Equal(
+                    Path.GetFullPath(Path.Combine(root, "aaa.wav")),
+                    Path.GetFullPath(editorActive!));
 
                 Assert.True(view.TryResolveBrowsePreviewFullLoad(out var allPaths, out var playPath));
                 Assert.Equal(
@@ -119,6 +266,58 @@ public sealed class LibraryBrowserSelectionTests
     }
 
     [Fact]
+    public void BrowsePreviewEditorHandoff_IgnoresFolders_KeepsOpenableFiles()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var root = Path.Combine(Path.GetTempPath(), "mga-browse-editor-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                Directory.CreateDirectory(Path.Combine(root, "sub"));
+                File.WriteAllText(Path.Combine(root, "song.wav"), "x");
+                File.WriteAllText(Path.Combine(root, "notes.txt"), "z");
+
+                var view = new LibraryBrowserView();
+                view.ShowFolderBrowsePreview(root);
+                WaitBrowsePreview(view);
+                Assert.True(view.IsBrowsePreviewActive);
+
+                var folder = Assert.Single(view.BrowsePreviewRowsForTests, row => row.Name == "sub");
+                view.SelectOnlyPlaylistRow(folder);
+                Assert.Empty(view.SelectedBrowsePreviewEditorPaths());
+                Assert.False(view.TryResolveBrowsePreviewEditorHandoff(out _, out _));
+
+                var wav = Assert.Single(view.BrowsePreviewRowsForTests, row => row.Name == "song.wav");
+                view.SelectOnlyPlaylistRow(wav);
+                Assert.True(view.TryResolveBrowsePreviewEditorHandoff(out var paths, out var active));
+                Assert.Equal(
+                    [Path.GetFullPath(Path.Combine(root, "song.wav"))],
+                    paths.Select(Path.GetFullPath).ToArray());
+                Assert.Equal(
+                    Path.GetFullPath(Path.Combine(root, "song.wav")),
+                    Path.GetFullPath(active!));
+
+                var txt = Assert.Single(view.BrowsePreviewRowsForTests, row => row.Name == "notes.txt");
+                view.SelectOnlyPlaylistRow(txt);
+                Assert.Empty(view.SelectedBrowsePreviewEditorPaths());
+                Assert.False(view.TryResolveBrowsePreviewEditorHandoff(out _, out _));
+            }
+            finally
+            {
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+    }
+
+    [Fact]
     public void ShowFoldersBrowsePreview_MergesImmediateChildren_ByName()
     {
         RunSta(() =>
@@ -137,6 +336,7 @@ public sealed class LibraryBrowserSelectionTests
 
                 var view = new LibraryBrowserView();
                 view.ShowFoldersBrowsePreview([left, right]);
+                WaitBrowsePreview(view);
 
                 Assert.True(view.IsBrowsePreviewActive);
                 Assert.Equal(
@@ -148,6 +348,103 @@ public sealed class LibraryBrowserSelectionTests
                 try
                 {
                     Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public void EnterBrowsePreviewFolder_FromThisPc_DoesNotMoveLibraryTreeSelection()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            // Temp（AppData 配下）は This PC が Hidden をスキップするため辿れない。Documents 配下に置く。
+            var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            if (string.IsNullOrWhiteSpace(docs) || !Directory.Exists(docs))
+            {
+                return;
+            }
+
+            var baseDir = Path.Combine(docs, "mga-browse-nav-" + Guid.NewGuid().ToString("N"));
+            var libraryRoot = Path.Combine(baseDir, "lib");
+            var thisPcRoot = Path.Combine(baseDir, "thispc");
+            var child = Path.Combine(thisPcRoot, "child");
+            Directory.CreateDirectory(libraryRoot);
+            Directory.CreateDirectory(child);
+            File.WriteAllText(Path.Combine(child, "a.wav"), "x");
+            Window? window = null;
+            try
+            {
+                var view = new LibraryBrowserView();
+                view.SetExplorerRoots([libraryRoot]);
+                // MainWindow 相当。進入後のプレビュー更新は ExplorerFolderChanged 経由。
+                view.ExplorerFolderChanged += (_, _) => view.ShowSelectedExplorerBrowsePreview();
+                window = new Window
+                {
+                    Content = view,
+                    Width = 900,
+                    Height = 480,
+                    ShowInTaskbar = false,
+                    WindowStyle = WindowStyle.ToolWindow,
+                };
+                window.Show();
+                Flush();
+                view.UpdateLayout();
+                Flush();
+
+                view.SetExplorerFolder(libraryRoot);
+                Flush();
+                Assert.True(view.TryGetSelectedExplorerFolder(out var libraryBefore));
+                Assert.Equal(
+                    Path.GetFullPath(libraryRoot),
+                    Path.GetFullPath(libraryBefore));
+
+                view.FocusThisPc();
+                Flush();
+                view.RevealThisPcFolder(thisPcRoot);
+                Flush();
+                Assert.True(view.IsThisPcFocused);
+                Assert.Equal(
+                    Path.GetFullPath(thisPcRoot),
+                    Path.GetFullPath(Assert.Single(view.SelectedThisPcFolders)));
+
+                view.ShowSelectedExplorerBrowsePreview();
+                WaitBrowsePreview(view);
+                Assert.True(view.IsBrowsePreviewActive);
+                Assert.Equal(LibraryPane.ThisPc, view.BrowseNavPane);
+
+                view.FocusList();
+                Flush();
+                Assert.Equal(LibraryPane.ThisPc, view.BrowseNavPane);
+
+                view.EnterBrowsePreviewFolder(child);
+                WaitBrowsePreview(view);
+
+                Assert.True(view.TryGetSelectedExplorerFolder(out var libraryAfter));
+                Assert.Equal(
+                    Path.GetFullPath(libraryRoot),
+                    Path.GetFullPath(libraryAfter));
+                Assert.Equal(
+                    Path.GetFullPath(child),
+                    Path.GetFullPath(Assert.Single(view.SelectedThisPcFolders)));
+                Assert.True(view.IsBrowsePreviewActive);
+                Assert.Contains(
+                    view.BrowsePreviewRowsForTests,
+                    row => row.Name == "a.wav");
+            }
+            finally
+            {
+                window?.Close();
+                try
+                {
+                    if (Directory.Exists(baseDir))
+                    {
+                        Directory.Delete(baseDir, recursive: true);
+                    }
                 }
                 catch (IOException)
                 {
@@ -171,6 +468,7 @@ public sealed class LibraryBrowserSelectionTests
                 var view = new LibraryBrowserView();
                 view.SetExplorerRoots([root]);
                 view.ShowFolderBrowsePreview(child);
+                WaitBrowsePreview(view);
 
                 var rows = view.BrowsePreviewRowsForTests;
                 Assert.Equal(["..", "a.wav"], rows.Select(row => row.Name).ToArray());
@@ -183,6 +481,7 @@ public sealed class LibraryBrowserSelectionTests
                     Path.GetFullPath((string)parent.Tag!));
 
                 view.ShowFolderBrowsePreview(root);
+                WaitBrowsePreview(view);
                 Assert.DoesNotContain(
                     view.BrowsePreviewRowsForTests,
                     row => row.IsBrowseParent);
@@ -216,6 +515,7 @@ public sealed class LibraryBrowserSelectionTests
             {
                 var view = new LibraryBrowserView();
                 view.ShowFolderBrowsePreview(root);
+                WaitBrowsePreview(view);
                 var rows = view.BrowsePreviewRowsForTests;
                 var alphaRow = Assert.Single(rows, row => row.Name == "alpha.wav");
                 view.SelectOnlyPlaylistRow(alphaRow);
@@ -225,6 +525,7 @@ public sealed class LibraryBrowserSelectionTests
                 var renamed = Path.Combine(root, "alpha2.wav");
                 File.Move(alpha, renamed);
                 Assert.True(view.TryRefreshBrowsePreview());
+                WaitBrowsePreview(view);
                 view.SelectBrowsePreviewDiskPathsAfterRefresh([renamed], fallbackIndex: 0);
                 Assert.Equal(
                     [Path.GetFullPath(renamed)],
@@ -270,6 +571,7 @@ public sealed class LibraryBrowserSelectionTests
 
                 var view = new LibraryBrowserView();
                 view.ShowFolderBrowsePreview(root);
+                WaitBrowsePreview(view);
                 view.RefreshFileNameMarkers();
 
                 var row = Assert.Single(view.BrowsePreviewRowsForTests, r => r.Name == "song_bt_a.wav");
@@ -307,11 +609,13 @@ public sealed class LibraryBrowserSelectionTests
                 var view = new LibraryBrowserView();
                 view.SetExplorerRoots([root]);
                 view.ShowFolderBrowsePreview(child);
+                WaitBrowsePreview(view);
                 Assert.True(view.IsBrowsePreviewActive);
 
                 Directory.Move(child, renamed);
                 view.RemapFilesystemPaths(child, renamed, refreshTree: false, selectFolder: null);
                 Assert.True(view.TryRefreshBrowsePreview());
+                WaitBrowsePreview(view);
                 Assert.True(view.IsBrowsePreviewActive);
                 Assert.Contains(
                     view.BrowsePreviewRowsForTests,
@@ -1672,6 +1976,71 @@ public sealed class LibraryBrowserSelectionTests
     }
 
     [Fact]
+    public void SideNavFocusGained_FiresWhenFocusMovesToTreeOrThisPc()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var music = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+            if (string.IsNullOrWhiteSpace(music) || !Directory.Exists(music))
+            {
+                music = Path.GetTempPath();
+            }
+
+            var view = new LibraryBrowserView();
+            view.SetExplorerRoots([music]);
+            var gained = new List<LibraryPane>();
+            view.SideNavFocusGained += (_, pane) => gained.Add(pane);
+            var window = new Window
+            {
+                Content = view,
+                Width = 900,
+                Height = 480,
+                ShowInTaskbar = false,
+                WindowStyle = WindowStyle.ToolWindow,
+            };
+            window.Show();
+            Flush();
+            view.UpdateLayout();
+            Flush();
+            gained.Clear();
+
+            view.FocusList();
+            Flush();
+            Assert.Empty(gained);
+
+            view.FocusExplorer();
+            Flush();
+            Assert.True(view.IsExplorerFocused);
+            Assert.Equal(new[] { LibraryPane.Explorer }, gained.ToArray());
+
+            gained.Clear();
+            view.FocusThisPc();
+            Flush();
+            Assert.True(view.IsThisPcFocused);
+            Assert.Equal(new[] { LibraryPane.ThisPc }, gained.ToArray());
+
+            gained.Clear();
+            view.FocusList();
+            Flush();
+            Assert.Empty(gained);
+
+            view.FocusLastSideNav();
+            Flush();
+            Assert.True(view.IsThisPcFocused);
+            Assert.Equal(new[] { LibraryPane.ThisPc }, gained.ToArray());
+
+            gained.Clear();
+            view.ActivateExplorerPaneFromClick();
+            Flush();
+            Assert.True(view.IsExplorerFocused);
+            Assert.Equal(new[] { LibraryPane.Explorer }, gained.ToArray());
+
+            window.Close();
+        });
+    }
+
+    [Fact]
     public void FocusPaneShortcuts_SelectTreeFavoritesAndList()
     {
         RunSta(() =>
@@ -1830,10 +2199,15 @@ public sealed class LibraryBrowserSelectionTests
             var edit = items[1];
             var tree = items[2];
             var other = items[3];
+            Assert.Equal(2, playlist.Items.Count);
             Assert.Equal("Enter", ((MenuItem)playlist.Items[0]).InputGestureText);
-            Assert.Equal("Shift+Enter", ((MenuItem)playlist.Items[1]).InputGestureText);
-            Assert.Equal("Ctrl+Enter", ((MenuItem)playlist.Items[2]).InputGestureText);
-            Assert.Equal("Ctrl+Shift+Enter", ((MenuItem)playlist.Items[3]).InputGestureText);
+            Assert.Equal(
+                UiStrings.LibraryMenuReplacePlaylist,
+                (string)((MenuItem)playlist.Items[0]).Header);
+            Assert.Equal("Ctrl+Enter", ((MenuItem)playlist.Items[1]).InputGestureText);
+            Assert.Equal(
+                UiStrings.LibraryMenuReplacePlaylistRecursive,
+                (string)((MenuItem)playlist.Items[1]).Header);
             Assert.Equal("Ctrl+C", ((MenuItem)edit.Items[0]).InputGestureText);
             Assert.Equal("F7", ((MenuItem)edit.Items[3]).InputGestureText);
             Assert.Equal(UiStrings.LibraryMenuNewFolder, (string)((MenuItem)edit.Items[3]).Header);
@@ -1851,8 +2225,8 @@ public sealed class LibraryBrowserSelectionTests
             Assert.Equal(1, rebuilt);
             ((MenuItem)playlist.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             ((MenuItem)playlist.Items[1]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Assert.Equal(1, replaced);
-            Assert.Equal(1, appended);
+            Assert.Equal(2, replaced);
+            Assert.Equal(0, appended);
             view.CloseKeyboardContextMenu();
 
             view.FocusThisPc();
@@ -1865,15 +2239,21 @@ public sealed class LibraryBrowserSelectionTests
             Assert.Equal(
             [
                 UiStrings.LibraryMenuCatPlaylist,
+                UiStrings.LibraryMenuCatEdit,
                 UiStrings.LibraryMenuCatTree,
                 UiStrings.LibraryMenuCatOther,
             ],
             view.OpenContextMenuItems.Select(item => (string)item.Header).ToArray());
             var thisPcPlaylist = view.OpenContextMenuItems[0];
+            Assert.Equal(2, thisPcPlaylist.Items.Count);
             Assert.Equal("Enter", ((MenuItem)thisPcPlaylist.Items[0]).InputGestureText);
-            Assert.Equal("Shift+Enter", ((MenuItem)thisPcPlaylist.Items[1]).InputGestureText);
-            Assert.Equal("Ctrl+Enter", ((MenuItem)thisPcPlaylist.Items[2]).InputGestureText);
-            Assert.Equal("Ctrl+Shift+Enter", ((MenuItem)thisPcPlaylist.Items[3]).InputGestureText);
+            Assert.Equal(
+                UiStrings.LibraryMenuReplacePlaylist,
+                (string)((MenuItem)thisPcPlaylist.Items[0]).Header);
+            Assert.Equal("Ctrl+Enter", ((MenuItem)thisPcPlaylist.Items[1]).InputGestureText);
+            Assert.Equal(
+                UiStrings.LibraryMenuReplacePlaylistRecursive,
+                (string)((MenuItem)thisPcPlaylist.Items[1]).Header);
             Assert.True(view.HasOpenContextMenu);
             view.CloseKeyboardContextMenu();
             Assert.False(view.HasOpenContextMenu);
@@ -2660,6 +3040,11 @@ public sealed class LibraryBrowserSelectionTests
             window.Show();
             Flush();
             view.ThisPcPaneAnimate = false;
+            // 高さ比 0 は既定の半分で、畳みにはしない（開閉は専用 API／設定フラグ）。
+            view.SetFavoritesSplit(0);
+            Flush();
+            Assert.False(view.IsThisPcCollapsed);
+            Assert.InRange(view.ReadFavoritesSplit(), 0.45, 0.55);
             view.SetFavoritesSplit(0.4);
             Flush();
             Assert.False(view.IsThisPcCollapsed);
@@ -5376,6 +5761,72 @@ public sealed class LibraryBrowserSelectionTests
     }
 
     [Fact]
+    public void FocusList_SelectsFirstBrowsePreviewRow_WhenNothingSelected()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var root = Path.Combine(
+                Path.GetTempPath(),
+                "mga-browse-focus-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            File.WriteAllText(Path.Combine(root, "beta.wav"), "b");
+            File.WriteAllText(Path.Combine(root, "alpha.wav"), "a");
+            Window? window = null;
+            try
+            {
+                var view = new LibraryBrowserView();
+                view.SetExplorerRoots([root]);
+                window = new Window
+                {
+                    Content = view,
+                    Width = 900,
+                    Height = 480,
+                    ShowInTaskbar = false,
+                    WindowStyle = WindowStyle.ToolWindow,
+                };
+                window.Show();
+                Flush();
+                view.UpdateLayout();
+                Flush();
+
+                view.SetExplorerFolder(root);
+                Flush();
+                view.FocusExplorer();
+                Flush();
+                view.ShowSelectedExplorerBrowsePreview();
+                WaitBrowsePreview(view);
+                Assert.True(view.IsBrowsePreviewActive);
+                Assert.True(view.BrowsePreviewRowsForTests.Count >= 2);
+                Assert.Equal(-1, view.BrowsePreviewSelectionAnchorIndex());
+
+                view.FocusList();
+                Flush();
+                Assert.True(view.IsListKeyboardFocused);
+                Assert.Equal(0, view.BrowsePreviewSelectionAnchorIndex());
+                var first = Assert.Single(
+                    view.BrowsePreviewRowsForTests,
+                    row => row.IsPlaylistSelected);
+                Assert.Same(view.BrowsePreviewRowsForTests[0], first);
+            }
+            finally
+            {
+                window?.Close();
+                try
+                {
+                    if (Directory.Exists(root))
+                    {
+                        Directory.Delete(root, recursive: true);
+                    }
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+    }
+
+    [Fact]
     public void FocusExplorer_SelectsTree()
     {
         RunSta(() =>
@@ -8058,6 +8509,7 @@ public sealed class LibraryBrowserSelectionTests
 
     private static void EnsureTheme()
     {
+        LibraryBrowserView.ForceSyncBrowsePreviewLoadForTests = true;
         if (Application.Current is null)
         {
             _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -8094,6 +8546,17 @@ public sealed class LibraryBrowserSelectionTests
 
     private static void Flush() =>
         Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+
+    private static void WaitBrowsePreview(LibraryBrowserView view)
+    {
+        // EnsureTheme で ForceSyncBrowsePreviewLoadForTests を立てているため、通常は即アイドル。
+        // ApplicationIdle の Flush は禁止: 非表示 View だと EnsurePlaylistEndPad の Loaded 再試行で戻らない。
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!view.IsBrowsePreviewLoadIdleForTests && DateTime.UtcNow < deadline)
+        {
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+        }
+    }
 
     private static void PumpUntil(Func<bool> done, TimeSpan timeout)
     {

@@ -30,24 +30,12 @@ internal sealed partial class LibraryBrowserView
             InputGestureText = "Enter",
         };
         replace.Click += (_, _) => ReplacePlaylistFromSelection();
-        var append = new MenuItem
-        {
-            Header = UiStrings.LibraryMenuAppendPlaylist,
-            InputGestureText = "Shift+Enter",
-        };
-        append.Click += (_, _) => OpenSelectedFolder(recursive: false);
         var replaceRecursive = new MenuItem
         {
             Header = UiStrings.LibraryMenuReplacePlaylistRecursive,
             InputGestureText = "Ctrl+Enter",
         };
         replaceRecursive.Click += (_, _) => ReplacePlaylistFromSelection(recursive: true);
-        var appendRecursive = new MenuItem
-        {
-            Header = UiStrings.LibraryMenuAppendPlaylistRecursive,
-            InputGestureText = "Ctrl+Shift+Enter",
-        };
-        appendRecursive.Click += (_, _) => OpenSelectedFolder(recursive: true);
         var addRoot = new MenuItem { Header = UiStrings.LibraryMenuAddAsExplorerRoot };
         addRoot.Click += (_, _) => AddSelectedExplorerToRoots();
         var removeRoot = new MenuItem { Header = UiStrings.LibraryMenuRemoveExplorerRoot };
@@ -109,7 +97,8 @@ internal sealed partial class LibraryBrowserView
         };
         newFolder.Click += (_, _) => LibraryNewFolderRequested?.Invoke(this, EventArgs.Empty);
         // 並びはウィンドウメニューに寄せる。ツリーに再生（ピッチ）は付けない。
-        var playlist = Submenu(UiStrings.LibraryMenuCatPlaylist, replace, append, replaceRecursive, appendRecursive);
+        // クリアしない追加は Browse Preview／ドロップで足りるのでメニューは Enter 系のみ。
+        var playlist = Submenu(UiStrings.LibraryMenuCatPlaylist, replace, replaceRecursive);
         var edit = Submenu(UiStrings.LibraryMenuCatEdit, copy, cut, paste, newFolder, rename, delete);
         var tree = Submenu(
             UiStrings.LibraryMenuCatTree,
@@ -137,11 +126,9 @@ internal sealed partial class LibraryBrowserView
             var selected = SelectedExplorerFolders.Length > 0;
             var transfer = SelectedExplorerTransferPaths();
             var existing = LibraryShellFiles.ExistingPaths(SelectedExplorerFolders);
-            // 欠損だけのときは追加／クリアして追加を無効（Enter と同様スルー）。
+            // 欠損だけのときはクリアして追加を無効（Enter と同様スルー）。
             replace.IsEnabled = existing.Length > 0;
-            append.IsEnabled = existing.Length > 0;
             replaceRecursive.IsEnabled = existing.Length > 0;
-            appendRecursive.IsEnabled = existing.Length > 0;
             expand.IsEnabled = selected;
             collapse.IsEnabled = selected;
             var canMoveRoot = selected && SelectionContainsExplorerRoot() && _explorerRoots.Length >= 2;
@@ -173,24 +160,12 @@ internal sealed partial class LibraryBrowserView
             InputGestureText = "Enter",
         };
         replace.Click += (_, _) => ActivateSelectedThisPc(clearPlaylist: true, recursive: false);
-        var append = new MenuItem
-        {
-            Header = UiStrings.LibraryMenuAppendPlaylist,
-            InputGestureText = "Shift+Enter",
-        };
-        append.Click += (_, _) => ActivateSelectedThisPc(clearPlaylist: false, recursive: false);
         var replaceRecursive = new MenuItem
         {
             Header = UiStrings.LibraryMenuReplacePlaylistRecursive,
             InputGestureText = "Ctrl+Enter",
         };
         replaceRecursive.Click += (_, _) => ActivateSelectedThisPc(clearPlaylist: true, recursive: true);
-        var appendRecursive = new MenuItem
-        {
-            Header = UiStrings.LibraryMenuAppendPlaylistRecursive,
-            InputGestureText = "Ctrl+Shift+Enter",
-        };
-        appendRecursive.Click += (_, _) => ActivateSelectedThisPc(clearPlaylist: false, recursive: true);
         var addRoot = new MenuItem { Header = UiStrings.LibraryMenuAddAsExplorerRoot };
         addRoot.Click += (_, _) => AddSelectedThisPcToRoots();
         var expand = new MenuItem
@@ -234,7 +209,8 @@ internal sealed partial class LibraryBrowserView
             InputGestureText = "F7",
         };
         newFolder.Click += (_, _) => LibraryNewFolderRequested?.Invoke(this, EventArgs.Empty);
-        var playlist = Submenu(UiStrings.LibraryMenuCatPlaylist, replace, append, replaceRecursive, appendRecursive);
+        // クリアしない追加は Browse Preview／ドロップで足りるのでメニューは Enter 系のみ。
+        var playlist = Submenu(UiStrings.LibraryMenuCatPlaylist, replace, replaceRecursive);
         // コピー／切り取り／貼り付けはこのPCでは無効（メニューにも出さない）。
         var edit = Submenu(UiStrings.LibraryMenuCatEdit, newFolder, rename, delete);
         var tree = Submenu(
@@ -257,9 +233,7 @@ internal sealed partial class LibraryBrowserView
             var canCreate = paths.Any(LibraryThisPcPaths.CanCreateFolderUnder);
             var canMutate = paths.Any(LibraryThisPcPaths.CanRenameOrDelete);
             replace.IsEnabled = paths.Length > 0;
-            append.IsEnabled = paths.Length > 0;
             replaceRecursive.IsEnabled = paths.Length > 0;
-            appendRecursive.IsEnabled = paths.Length > 0;
             addRoot.IsEnabled = paths.Length > 0;
             expand.IsEnabled = selected;
             collapse.IsEnabled = selected;

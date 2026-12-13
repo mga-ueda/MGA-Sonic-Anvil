@@ -903,8 +903,8 @@ internal static partial class UiStrings
         "The window is too small for tile layout (stacked, side by side, or grid). Enlarge the window and try again.");
     public static string LabelAppLaunchMode => Get("起動モード", "Startup mode");
     public static string LabelAppLaunchModeHint => Get(
-        "ファイルを渡さず、前回の編集も復元しない時だけ有効。",
-        "Only when no file is passed and nothing is restored.");
+        "引数なし起動で有効。前回タブがあるときも適用（プレイヤー起動ならリストとして軽く戻す）。",
+        "Applies on argument-less launch. Also after restoring tabs (player starts them as a light playlist).");
     public static string LabelDefaultAudioFormat => Get("既定 Wave フォーマット", "Default Wave format");
     public static string LabelDefaultSampleRate => Get("サンプルレート", "Sample rate");
     public static string LabelDefaultBitDepth => Get("ビット深度", "Bit depth");
@@ -2334,8 +2334,6 @@ internal static partial class UiStrings
     public static string LibraryMenuRebuildCatalog => Get("ライブラリを再構築", "Rebuild Library");
     public static string LibraryMenuReplacePlaylist => Get("プレイリストをクリアして追加", "Clear Playlist and Add");
     public static string LibraryMenuReplacePlaylistRecursive => Get("配下を含めてクリアして追加", "Clear Playlist and Add Subfolders");
-    public static string LibraryMenuAppendPlaylist => Get("プレイリストへ追加", "Add to Playlist");
-    public static string LibraryMenuAppendPlaylistRecursive => Get("配下を含めて追加", "Add Subfolders to Playlist");
     public static string LibraryMenuExpandSubtree => Get("配下をすべて展開", "Expand All Subfolders");
     public static string LibraryMenuCollapseSubtree => Get("配下を折りたたむ", "Collapse Subfolders");
     public static string LibraryMenuMoveRootUp => Get("ルートを上へ", "Move Root Up");

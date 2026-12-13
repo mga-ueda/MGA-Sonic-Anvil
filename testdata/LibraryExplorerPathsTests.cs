@@ -318,4 +318,22 @@ public sealed class LibraryExplorerPathsTests
         Assert.Equal(DesignMetrics.LibraryFavoritesSplitMax, DesignMetrics.ClampLibraryFavoritesSplit(0.99));
         Assert.Equal(0.35, DesignMetrics.ClampLibraryFavoritesSplit(0.35));
     }
+
+    [Fact]
+    public void LibraryThisPcPaneCollapsed_DefaultsOpen_ThenRemembersUserChoice()
+    {
+        var settings = AppSettings.CreateDefault();
+        // 既定は開いた状態。
+        Assert.False(settings.LibraryThisPcPaneCollapsed);
+        Assert.Equal(0, settings.LibraryFavoritesSplit);
+
+        // ユーザーが畳んだ／高さを変えたあとはその値を覚える。
+        settings.LibraryFavoritesSplit = 0.4;
+        settings.LibraryThisPcPaneCollapsed = true;
+        Assert.Equal(0.4, DesignMetrics.ClampLibraryFavoritesSplit(settings.LibraryFavoritesSplit));
+        Assert.True(settings.LibraryThisPcPaneCollapsed);
+
+        settings.LibraryThisPcPaneCollapsed = false;
+        Assert.False(settings.LibraryThisPcPaneCollapsed);
+    }
 }

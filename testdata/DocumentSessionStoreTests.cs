@@ -461,6 +461,56 @@ public sealed class DocumentSessionStoreTests
     }
 
     [Fact]
+    public void CanRestoreDeferredForPlayer_TrueForCleanSourceFile()
+    {
+        var root = NewTempDir("defer-player");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, DocumentSessionStore.SessionDirectoryName));
+            var sourcePath = Path.Combine(root, "tone.wav");
+            File.WriteAllText(sourcePath, "src");
+
+            var clean = new OpenDocumentSnapshot
+            {
+                SourcePath = sourcePath,
+                Dirty = false,
+            };
+            Assert.True(DocumentSessionStore.CanRestoreDeferredForPlayer(root, clean));
+
+            // Dirty でもセッション WAV が無ければ遅延可（マーカー等。共有ドライブ Exists も踏まない）。
+            var dirtyNoSession = new OpenDocumentSnapshot
+            {
+                SourcePath = sourcePath,
+                Dirty = true,
+            };
+            Assert.True(DocumentSessionStore.CanRestoreDeferredForPlayer(root, dirtyNoSession));
+
+            var withSession = new OpenDocumentSnapshot
+            {
+                SourcePath = sourcePath,
+                Dirty = true,
+                SessionFileName = "doc-0.wav",
+            };
+            File.WriteAllBytes(
+                Path.Combine(root, DocumentSessionStore.SessionDirectoryName, "doc-0.wav"),
+                [1, 2, 3]);
+            Assert.False(DocumentSessionStore.CanRestoreDeferredForPlayer(root, withSession));
+
+            // 欠落パスでも Exists は見ない（起動時の共有ドライブ待ち回避）。
+            var missing = new OpenDocumentSnapshot
+            {
+                SourcePath = Path.Combine(root, "gone.wav"),
+                Dirty = false,
+            };
+            Assert.True(DocumentSessionStore.CanRestoreDeferredForPlayer(root, missing));
+        }
+        finally
+        {
+            TryDeleteDir(root);
+        }
+    }
+
+    [Fact]
     public void InsertsSidecar_RoundTripsPluginPathAndState()
     {
         var root = NewTempDir("inserts");
