@@ -526,6 +526,42 @@ internal static class DesignMetrics
     /// <summary>F10 プレイヤーの波形エリア高さ（従来 200dip の約 2/3）。</summary>
     public static double LibraryWaveformHeight => From96(133);
 
+    /// <summary>F3 Interactive Music Checker の各レーン波形の最小高さ。</summary>
+    public static double LayerMusicWaveStripMinHeight => From96(36);
+
+    /// <summary>F3 レーン番号バッジの一辺。</summary>
+    public static double LayerMusicLaneIndexSize => From96(22);
+
+    /// <summary>F3 レーン番号列の幅（バッジ＋余白）。</summary>
+    public static double LayerMusicLaneIndexColumnWidth => LayerMusicLaneIndexSize + From96(8);
+
+    /// <summary>F3 dB 目盛り列の幅（目盛り＋右余白）。</summary>
+    public static double LayerMusicDbScaleColumnWidth => DbScaleWidth + From96(4);
+
+    /// <summary>
+    /// F3 全体ビュー左余白。番号列＋dB 列ぶん空け、波形描画開始に揃える。
+    /// </summary>
+    public static double LayerMusicOverviewLeftWidth =>
+        LayerMusicLaneIndexColumnWidth + LayerMusicDbScaleColumnWidth;
+
+    /// <summary>F3 レーン Vol. 行の幅（ラベル＋フェーダー＋dB。旧 120 の 4 倍）。</summary>
+    public static double LayerMusicVolRowWidth => From96(480);
+
+    /// <summary>F3 レーン操作行の目安幅（タイムコード右帯・ボタン 6＋Vol）。</summary>
+    public static double LayerMusicLaneControlsWidth => From96(868);
+
+    /// <summary>F3 レーン操作ボタンの幅（IN/OUT/MIN/MAX/S/M 共通）。</summary>
+    public static double LayerMusicLaneButtonWidth => From96(44);
+
+    /// <summary>F3 レーン操作ボタンの高さ（共通）。</summary>
+    public static double LayerMusicLaneButtonHeight => OptionLatchButtonHeight;
+
+    /// <summary>F3 フェード秒入力の幅。</summary>
+    public static double LayerMusicFadeBoxWidth => From96(36);
+
+    /// <summary>F3 レーン中央のフェード音量トースト文字。</summary>
+    public static double LayerMusicFadeToastFontSize => From96(16);
+
     /// <summary>スペアナ全体（LED メーター + 下の周波数数値）。ゴニオ＋位相バーと同じ高さ。</summary>
     public static double SpectrumHeight => VectorScopeHeight;
 

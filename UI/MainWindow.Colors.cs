@@ -107,6 +107,7 @@ public partial class MainWindow
         AlwaysOnTopLatch.RefreshAppearance();
         MonitorToggles.RefreshAppearance();
         PlaylistVideoSimpleSeek.RefreshAppearance();
+        LayerMusicChecker.RefreshAppearance();
         WaapiBar.RefreshAppearance();
         RefreshTabHeaders();
         RefreshStatus();

@@ -72,10 +72,12 @@ public partial class MainWindow : Window
     private bool _nudgeAtPlayhead;
     private bool _nudgeRepeatStarted;
     private bool _timelineNudgeOpen;
+    private bool _timelineNudgeIsLayerMusic;
     private MarkerSnapshot[] _timelineNudgeMarkersBefore = [];
     private WaveRegion[] _timelineNudgeRegionsBefore = [];
     private WaveSelection _timelineNudgeLoopBefore;
     private PlayerScratchSnapshot? _timelineNudgeScratchBefore;
+    private (DocumentSession Session, MarkerSnapshot[] Markers, WaveSelection Loop)[] _layerTimelineNudgeBefore = [];
     private int _markerNumber;
     private int _regionNumber;
     private int _pdfPageDigit;
@@ -180,6 +182,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        LayerMusicChecker.AttachLaneControlsHost(LayerMusicLaneControlsHost);
+        BindLayerMusicFadeBox();
         InitStatusOptionLatches();
         BindAcrylicToasts();
         ApplyRememberedVideoChrome();
@@ -315,6 +319,12 @@ public partial class MainWindow : Window
                 return;
             }
 
+            if (IsLayerMusicCheckerActive)
+            {
+                SeekLayerMusicToFrame(frame);
+                return;
+            }
+
             SeekFrame(frame);
             Waveform.CenterViewOnPlayhead();
         };
@@ -325,9 +335,24 @@ public partial class MainWindow : Window
                 return;
             }
 
+            if (IsLayerMusicCheckerActive)
+            {
+                LayerMusicChecker.SetPreviewSelection(range);
+                return;
+            }
+
             Waveform.SetSelection(range);
         };
-        StatusTimes.RequestWaveformFocus += (_, _) => Keyboard.Focus(Waveform);
+        StatusTimes.RequestWaveformFocus += (_, _) =>
+        {
+            if (IsLayerMusicCheckerActive)
+            {
+                Keyboard.Focus(LayerMusicChecker);
+                return;
+            }
+
+            Keyboard.Focus(Waveform);
+        };
         StatusTimes.SelectionCopyState = () =>
         {
             var items = CaptureSelectionClipboardItems();
@@ -348,14 +373,37 @@ public partial class MainWindow : Window
         Transport.SetAnalysisView(Waveform.AnalysisView);
         Overview.ViewStartChanged += (_, start) =>
         {
+            if (IsLayerMusicCheckerActive)
+            {
+                LayerMusicChecker.SetViewStartExternal(start);
+                return;
+            }
+
             ScrubVisibleCenterAt(start);
             Waveform.PanViewStart(start);
         };
-        Overview.DragEnded += (_, _) => EndOverviewScrub();
+        Overview.DragEnded += (_, _) =>
+        {
+            if (IsLayerMusicCheckerActive)
+            {
+                return;
+            }
+
+            EndOverviewScrub();
+        };
         TimeScroll.ValueChanged += (_, _) =>
         {
-            if (_syncingScroll || TimeScroll.IsRangeResizing || (Waveform.CenterLocked && !Waveform.SeekAndSelectOnly))
+            var centerLocked = IsLayerMusicCheckerActive
+                ? LayerMusicChecker.CenterLocked
+                : Waveform.CenterLocked && !Waveform.SeekAndSelectOnly;
+            if (_syncingScroll || TimeScroll.IsRangeResizing || centerLocked)
             {
+                return;
+            }
+
+            if (IsLayerMusicCheckerActive)
+            {
+                LayerMusicChecker.SetViewStartExternal(TimeScroll.Value);
                 return;
             }
 
@@ -363,20 +411,89 @@ public partial class MainWindow : Window
         };
         TimeScroll.RangeChanged += (_, range) =>
         {
+            if (IsLayerMusicCheckerActive)
+            {
+                LayerMusicChecker.SetVisibleRange(range.ViewStart, range.ViewSpan);
+                if (LayerMusicChecker.CenterLocked)
+                {
+                    LayerMusicChecker.CenterViewOnPlayhead();
+                }
+
+                return;
+            }
+
             Waveform.SetVisibleRange(range.ViewStart, range.ViewSpan);
             if (Waveform.CenterLocked && !Waveform.SeekAndSelectOnly)
             {
                 Waveform.CenterViewOnPlayhead();
             }
         };
-        TimeScrollStrip.AmpZoomIn += (_, _) => Waveform.ZoomAmpIn();
-        TimeScrollStrip.AmpZoomOut += (_, _) => Waveform.ZoomAmpOut();
-        TimeScrollStrip.TimeZoomIn += (_, _) => Waveform.ZoomTimeIn(anchorPlayhead: false);
-        TimeScrollStrip.TimeZoomOut += (_, _) => Waveform.ZoomTimeOut(anchorPlayhead: false);
+        TimeScrollStrip.AmpZoomIn += (_, _) =>
+        {
+            if (IsLayerMusicCheckerActive)
+            {
+                LayerMusicChecker.ZoomAmpIn();
+            }
+            else
+            {
+                Waveform.ZoomAmpIn();
+            }
+        };
+        TimeScrollStrip.AmpZoomOut += (_, _) =>
+        {
+            if (IsLayerMusicCheckerActive)
+            {
+                LayerMusicChecker.ZoomAmpOut();
+            }
+            else
+            {
+                Waveform.ZoomAmpOut();
+            }
+        };
+        TimeScrollStrip.TimeZoomIn += (_, _) =>
+        {
+            if (IsLayerMusicCheckerActive)
+            {
+                LayerMusicChecker.ZoomTimeIn(anchorPlayhead: false);
+            }
+            else
+            {
+                Waveform.ZoomTimeIn(anchorPlayhead: false);
+            }
+        };
+        TimeScrollStrip.TimeZoomOut += (_, _) =>
+        {
+            if (IsLayerMusicCheckerActive)
+            {
+                LayerMusicChecker.ZoomTimeOut(anchorPlayhead: false);
+            }
+            else
+            {
+                Waveform.ZoomTimeOut(anchorPlayhead: false);
+            }
+        };
         TimeScrollStrip.ScrollLeft += (_, _) =>
-            Waveform.PanByVisibleFraction(-TimeScrollRange.ScrollStepFraction);
+        {
+            if (IsLayerMusicCheckerActive)
+            {
+                LayerMusicChecker.PanByVisibleFraction(-TimeScrollRange.ScrollStepFraction);
+            }
+            else
+            {
+                Waveform.PanByVisibleFraction(-TimeScrollRange.ScrollStepFraction);
+            }
+        };
         TimeScrollStrip.ScrollRight += (_, _) =>
-            Waveform.PanByVisibleFraction(TimeScrollRange.ScrollStepFraction);
+        {
+            if (IsLayerMusicCheckerActive)
+            {
+                LayerMusicChecker.PanByVisibleFraction(TimeScrollRange.ScrollStepFraction);
+            }
+            else
+            {
+                Waveform.PanByVisibleFraction(TimeScrollRange.ScrollStepFraction);
+            }
+        };
 
         _player.PlaybackEnded += (_, generation) => Dispatcher.BeginInvoke(() => OnPlaybackEnded(generation));
         _player.Diagnostic += (_, message) => Dispatcher.BeginInvoke(() =>
@@ -1041,14 +1158,34 @@ public partial class MainWindow : Window
         _syncingChrome = true;
         try
         {
-            var frames = _document?.FrameCount ?? 0;
-            if (!TimeScroll.IsRangeResizing)
+            if (IsLayerMusicCheckerActive)
             {
-                _syncingScroll = true;
-                TimeScroll.Sync(Waveform.ViewStart, Waveform.ViewSpanFrames, frames);
-                _syncingScroll = false;
+                var frames = Math.Max(0, _layerMixer.TimelineFrames);
+                if (!TimeScroll.IsRangeResizing)
+                {
+                    _syncingScroll = true;
+                    TimeScroll.Sync(
+                        LayerMusicChecker.ViewStart,
+                        LayerMusicChecker.ViewSpanFrames,
+                        frames);
+                    _syncingScroll = false;
+                }
+
+                SyncLayerMusicOverviewView();
             }
-            Overview.SetView(Waveform.ViewStart, Waveform.ViewSpanFrames);
+            else
+            {
+                var frames = _document?.FrameCount ?? 0;
+                if (!TimeScroll.IsRangeResizing)
+                {
+                    _syncingScroll = true;
+                    TimeScroll.Sync(Waveform.ViewStart, Waveform.ViewSpanFrames, frames);
+                    _syncingScroll = false;
+                }
+
+                Overview.SetView(Waveform.ViewStart, Waveform.ViewSpanFrames);
+            }
+
             // テープスクラブ中は _playTimer を止め、音声ヘッド追従が SyncTransport する。
             // ここで再同期すると ViewChanged のたびに連続コールになる。
 
@@ -1404,6 +1541,11 @@ public partial class MainWindow : Window
 
     private void SyncTransportPosition(long? frame = null)
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            return;
+        }
+
         if (_document is null)
         {
             // 遅延 ViewChanged が古い PlayheadFrame を sampleRate=0 で載せないよう、常に空表示へ戻す。
@@ -1535,6 +1677,18 @@ public partial class MainWindow : Window
 
     private WaveSelection ActiveRange()
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+            if (timeline <= 0)
+            {
+                return WaveSelection.Empty;
+            }
+
+            var selection = LayerMusicChecker.PreviewSelection.Clamp(timeline);
+            return selection.IsEmpty ? new WaveSelection(0, timeline) : selection;
+        }
+
         if (_document is null)
         {
             return WaveSelection.Empty;
@@ -2358,20 +2512,23 @@ public partial class MainWindow : Window
         TransportToolTip.Attach(AlwaysOnTopLatch, UiStrings.TipOptionAlwaysOnTop);
     }
 
-    /// <summary>センターロック／マーカークリックはエディタ専用。プレイヤーではステータスから隠す。</summary>
+    /// <summary>センターロック／マーカークリックはエディタと F3。プレイヤーではステータスから隠す。</summary>
     private void SyncEditorOnlyStatusLatches()
     {
-        var editor = LibraryPlayerMode.ShowsEditorOnlyStatusLatches(IsLibraryMaximized);
-        var visibility = editor ? Visibility.Visible : Visibility.Collapsed;
+        var show = LibraryPlayerMode.ShowsEditorOnlyStatusLatches(IsLibraryMaximized);
+        var visibility = show ? Visibility.Visible : Visibility.Collapsed;
         CenterLockLatch.Visibility = visibility;
         MarkerClickLatch.Visibility = visibility;
-        CenterLockLatch.IsEnabled = editor;
-        MarkerClickLatch.IsEnabled = editor;
-        CenterLockLatch.IsLatched = Waveform.CenterLocked;
+        CenterLockLatch.IsEnabled = show;
+        MarkerClickLatch.IsEnabled = show;
+        var locked = IsLayerMusicCheckerActive
+            ? LayerMusicChecker.CenterLocked
+            : Waveform.CenterLocked;
+        CenterLockLatch.IsLatched = locked;
         MarkerClickLatch.IsLatched = _rangeClickEnabled;
         CenterLockLatch.RefreshAppearance();
         MarkerClickLatch.RefreshAppearance();
-        Transport.SetCenterLock(editor && Waveform.CenterLocked);
+        Transport.SetCenterLock(show && locked);
     }
 
     private void CenterLockLatch_Click(object sender, RoutedEventArgs e)

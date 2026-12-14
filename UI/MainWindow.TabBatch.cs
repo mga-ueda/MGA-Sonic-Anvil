@@ -13,9 +13,18 @@ public partial class MainWindow
     private bool _tabBatchEditBusy;
 
     /// <summary>
-    /// 一括編集の対象範囲。複数ファイルへのコマンドは選択があっても常にファイル全体。
+    /// 一括編集の対象範囲。通常の複数ファイルは選択があっても常にファイル全体。
+    /// F3 は全レーンへ同じ選択（無ければ持ち込み尺）を適用する。
     /// </summary>
-    private static WaveSelection TabBatchRange(AudioDocument document) => new(0, document.FrameCount);
+    private WaveSelection TabBatchRange(AudioDocument document)
+    {
+        if (IsLayerMusicCheckerActive)
+        {
+            return ResolveLayerMusicEditRange(document);
+        }
+
+        return new WaveSelection(0, document.FrameCount);
+    }
 
     /// <summary>各ファイル自身のソロ設定を尊重した編集マスク。</summary>
     private static int TabBatchEditMask(DocumentSession session) =>
@@ -23,10 +32,15 @@ public partial class MainWindow
 
     /// <summary>
     /// プレイヤーはプレイリスト選択（無ければアクティブ）、エディタはタブ選択。
-    /// どちらも無いときは空（単体パスへ落とす呼び出し側用）。
+    /// F3 は持ち込みレーン全部。どれも無いときは空（単体パスへ落とす呼び出し側用）。
     /// </summary>
     private DocumentSession[] ResolveBatchEditTargets()
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            return ResolveLayerMusicEditTargets();
+        }
+
         if (IsLibraryMaximized)
         {
             return ResolvePlaylistLoudnessMatchTargets();
@@ -40,11 +54,48 @@ public partial class MainWindow
         return [];
     }
 
-    /// <summary>タブ選択またはプレイヤーで一括対象があるか。</summary>
+    /// <summary>タブ選択・プレイヤー・F3 で一括対象があるか。</summary>
     private bool HasBatchEditTargets =>
-        IsLibraryMaximized
-            ? ResolvePlaylistLoudnessMatchTargets().Length > 0
-            : HasTabSelection;
+        IsLayerMusicCheckerActive
+            ? ResolveLayerMusicEditTargets().Length > 0
+            : IsLibraryMaximized
+                ? ResolvePlaylistLoudnessMatchTargets().Length > 0
+                : HasTabSelection;
+
+    /// <summary>F3 持ち込みレーン（PCM 済み）。</summary>
+    private DocumentSession[] ResolveLayerMusicEditTargets()
+    {
+        if (_layerEnterSessions.Length == 0)
+        {
+            return [];
+        }
+
+        var list = new List<DocumentSession>(_layerEnterSessions.Length);
+        foreach (var session in _layerEnterSessions)
+        {
+            if (HasLayerMusicPcm(session.Document))
+            {
+                list.Add(session);
+            }
+        }
+
+        return list.ToArray();
+    }
+
+    /// <summary>F3 破壊編集範囲。選択があればそれ、無ければ持ち込み尺（最短）を各ドキュメントへクランプ。</summary>
+    private WaveSelection ResolveLayerMusicEditRange(AudioDocument document)
+    {
+        var timeline = Math.Min(
+            Math.Max(0, document.FrameCount),
+            Math.Max(0, _layerMixer.TimelineFrames));
+        if (timeline <= 0)
+        {
+            return WaveSelection.Empty;
+        }
+
+        var selection = LayerMusicChecker.PreviewSelection.Clamp(timeline);
+        return selection.IsEmpty ? new WaveSelection(0, timeline) : selection;
+    }
 
     /// <summary>既存 IProgress の区間へ 0..1 を写す。背景スレッドでも SyncContext を汚さない。</summary>
     private static IProgress<double>? ScaleBusyProgress(

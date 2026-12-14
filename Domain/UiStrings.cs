@@ -441,8 +441,8 @@ internal static partial class UiStrings
         "プレイヤーモード向け。",
         "Intended for player mode.");
     public static string NoteToolbarLayoutModeSwitch => Get(
-        "レイアウトモード切替（F9〜F12）。",
-        "Layout mode switch (F9–F12).");
+        "レイアウトモード切替（F3／F9〜F12）。",
+        "Layout mode switch (F3 / F9–F12).");
     public static string LabelTransportToolbarIconStates => Get("状態ごとのアイコン", "Icons by state");
     public static string IconStateStopped => Get("停止中", "Stopped");
     public static string IconStatePlaying => Get("再生中", "Playing");
@@ -537,6 +537,9 @@ internal static partial class UiStrings
     public static string LabelToolbarColorPanel => WithoutAccessKey(WaveMenuColorPanel);
     public static string LabelToolbarSettings => WithoutAccessKey(WaveMenuSettings);
     public static string LabelToolbarManual => WithoutAccessKey(WaveMenuManual);
+    public static string LabelLayoutPresetF3 => Get(
+        "F3：インタラクティブミュージックチェッカー",
+        "F3: Interactive Music Checker");
     public static string LabelLayoutPresetF9 => Get(
         "F09：プレイヤーモード１",
         "F09: Player mode 1");
@@ -549,6 +552,12 @@ internal static partial class UiStrings
     public static string LabelLayoutPresetF12 => Get(
         "F12：エディタモード２",
         "F12: Editor mode 2");
+    public static string ToastLayerMusicNeedSelection => Get(
+        "音声ファイルを選択してから F3 を押してください（最大 4 トラック）",
+        "Select audio files, then press F3 (up to 4 tracks)");
+    public static string ToastLayerMusicTruncated => Get(
+        "先頭の 4 トラックだけを持ち込みました",
+        "Only the first 4 tracks were loaded");
     public static string LabelLayoutFullscreen => Get("全画面", "Fullscreen");
     public static string LabelLayoutFullscreenOff => Get("オフ", "Off");
     public static string LabelLayoutFullscreenOn => Get("オン", "On");

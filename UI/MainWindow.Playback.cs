@@ -23,6 +23,11 @@ public partial class MainWindow
             return;
         }
 
+        if (IsLayerMusicCheckerActive && BlocksLayerMusicTransport(command))
+        {
+            return;
+        }
+
         if (IsVolumeCurveMode || IsPitchCurveMode)
         {
             // すでに入っている表示モードのトグル解除／相互切替は許容。
@@ -59,7 +64,11 @@ public partial class MainWindow
         switch (command)
         {
             case TransportCommand.TogglePlayback:
-                if (IsLibraryMaximized)
+                if (IsLayerMusicCheckerActive)
+                {
+                    ToggleLayerMusicPlayback();
+                }
+                else if (IsLibraryMaximized)
                 {
                     // プレイヤーの Space と同じ（動画本再生中は一時停止／再開。ほかは停止で開始位置へ）。
                     PlayLibrarySelectionOnceOrToggle();
@@ -91,24 +100,71 @@ public partial class MainWindow
                 StatusTimes.FocusCurrentTime();
                 break;
             case TransportCommand.GoToStart:
-                Waveform.ClearSelection();
-                SeekFrame(0);
-                Waveform.PanTimeToStart();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ClearSelection();
+                    SeekLayerMusicToFrame(0);
+                }
+                else
+                {
+                    Waveform.ClearSelection();
+                    SeekFrame(0);
+                    Waveform.PanTimeToStart();
+                }
+
                 break;
             case TransportCommand.PreviousPage:
-                Waveform.SeekByVisibleFraction(-0.05);
+                if (IsLayerMusicCheckerActive)
+                {
+                    SeekLayerMusicByVisibleFraction(-0.05);
+                }
+                else
+                {
+                    Waveform.SeekByVisibleFraction(-0.05);
+                }
+
                 break;
             case TransportCommand.NextPage:
-                Waveform.SeekByVisibleFraction(0.05);
+                if (IsLayerMusicCheckerActive)
+                {
+                    SeekLayerMusicByVisibleFraction(0.05);
+                }
+                else
+                {
+                    Waveform.SeekByVisibleFraction(0.05);
+                }
+
                 break;
             case TransportCommand.PreviousMarker:
-                Waveform.SeekToMarker(-1);
+                if (IsLayerMusicCheckerActive)
+                {
+                    SeekLayerMusicToMarker(-1);
+                }
+                else
+                {
+                    Waveform.SeekToMarker(-1);
+                }
+
                 break;
             case TransportCommand.NextMarker:
-                Waveform.SeekToMarker(1);
+                if (IsLayerMusicCheckerActive)
+                {
+                    SeekLayerMusicToMarker(1);
+                }
+                else
+                {
+                    Waveform.SeekToMarker(1);
+                }
+
                 break;
             case TransportCommand.GoToEnd:
-                if (_document is not null)
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ClearSelection();
+                    var end = Math.Max(0, _layerMixer.TimelineFrames - 1);
+                    SeekLayerMusicToFrame(end);
+                }
+                else if (_document is not null)
                 {
                     Waveform.ClearSelection();
                     SeekFrame(_document.FrameCount);
@@ -117,28 +173,92 @@ public partial class MainWindow
 
                 break;
             case TransportCommand.TimeZoomIn:
-                Waveform.ZoomTimeIn();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ZoomTimeIn();
+                }
+                else
+                {
+                    Waveform.ZoomTimeIn();
+                }
+
                 break;
             case TransportCommand.TimeZoomOut:
-                Waveform.ZoomTimeOut();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ZoomTimeOut();
+                }
+                else
+                {
+                    Waveform.ZoomTimeOut();
+                }
+
                 break;
             case TransportCommand.TimeZoomMax:
-                Waveform.ZoomTimeToMax();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ZoomTimeToMax();
+                }
+                else
+                {
+                    Waveform.ZoomTimeToMax();
+                }
+
                 break;
             case TransportCommand.TimeZoomReset:
-                Waveform.ResetTimeZoom();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ResetTimeZoom();
+                }
+                else
+                {
+                    Waveform.ResetTimeZoom();
+                }
+
                 break;
             case TransportCommand.AmpZoomIn:
-                Waveform.ZoomAmpIn();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ZoomAmpIn();
+                }
+                else
+                {
+                    Waveform.ZoomAmpIn();
+                }
+
                 break;
             case TransportCommand.AmpZoomOut:
-                Waveform.ZoomAmpOut();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ZoomAmpOut();
+                }
+                else
+                {
+                    Waveform.ZoomAmpOut();
+                }
+
                 break;
             case TransportCommand.AmpZoomMax:
-                Waveform.ZoomAmpToMax();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ZoomAmpToMax();
+                }
+                else
+                {
+                    Waveform.ZoomAmpToMax();
+                }
+
                 break;
             case TransportCommand.AmpZoomReset:
-                Waveform.ResetAmpZoom();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ResetAmpZoom();
+                }
+                else
+                {
+                    Waveform.ResetAmpZoom();
+                }
+
                 break;
             case TransportCommand.FadeIn:
                 PromptFade(fadeIn: true, Transport.ButtonFor(TransportCommand.FadeIn));
@@ -177,10 +297,18 @@ public partial class MainWindow
                 ApplyTrim();
                 break;
             case TransportCommand.Undo:
-                UndoEdit();
+                if (!TryUndoLayerMusicCues())
+                {
+                    UndoEdit();
+                }
+
                 break;
             case TransportCommand.Redo:
-                RedoEdit();
+                if (!TryRedoLayerMusicCues())
+                {
+                    RedoEdit();
+                }
+
                 break;
             case TransportCommand.Cut:
                 ApplyCut();
@@ -201,7 +329,15 @@ public partial class MainWindow
                 ApplyDetectSilence();
                 break;
             case TransportCommand.SelectAll:
-                Waveform.SelectAll();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.SelectAll();
+                }
+                else
+                {
+                    Waveform.SelectAll();
+                }
+
                 break;
             case TransportCommand.SelectSameColor:
                 if (IsLibraryMaximized)
@@ -215,25 +351,65 @@ public partial class MainWindow
 
                 break;
             case TransportCommand.ClearSelection:
-                Waveform.ClearSelection();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ClearSelection();
+                }
+                else
+                {
+                    Waveform.ClearSelection();
+                }
+
                 break;
             case TransportCommand.SelectToStart:
-                Waveform.SelectToDocumentEdge(-1);
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.SelectToTimelineEdge(-1);
+                }
+                else
+                {
+                    Waveform.SelectToDocumentEdge(-1);
+                }
+
                 break;
             case TransportCommand.SelectToEnd:
-                Waveform.SelectToDocumentEdge(1);
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.SelectToTimelineEdge(1);
+                }
+                else
+                {
+                    Waveform.SelectToDocumentEdge(1);
+                }
+
                 break;
             case TransportCommand.CopySelectionTime:
                 CopySelectionTimes(SelectionClipboardPathKind.FileName);
                 break;
             case TransportCommand.LoopPlay:
-                JumpToLoopPrerollAndPlay();
+                if (IsLayerMusicCheckerActive)
+                {
+                    JumpLayerMusicLoopPrerollAndPlay();
+                }
+                else
+                {
+                    JumpToLoopPrerollAndPlay();
+                }
+
                 break;
             case TransportCommand.Restart:
                 RestartFromLastPlaybackStart();
                 break;
             case TransportCommand.Preroll:
-                StartPrerollPlayback();
+                if (IsLayerMusicCheckerActive)
+                {
+                    StartLayerMusicPrerollPlayback();
+                }
+                else
+                {
+                    StartPrerollPlayback();
+                }
+
                 break;
             case TransportCommand.RangeClick:
                 ToggleRangeClick();
@@ -253,6 +429,17 @@ public partial class MainWindow
             case TransportCommand.CenterLock:
                 ToggleCenterLock();
                 break;
+            case TransportCommand.CenterPlayhead:
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.CenterViewOnPlayhead();
+                }
+                else
+                {
+                    Waveform.CenterViewOnPlayhead();
+                }
+
+                break;
             case TransportCommand.ForceVideoProxy:
                 RequestForceVideoProxyEncode();
                 break;
@@ -260,24 +447,32 @@ public partial class MainWindow
                 RequestCopyVideoProxy();
                 break;
             case TransportCommand.SeekViewLeft:
-                Waveform.SeekToViewEdge(-1);
+                if (IsLayerMusicCheckerActive)
+                {
+                    SeekLayerMusicToFrame(0);
+                }
+                else
+                {
+                    Waveform.SeekToViewEdge(-1);
+                }
+
                 break;
             case TransportCommand.SeekViewRight:
-                Waveform.SeekToViewEdge(1);
+                if (IsLayerMusicCheckerActive)
+                {
+                    SeekLayerMusicToFrame(Math.Max(0, _layerMixer.TimelineFrames - 1));
+                }
+                else
+                {
+                    Waveform.SeekToViewEdge(1);
+                }
+
                 break;
             case TransportCommand.AddMarker:
                 TryAddMarkerAtPlayhead();
                 break;
             case TransportCommand.SetLoop:
-                if (_document is { SampleLoop.IsEmpty: false })
-                {
-                    ClearSampleLoop();
-                }
-                else
-                {
-                    SetSampleLoopFromSelection();
-                }
-
+                ToggleSampleLoopFromSelection();
                 break;
             case TransportCommand.SetRegion:
                 TrySetRegionFromSelection();
@@ -425,6 +620,12 @@ public partial class MainWindow
 
     private void TogglePlayback()
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            ToggleLayerMusicPlayback();
+            return;
+        }
+
         if (IsRecording)
         {
             StopRecording();
@@ -484,7 +685,12 @@ public partial class MainWindow
     /// </param>
     private bool CanPlaybackShuttle(bool allowWhileStopped = false)
     {
-        if (_document is null || _player.IsScrubbing || AnyEffectPreviewing)
+        if (_player.IsScrubbing || AnyEffectPreviewing)
+        {
+            return false;
+        }
+
+        if (!IsLayerMusicCheckerActive && _document is null)
         {
             return false;
         }
@@ -513,7 +719,7 @@ public partial class MainWindow
         int direction,
         double speedMagnitude = PlaybackSampleProvider.FastSpeed)
     {
-        if (direction == 0 || _document is null)
+        if (direction == 0 || (!IsLayerMusicCheckerActive && _document is null))
         {
             return false;
         }
@@ -539,7 +745,18 @@ public partial class MainWindow
             _shuttleStartedWhileStopped = true;
             _shuttleRestoreImmersivePause =
                 _playlistVideoImmersivePause || LibraryBrowser.PlaylistVisualFramePaused;
-            StartPlayback(_document.CursorFrame, prerollSeconds: 0);
+            if (IsLayerMusicCheckerActive)
+            {
+                PrepareLayerMusicAt(_player.CursorFrame);
+                _player.Play();
+                Transport.SetPlaying(true);
+                StartMeterRendering();
+            }
+            else
+            {
+                StartPlayback(_document!.CursorFrame, prerollSeconds: 0);
+            }
+
             if (!_player.IsPlaying && !LibraryBrowser.PlaylistVisualPlaying)
             {
                 _shuttleStartedWhileStopped = false;
@@ -1089,6 +1306,12 @@ public partial class MainWindow
         // ギャップレス先読み／進む待ちを残すと、次の Space 単独再生が次曲へ食い込む。
         CancelLibraryGapless();
         _editorPlayAfterPcmTicket++;
+        // F3: 停止後も UTC ベースのフェードが進まないよう、目標音量へ即確定。
+        if (IsLayerMusicCheckerActive)
+        {
+            LayerMusicChecker.SnapActiveFadesToTarget();
+        }
+
         // 開始位置へ戻す停止。動画／PDF 本再生中にクロームを隠したままにするときは keepVideoChromeHidden。
         // 動画本再生の Space 一時停止は PausePlaybackHere 側。暗いプレビューへ落とすのは Escape。
         var videoShown = IsLibraryMaximized
@@ -1203,6 +1426,12 @@ public partial class MainWindow
 
     private void SyncOverviewPlayhead()
     {
+        // F3 は通常の再生ヘッド色だけ。SyncPlayhead は exit（SeekExitBrush）扱いになり色が規定から外れる。
+        if (IsLayerMusicCheckerActive)
+        {
+            SyncLayerMusicOverviewPlayhead(_player.CursorFrame);
+            return;
+        }
 
         Overview.SyncPlayhead(_document is null ? -1 : Waveform.ExitPlayheadFrame);
     }
@@ -2480,12 +2709,50 @@ public partial class MainWindow
                 return;
             }
         }
+        else if (IsLayerMusicCheckerActive)
+        {
+            if (TryRestartLayerMusicLoop())
+            {
+                return;
+            }
+
+            StopPlayback();
+            PrepareLayerMusicAt(0);
+            return;
+        }
         else if (TryRestartAutoLoop())
         {
             return;
         }
 
         HaltPlaybackToStart();
+    }
+
+    /// <summary>F3 の再生窓ループが効かなかったときの保険。</summary>
+    private bool TryRestartLayerMusicLoop()
+    {
+        if (!IsLayerMusicCheckerActive)
+        {
+            return false;
+        }
+
+        if (!LayerMusicChecker.PreviewSelection.IsEmpty && !_layerMusicLoopConfirm)
+        {
+            return false;
+        }
+
+        if (LayerMusicChecker.PreviewSelection.IsEmpty && !_layerMusicLoop)
+        {
+            return false;
+        }
+
+        ResolveLayerMusicPlayWindow(out var range, out _, out _);
+        var start = range.IsEmpty ? 0 : range.StartFrame;
+        PrepareLayerMusicAt(start);
+        _player.Play();
+        Transport.SetPlaying(true);
+        StartMeterRendering();
+        return true;
     }
 
     /// <summary>
@@ -2629,9 +2896,64 @@ public partial class MainWindow
         StartPlayback(start, prerollSeconds: 0, selectionOneShot: false);
     }
 
+    /// <summary>ループが無ければ選択から付与、あれば解除。F3／エディタ共通入口。</summary>
+    private void ToggleSampleLoopFromSelection()
+    {
+        if (IsLayerMusicCheckerActive)
+        {
+            TrySetOrClearLayerMusicSampleLoop();
+            return;
+        }
+
+        if (_document is { SampleLoop.IsEmpty: false })
+        {
+            ClearSampleLoop();
+        }
+        else
+        {
+            SetSampleLoopFromSelection();
+        }
+    }
+
     private void SetSampleLoopFromSelection()
     {
-        if (RejectOutsideFadeToolAction(allowDuringVolumeCurve: true) || _document is null)
+        if (RejectOutsideFadeToolAction(allowDuringVolumeCurve: true))
+        {
+            return;
+        }
+
+        if (IsLayerMusicCheckerActive)
+        {
+            var selection = LayerMusicChecker.PreviewSelection;
+            if (selection.IsEmpty)
+            {
+                OwnerCenteredMessageBox.Show(
+                    this,
+                    UiStrings.ErrorNoSelection,
+                    UiStrings.AppName,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            if (!ApplyLayerMusicMarkerEdit(doc =>
+            {
+                var range = selection.Clamp(doc.FrameCount);
+                return range.IsEmpty ? null : ProcessEdits.SetSampleLoop(doc, range);
+            }))
+            {
+                OwnerCenteredMessageBox.Show(
+                    this,
+                    UiStrings.ErrorNoSelection,
+                    UiStrings.AppName,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+
+            return;
+        }
+
+        if (_document is null)
         {
             return;
         }
@@ -2647,14 +2969,14 @@ public partial class MainWindow
             return;
         }
 
-        var range = _document.Selection;
-        if (range.IsEmpty)
+        var docRange = _document.Selection;
+        if (docRange.IsEmpty)
         {
             OwnerCenteredMessageBox.Show(this, UiStrings.ErrorNoSelection, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        var command = ProcessEdits.SetSampleLoop(_document, range);
+        var command = ProcessEdits.SetSampleLoop(_document, docRange);
         if (command is null)
         {
             return;
@@ -2668,6 +2990,12 @@ public partial class MainWindow
     {
         if (RejectOutsideFadeToolAction(allowDuringVolumeCurve: true))
         {
+            return;
+        }
+
+        if (IsLayerMusicCheckerActive)
+        {
+            TryClearLayerMusicSampleLoop();
             return;
         }
 
@@ -2775,8 +3103,21 @@ public partial class MainWindow
             return;
         }
 
-        var enabled = !Waveform.CenterLocked;
-        if (enabled)
+        var enabled = IsLayerMusicCheckerActive
+            ? !LayerMusicChecker.CenterLocked
+            : !Waveform.CenterLocked;
+        if (IsLayerMusicCheckerActive)
+        {
+            if (enabled)
+            {
+                LayerMusicChecker.LockCenterToPlayhead();
+            }
+            else
+            {
+                LayerMusicChecker.UnlockCenter();
+            }
+        }
+        else if (enabled)
         {
             Waveform.LockCenterToPlayhead();
         }
@@ -3084,6 +3425,11 @@ public partial class MainWindow
             return WaveformMaximizeMode.Library;
         }
 
+        if (WindowLayoutPreset.IsLayerMusicLayoutSlot(slot))
+        {
+            return WaveformMaximizeMode.LayerMusic;
+        }
+
         if (!fullscreenOn)
         {
             return WaveformMaximizeMode.Off;
@@ -3166,6 +3512,35 @@ public partial class MainWindow
             CancelCrossfadeEditMode();
         }
 
+        var leavingLayerMusic = _waveformMaximizeMode == WaveformMaximizeMode.LayerMusic
+            && mode != WaveformMaximizeMode.LayerMusic;
+        if (leavingLayerMusic)
+        {
+            var fromLibrary = _layerMusicFromLibrary;
+            LeaveLayerMusicChrome();
+            // プレイヤーから F3 経由でエディタへ戻すときは、選択音声だけ残す。
+            if (fromLibrary && mode != WaveformMaximizeMode.Library)
+            {
+                LibraryBrowser.CancelPlaylistBackgroundWork();
+                CancelSelectionLoudness();
+                var parked = _sessions.ToArray();
+                if (!KeepOnlyLibrarySelectedSessions())
+                {
+                    return;
+                }
+
+                _playlistParked = parked;
+                if (IsPlaybackActive())
+                {
+                    StopPlayback();
+                }
+
+                CancelLibraryGapless();
+                _player.ReleaseStreamSource();
+                UpgradeActivePeaksForEditorEnterSync();
+            }
+        }
+
         if (_waveformMaximizeMode == WaveformMaximizeMode.Library
             && mode != WaveformMaximizeMode.Library)
         {
@@ -3177,56 +3552,72 @@ public partial class MainWindow
                 return;
             }
 
-            // クロム切替より先に計測を止める。アクティブ曲のデコードゲート解放を待たせない。
-            LibraryBrowser.CancelPlaylistBackgroundWork();
-            CancelSelectionLoudness();
-
-            SetPlaylistVideoFullscreen(false);
-            // 動画ミニ枠のまま F11／F12 寸法を覚えさせない。
-            LeaveVideoMiniBeforeWaveformFullscreen();
-
-            // セッション切替で捨てキューが消える前にスナップショットする。
-            // 同じ音声ドキュメントが残るときだけエディタへマージ。動画／PDF は持ち込まないので捨てる。
-            var scratchDocument = _document;
-            var scratchMarkers = Waveform.ScratchCues.HasMarkers
-                ? Waveform.ScratchCues.SnapshotMarkers()
-                : [];
-            var scratchAbIn = Waveform.ScratchCues.AbIn;
-            var scratchAbOut = Waveform.ScratchCues.AbOut;
-            var scratchAb = Waveform.ScratchCues.LoopRange();
-            Waveform.ClearPlayerAbRepeat();
-            // 選択の音声ファイルだけエディタのタブに残す。プレイリスト自体は戻りで消さない。
-            var parked = _sessions.ToArray();
-            if (!KeepOnlyLibrarySelectedSessions())
+            // F3 チェッカーへはプレイリストを畳まずに移る（選択はステージ済み）。
+            if (mode == WaveformMaximizeMode.LayerMusic)
             {
-                RestorePlayerScratchIfCleared(scratchMarkers, scratchAbIn, scratchAbOut);
-                return;
+                SetPlaylistVideoFullscreen(false);
+                LeaveVideoMiniBeforeWaveformFullscreen();
+                Waveform.ClearPlayerAbRepeat();
+                if (IsPlaybackActive())
+                {
+                    StopPlayback();
+                }
+
+                CancelLibraryGapless();
+                _player.ReleaseStreamSource();
             }
-
-            _playlistParked = parked;
-            // Detach 内 Unload 後の退避配列を代入した直後の PCM 残存。
-
-            if (ReferenceEquals(_document, scratchDocument))
+            else
             {
-                CommitPlayerScratchMarkersToEditor(scratchMarkers);
-                CommitPlayerScratchAbToEditor(scratchAb);
+                // クロム切替より先に計測を止める。アクティブ曲のデコードゲート解放を待たせない。
+                LibraryBrowser.CancelPlaylistBackgroundWork();
+                CancelSelectionLoudness();
+
+                SetPlaylistVideoFullscreen(false);
+                // 動画ミニ枠のまま F11／F12 寸法を覚えさせない。
+                LeaveVideoMiniBeforeWaveformFullscreen();
+
+                // セッション切替で捨てキューが消える前にスナップショットする。
+                // 同じ音声ドキュメントが残るときだけエディタへマージ。動画／PDF は持ち込まないので捨てる。
+                var scratchDocument = _document;
+                var scratchMarkers = Waveform.ScratchCues.HasMarkers
+                    ? Waveform.ScratchCues.SnapshotMarkers()
+                    : [];
+                var scratchAbIn = Waveform.ScratchCues.AbIn;
+                var scratchAbOut = Waveform.ScratchCues.AbOut;
+                var scratchAb = Waveform.ScratchCues.LoopRange();
+                Waveform.ClearPlayerAbRepeat();
+                // 選択の音声ファイルだけエディタのタブに残す。プレイリスト自体は戻りで消さない。
+                var parked = _sessions.ToArray();
+                if (!KeepOnlyLibrarySelectedSessions())
+                {
+                    RestorePlayerScratchIfCleared(scratchMarkers, scratchAbIn, scratchAbOut);
+                    return;
+                }
+
+                _playlistParked = parked;
+                // Detach 内 Unload 後の退避配列を代入した直後の PCM 残存。
+
+                if (ReferenceEquals(_document, scratchDocument))
+                {
+                    CommitPlayerScratchMarkersToEditor(scratchMarkers);
+                    CommitPlayerScratchAbToEditor(scratchAb);
+                }
+
+                Waveform.ClearPlayerScratchAll();
+
+                if (IsPlaybackActive())
+                {
+                    StopPlayback();
+                }
+
+                // エディタへ戻す前にストリームを閉じる。Pause だけでは元ファイルが掴みっぱなしになる。
+                CancelLibraryGapless();
+                _player.ReleaseStreamSource();
+
+                // クロム切替で SeekAndSelectOnly が外れるより前に、マルチチャンネルピークを揃える。
+                // LeaveLibraryMaximizeAsync 内の Ensure では、レイアウト再描画が先にモノラルを出してしまう。
+                UpgradeActivePeaksForEditorEnterSync();
             }
-
-            Waveform.ClearPlayerScratchAll();
-
-            if (IsPlaybackActive())
-            {
-                StopPlayback();
-            }
-
-            // エディタへ戻す前にストリームを閉じる。Pause だけでは元ファイルが掴みっぱなしになる。
-            CancelLibraryGapless();
-            _player.ReleaseStreamSource();
-
-            // クロム切替で SeekAndSelectOnly が外れるより前に、マルチチャンネルピークを揃える。
-            // LeaveLibraryMaximizeAsync 内の Ensure では、レイアウト再描画が先にモノラルを出してしまう。
-            UpgradeActivePeaksForEditorEnterSync();
-
         }
 
         if (mode == WaveformMaximizeMode.Library)
@@ -3357,6 +3748,13 @@ public partial class MainWindow
         {
             ResumePlayerVariableRate();
             FocusLibraryPaneForPlaylist();
+            return;
+        }
+
+        if (mode == WaveformMaximizeMode.LayerMusic)
+        {
+            EnterLayerMusicChrome();
+            LayerMusicChecker.Focus();
             return;
         }
 
@@ -4050,6 +4448,7 @@ public partial class MainWindow
     private void ApplyWaveformMaximizeChrome()
     {
         var preset = ActiveLayoutPresetOrNull();
+        var layerMusic = _waveformMaximizeMode == WaveformMaximizeMode.LayerMusic;
         var showAnalyzer = preset?.ShowAnalyzerArea
             ?? (_waveformMaximizeMode != WaveformMaximizeMode.Waveform);
         var showMeter = preset?.ShowLevelMeter
@@ -4057,14 +4456,22 @@ public partial class MainWindow
         var showStatusBar = preset is not null
             ? preset.ResolvedShowStatusBar(_activeLayoutSlot ?? WindowLayoutSlot.F10)
             : true;
+        // F3 もエディタと同じ全体ビューを出す（レーン波形の拡縮と連動）。
         var showOverview = preset is not null && _activeLayoutSlot is { } overviewSlot
             ? !WindowLayoutPreset.IsPlayerLayoutSlot(overviewSlot)
-            : _waveformMaximizeMode != WaveformMaximizeMode.Library;
+            : _waveformMaximizeMode is not WaveformMaximizeMode.Library;
         // 旧 F11（Waveform）互換: プリセット無しでモードだけ Waveform のときは帯もメーターも畳む。
         if (preset is null && _waveformMaximizeMode == WaveformMaximizeMode.Waveform)
         {
             showAnalyzer = false;
             showMeter = false;
+        }
+
+        // F3 Interactive Music Checker はレベル／スペアナ／ゴニオ／ラウドネス／タイムコードを常時使う。
+        if (layerMusic)
+        {
+            showAnalyzer = true;
+            showMeter = true;
         }
 
         StatusBarHost.Visibility = showStatusBar ? Visibility.Visible : Visibility.Collapsed;
@@ -4094,10 +4501,15 @@ public partial class MainWindow
         Transport.SetMaximizeMode(_waveformMaximizeMode, _activeLayoutSlot);
         ApplyWaveformScaleLanes();
         RefreshTileDividers();
-        // 全体表示は波形の dB 目盛り列に揃える。タブ左は ＜ 有無も見て ApplyDocumentTabScaleColumn。
-        OverviewScaleColumn.Width = ShowWaveformScaleLane
-            ? DesignMetrics.DbScaleWidthGrid
-            : new GridLength(0);
+        // 全体表示は波形の dB 目盛り列に揃える。F3 は番号列＋dB 列ぶん空けてレーン波形開始に合わせる。
+        // タブ左は ＜ 有無も見て ApplyDocumentTabScaleColumn。
+        OverviewScaleColumn.Width = layerMusic
+            ? new GridLength(DesignMetrics.LayerMusicOverviewLeftWidth)
+            : ShowWaveformScaleLane
+                ? DesignMetrics.DbScaleWidthGrid
+                : new GridLength(0);
+        // F3 レーン波形の右 Margin 8 に揃え、終端のズレを防ぐ。
+        Overview.Margin = layerMusic ? new Thickness(0, 0, 8, 0) : new Thickness(0);
         ApplyDocumentTabScaleColumn();
 
         var analyzerRow = AnalyzerChromeRowIndex(preset);
@@ -4127,6 +4539,27 @@ public partial class MainWindow
         // ミニの行高設定のあとにドック判定（ラウドネス表示中は波形を帯へ移す）。
         ApplyPlayerWaveformDockBesideLoudness();
         ApplyVideoOverlayBottomFlush(chromeHidden: !_playlistVideoChromeVisible);
+
+        if (layerMusic)
+        {
+            // スクロール帯は F3 でもエディタ同様に使う。レーン本体は上に載せ、下端だけ帯を抜く。
+            LibraryWaveformDock.Visibility = Visibility.Visible;
+            WaveformTileHost.Visibility = Visibility.Collapsed;
+            TimeScrollStrip.Visibility = Visibility.Visible;
+            TimeScrollStrip.Opacity = 1;
+            TimeScrollStrip.IsHitTestVisible = true;
+            LayerMusicChecker.Margin = new Thickness(0, 0, 0, DesignMetrics.WaveformScrollBarHeight);
+        }
+        else
+        {
+            LibraryWaveformDock.Visibility = Visibility.Visible;
+            WaveformTileHost.Visibility = Visibility.Visible;
+            LayerMusicChecker.Margin = new Thickness(0);
+            if (LayerMusicChecker.Visibility == Visibility.Visible)
+            {
+                LayerMusicChecker.Visibility = Visibility.Collapsed;
+            }
+        }
     }
 
     private void CollapseMeterColumnWidth()
@@ -4140,6 +4573,11 @@ public partial class MainWindow
     private bool IsMeterColumnEnabledByLayout()
     {
         if (_videoLaunchPlacement && IsLibraryMaximized)
+        {
+            return true;
+        }
+
+        if (_waveformMaximizeMode == WaveformMaximizeMode.LayerMusic)
         {
             return true;
         }
@@ -4221,7 +4659,8 @@ public partial class MainWindow
         }
 
         // エディタ相当: 波形オフならホストを畳む（ライブラリ帯もオフのとき空になる）。
-        if (!showWave)
+        // F3 はレーン表示でも全体ビューを残す（ResolvedShowWaveform が将来変わっても潰さない）。
+        if (!showWave && _waveformMaximizeMode != WaveformMaximizeMode.LayerMusic)
         {
             OverviewHost.Visibility = Visibility.Collapsed;
         }
@@ -4380,4 +4819,6 @@ internal enum WaveformMaximizeMode
     Waveform,
     Analyzers,
     Library,
+    /// <summary>F3 Interactive Music Checker。</summary>
+    LayerMusic,
 }

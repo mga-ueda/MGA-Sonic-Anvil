@@ -98,6 +98,13 @@ public partial class MainWindow
             StopRecording();
         }
 
+        // F3 は同時再生中の持ち込みをすべて選択のまま。キャレット（履歴）だけ移す。
+        if (IsLayerMusicCheckerActive)
+        {
+            SelectLayerMusicEnterTabs(session);
+            return;
+        }
+
         _selectedTabs.Clear();
         _tabSelectionAnchor = session;
         SyncPlaylistSelectionLoudness();
@@ -491,6 +498,12 @@ public partial class MainWindow
     /// <summary>全タブを選択する。タイル検索フィルター中は検索でヒットしたタブだけ選ぶ。</summary>
     private void SelectAllTabs()
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            SelectLayerMusicEnterTabs();
+            return;
+        }
+
         if (_sessions.Count == 0)
         {
             return;
@@ -593,6 +606,14 @@ public partial class MainWindow
             return;
         }
 
+        // F3 は持ち込み全選択を崩さない（Ctrl／Shift もキャレット移動のみ）。
+        if (IsLayerMusicCheckerActive)
+        {
+            e.Handled = true;
+            SelectLayerMusicEnterTabs(session);
+            return;
+        }
+
         if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
             e.Handled = true;
@@ -674,6 +695,13 @@ public partial class MainWindow
     /// <summary>Esc から呼ぶ。解除したら true。</summary>
     private bool ClearTabSelection()
     {
+        // F3 は同時再生分を常に選択扱い。Esc で外さない。
+        if (IsLayerMusicCheckerActive)
+        {
+            SelectLayerMusicEnterTabs();
+            return false;
+        }
+
         if (!HasTabSelection)
         {
             return false;
@@ -1161,6 +1189,7 @@ public partial class MainWindow
     /// </summary>
     private void SyncDocumentTabHostVisibility()
     {
+        // F3 でもエディタ同様にファイルタブ／＋を出す（持ち込みレーンと併用）。
         var hide = IsLibraryMaximized || _videoLaunchPlacement || _tileMode;
         var next = hide ? Visibility.Collapsed : Visibility.Visible;
         if (DocumentTabHost.Visibility != next)
@@ -1333,7 +1362,11 @@ public partial class MainWindow
 
     private double DocumentTabLeftReserve(bool scrollArrows)
     {
-        var left = ShowWaveformScaleLane ? DesignMetrics.DbScaleWidth : 0;
+        var left = IsLayerMusicCheckerActive
+            ? DesignMetrics.LayerMusicOverviewLeftWidth
+            : ShowWaveformScaleLane
+                ? DesignMetrics.DbScaleWidth
+                : 0;
         if (!scrollArrows)
         {
             return left;

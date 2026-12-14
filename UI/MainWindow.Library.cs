@@ -197,7 +197,12 @@ public partial class MainWindow
     {
         var arrows = scrollArrows
             ?? (TabScrollLeft.Visibility == Visibility.Visible);
-        var left = ShowWaveformScaleLane ? DesignMetrics.DbScaleWidth : 0;
+        // F3 は番号列＋dB 列。通常は dB 目盛り列のみ。
+        var left = IsLayerMusicCheckerActive
+            ? DesignMetrics.LayerMusicOverviewLeftWidth
+            : ShowWaveformScaleLane
+                ? DesignMetrics.DbScaleWidth
+                : 0;
         if (arrows)
         {
             left = IsWaveformMaximized
@@ -428,7 +433,9 @@ public partial class MainWindow
     private void SyncPlayerMeterFade()
     {
         var player = IsLibraryMaximized;
-        var show = LibraryPlayerMode.ShowsPlayerMeters(_sessions.Count);
+        // F3 はプレイリスト件数に依存せず、メーター／アナライザを常に出す。
+        var show = IsLayerMusicCheckerActive
+            || LibraryPlayerMode.ShowsPlayerMeters(_sessions.Count);
         var entering = player && !_playerMeterChrome;
         var leaving = !player && _playerMeterChrome;
         _playerMeterChrome = player;
@@ -1377,21 +1384,29 @@ public partial class MainWindow
     private void RefreshTransportCommandsEnabled()
     {
         var doc = _document;
-        var editor = !IsLibraryMaximized;
+        var layerMusic = IsLayerMusicCheckerActive;
+        var editor = !IsLibraryMaximized && !layerMusic;
+        // F3 はエディタ同等のツールバー／破壊編集を出す（プラグインはミックス出力）。
+        var allowEdit = editor || layerMusic;
         var allowsRegions = editor && doc is { AllowsRegionsAndLoops: true };
-        var hasSampleLoop = allowsRegions && doc is { SampleLoop.IsEmpty: false };
+        var hasSampleLoop = layerMusic
+            ? LayerMusicChecker.HasPreviewSampleLoop
+            : allowsRegions && doc is { SampleLoop.IsEmpty: false };
         // 簡易表示ではツールバー再生は出さない（Space／Enter／ダブルクリックは別経路）。
-        var canPlay = doc is not null;
+        // F3 は文書が無くても再生／停止だけはツールバーから効かせる。
+        var canPlay = doc is not null || layerMusic;
         Transport.SetCommandsEnabled(
             canPlay,
-            allowEdit: editor,
+            allowEdit: allowEdit,
             new TransportBar.CommandAvailability(
                 HasMarkers: TransportHasMarkers(),
                 HasRegions: allowsRegions && doc is { Regions.Count: > 0 },
                 HasSelectedRegions: allowsRegions && Waveform.HasSelectedRegions,
                 HasSampleLoop: hasSampleLoop,
-                HasSelection: doc is not null && !doc.Selection.IsEmpty,
-                AllowsRegionsAndLoops: allowsRegions,
+                HasSelection: layerMusic
+                    ? !LayerMusicChecker.PreviewSelection.IsEmpty
+                    : doc is not null && !doc.Selection.IsEmpty,
+                AllowsRegionsAndLoops: allowsRegions || layerMusic,
                 CanBounce: CanBounceSelectedVstInserts(),
                 CanMergeTabs: CanMergeSelectedTabs()));
         Transport.SetSampleLoopPresent(hasSampleLoop);
@@ -1400,10 +1415,97 @@ public partial class MainWindow
         Transport.SetAutoLoop(LibraryBrowser.AutoLoopEnabled);
         Transport.SetHeaderStructure(IsHeaderStructureVisibleForCurrentMode());
         Transport.SetAlwaysOnTop(AlwaysOnTopLatch.IsLatched);
-        Transport.SetCenterLock(!IsLibraryMaximized && Waveform.CenterLocked);
+        Transport.SetCenterLock(
+            !IsLibraryMaximized
+            && (layerMusic ? LayerMusicChecker.CenterLocked : Waveform.CenterLocked));
+        // F3 もエディタと同じメニュー有効化（プレイヤー専用の制限をかけない）。
         Transport.ApplyMenuEnabled(
             WaveformContextMenuBuilder.Build(CaptureWaveMenuModel(CaptureMenuBarHit())),
             playerMode: IsLibraryMaximized);
+        if (layerMusic)
+        {
+            if (Transport.ButtonFor(TransportCommand.TogglePlayback) is UIElement play)
+            {
+                play.IsEnabled = true;
+            }
+
+            if (Transport.ButtonFor(TransportCommand.Stop) is UIElement stop)
+            {
+                stop.IsEnabled = true;
+            }
+
+            var hasMarkers = LayerMusicChecker.HasPreviewMarkers;
+            var hasLoop = LayerMusicChecker.HasPreviewSampleLoop;
+            var hasSelection = !LayerMusicChecker.PreviewSelection.IsEmpty;
+            var hasCues = hasMarkers || hasLoop;
+            var hasTargets = ResolveLayerMusicEditTargets().Length > 0;
+            var canUndo = AnySessionCanUndo(ResolveLayerMusicEditTargets());
+            var canRedo = AnySessionCanRedo(ResolveLayerMusicEditTargets());
+            EnableLayerMusicTransport(TransportCommand.GoToStart, true);
+            EnableLayerMusicTransport(TransportCommand.GoToEnd, true);
+            EnableLayerMusicTransport(TransportCommand.PreviousMarker, hasCues);
+            EnableLayerMusicTransport(TransportCommand.NextMarker, hasCues);
+            EnableLayerMusicTransport(TransportCommand.LoopPlay, hasSelection || hasLoop);
+            EnableLayerMusicTransport(TransportCommand.Preroll, true);
+            EnableLayerMusicTransport(TransportCommand.Restart, true);
+            EnableLayerMusicTransport(TransportCommand.JumpToTime, true);
+            EnableLayerMusicTransport(TransportCommand.SelectAll, true);
+            EnableLayerMusicTransport(TransportCommand.ClearSelection, hasSelection);
+            EnableLayerMusicTransport(TransportCommand.SelectToStart, true);
+            EnableLayerMusicTransport(TransportCommand.SelectToEnd, true);
+            EnableLayerMusicTransport(TransportCommand.AddMarker, true);
+            EnableLayerMusicTransport(TransportCommand.DeleteMarkers, hasMarkers);
+            EnableLayerMusicTransport(TransportCommand.DeleteAllMarkers, hasMarkers);
+            EnableLayerMusicTransport(TransportCommand.SetLoop, hasSelection || hasLoop);
+            EnableLayerMusicTransport(TransportCommand.Undo, canUndo);
+            EnableLayerMusicTransport(TransportCommand.Redo, canRedo);
+            EnableLayerMusicTransport(TransportCommand.PreviousPage, true);
+            EnableLayerMusicTransport(TransportCommand.NextPage, true);
+            EnableLayerMusicTransport(TransportCommand.SeekViewLeft, true);
+            EnableLayerMusicTransport(TransportCommand.SeekViewRight, true);
+            EnableLayerMusicTransport(TransportCommand.TimeZoomIn, true);
+            EnableLayerMusicTransport(TransportCommand.TimeZoomOut, true);
+            EnableLayerMusicTransport(TransportCommand.TimeZoomMax, true);
+            EnableLayerMusicTransport(TransportCommand.TimeZoomReset, true);
+            EnableLayerMusicTransport(TransportCommand.AmpZoomIn, true);
+            EnableLayerMusicTransport(TransportCommand.AmpZoomOut, true);
+            EnableLayerMusicTransport(TransportCommand.AmpZoomMax, true);
+            EnableLayerMusicTransport(TransportCommand.AmpZoomReset, true);
+            EnableLayerMusicTransport(TransportCommand.CenterPlayhead, true);
+            EnableLayerMusicTransport(TransportCommand.CenterLock, true);
+            EnableLayerMusicTransport(TransportCommand.RangeClick, true);
+            EnableLayerMusicTransport(TransportCommand.SilentSkip, true);
+            EnableLayerMusicTransport(TransportCommand.CopySelectionTime, hasSelection);
+            EnableLayerMusicTransport(TransportCommand.CopyFilePath, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.CopyFileName, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.History, true);
+            // 破壊編集は ResolveBatchEditTargets が F3 全レーンへ流す。
+            EnableLayerMusicTransport(TransportCommand.FadeIn, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.FadeOut, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.FadeAround, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.Normalize, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.Volume, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.TimeStretch, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.Reverse, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.Delete, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.Trim, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.Cut, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.Copy, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.Paste, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.SilenceSelection, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.InsertSilence, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.Open, true);
+            EnableLayerMusicTransport(TransportCommand.NewDocument, true);
+            // 保存は各レーン文書へ。書き出し／フォーマット変換は無効。
+            EnableLayerMusicTransport(TransportCommand.Save, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.SaveAs, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.CloseTab, true);
+            EnableLayerMusicTransport(TransportCommand.CopyAllTabTimes, true);
+            foreach (var blocked in EditorModeCapabilities.LayerMusicBlockedTransport)
+            {
+                EnableLayerMusicTransport(blocked, false);
+            }
+        }
         if (IsVolumeCurveMode || IsPitchCurveMode)
         {
             // 許可操作＋同モードトグル＋抑制ダイアログへ届けるモード切替ボタンは有効のまま。
@@ -1420,11 +1522,21 @@ public partial class MainWindow
         RebuildMainMenuBar();
     }
 
-    /// <summary>シーク先と同じソース（プレイヤーは捨てマーカー、編集はドキュメント）。</summary>
+    private void EnableLayerMusicTransport(TransportCommand command, bool enabled)
+    {
+        if (Transport.ButtonFor(command) is UIElement button)
+        {
+            button.IsEnabled = enabled;
+        }
+    }
+
+    /// <summary>シーク先と同じソース（プレイヤーは捨てマーカー、編集はドキュメント、F3 は 1 本目）。</summary>
     private bool TransportHasMarkers() =>
-        IsLibraryMaximized
-            ? Waveform.HasPlayerScratchMarkers
-            : _document is { Markers.Count: > 0 };
+        IsLayerMusicCheckerActive
+            ? LayerMusicChecker.HasPreviewMarkers
+            : IsLibraryMaximized
+                ? Waveform.HasPlayerScratchMarkers
+                : _document is { Markers.Count: > 0 };
 
     private void ApplyLibraryWaapi(bool show)
     {
@@ -3600,6 +3712,13 @@ public partial class MainWindow
 
         // エディタでもサンプルループ再生ウィンドウを Single Loop に追従させる。
         SyncPlayWindowFromDocument();
+        if (IsLayerMusicCheckerActive)
+        {
+            // F3: AutoLoop に合わせてサンプルループ窓／全尺を張り直す。
+            SeekLayerMusicToFrame(_player.CursorFrame);
+            return;
+        }
+
         if (!IsLibraryMaximized || !IsPlaybackActive())
         {
             return;

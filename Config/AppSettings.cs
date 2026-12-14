@@ -201,6 +201,9 @@ internal sealed class AppSettings
     /// </summary>
     public string[] TransportToolbarLayout { get; set; } = [];
 
+    /// <summary>F3 Interactive Music Checker レイアウトプリセット。</summary>
+    public WindowLayoutPreset? LayoutPresetF3 { get; set; }
+
     /// <summary>F9 レイアウトプリセット。欠落時は <see cref="WindowLayoutPreset.CreateDefault"/>。</summary>
     public WindowLayoutPreset? LayoutPresetF9 { get; set; }
 
@@ -212,6 +215,9 @@ internal sealed class AppSettings
 
     /// <summary>F12 レイアウトプリセット。</summary>
     public WindowLayoutPreset? LayoutPresetF12 { get; set; }
+
+    /// <summary>F3 チェッカーのフェード秒（1〜30）。</summary>
+    public int LayerMusicFadeSeconds { get; set; } = 10;
 
     /// <summary>再生で MP3／M4A の encoder delay／padding を飛ばす。既定オン。</summary>
     public bool GaplessPlayback { get; set; } = true;
@@ -996,6 +1002,7 @@ internal sealed class AppSettings
     {
         var stored = slot switch
         {
+            WindowLayoutSlot.F3 => LayoutPresetF3,
             WindowLayoutSlot.F9 => LayoutPresetF9,
             WindowLayoutSlot.F10 => LayoutPresetF10,
             WindowLayoutSlot.F11 => LayoutPresetF11,
@@ -1043,6 +1050,9 @@ internal sealed class AppSettings
 
         switch (slot)
         {
+            case WindowLayoutSlot.F3:
+                LayoutPresetF3 = copy;
+                break;
             case WindowLayoutSlot.F9:
                 LayoutPresetF9 = copy;
                 break;
@@ -1060,11 +1070,24 @@ internal sealed class AppSettings
 
     public void EnsureLayoutPresets()
     {
+        LayoutPresetF3 ??= WindowLayoutPreset.CreateDefault(WindowLayoutSlot.F3);
         LayoutPresetF9 ??= WindowLayoutPreset.CreateDefault(WindowLayoutSlot.F9);
         LayoutPresetF10 ??= WindowLayoutPreset.CreateDefault(WindowLayoutSlot.F10);
         LayoutPresetF11 ??= WindowLayoutPreset.CreateDefault(WindowLayoutSlot.F11);
         LayoutPresetF12 ??= WindowLayoutPreset.CreateDefault(WindowLayoutSlot.F12);
     }
+
+    public const int LayerMusicFadeSecondsMin = 1;
+    public const int LayerMusicFadeSecondsMax = 60;
+
+    public int ResolvedLayerMusicFadeSeconds() =>
+        Math.Clamp(LayerMusicFadeSeconds, LayerMusicFadeSecondsMin, LayerMusicFadeSecondsMax);
+
+    public void ApplyLayerMusicFadeSeconds(int seconds) =>
+        LayerMusicFadeSeconds = Math.Clamp(
+            seconds,
+            LayerMusicFadeSecondsMin,
+            LayerMusicFadeSecondsMax);
 
     public string ResolvedWallpaperPath() =>
         string.IsNullOrWhiteSpace(WallpaperPath) ? string.Empty : WallpaperPath.Trim();

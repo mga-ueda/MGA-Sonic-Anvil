@@ -24,6 +24,8 @@ internal sealed class OverviewView : FrameworkElement
     private int _zeroBgra;
     private HashSet<long>? _selectedMarkerFrames;
     private long _exitPlayheadFrame = -1;
+    /// <summary>F3 など SeekTrailSource を使わないときの再生ヘッド。null で通常経路。</summary>
+    private long? _playheadOverride;
     private double _lastPlayheadPaintX = double.NaN;
     private long _lastPlayheadPaintAt;
     private Pen? _playheadGlowOuter;
@@ -127,7 +129,7 @@ internal sealed class OverviewView : FrameworkElement
             return;
         }
 
-        var playFrame = _seekTrailSource?.PlayheadFrame ?? _document.CursorFrame;
+        var playFrame = ResolvePlayheadFrame();
         var x = playFrame / (double)_document.FrameCount * ActualWidth;
         var now = Environment.TickCount64;
         if (!LibraryPlayerMode.ShouldRefreshPlayheadPaint(_lastPlayheadPaintX, _lastPlayheadPaintAt, x, now))
@@ -139,6 +141,53 @@ internal sealed class OverviewView : FrameworkElement
         _lastPlayheadPaintAt = now;
         InvalidateVisual();
     }
+
+    /// <summary>
+    /// SeekTrailSource を使わず再生ヘッドだけ進める（F3）。exit ヘッドは消す。
+    /// </summary>
+    public void SetPlayheadFrame(long frame)
+    {
+        _playheadOverride = Math.Max(0, frame);
+        if (_exitPlayheadFrame != -1)
+        {
+            _exitPlayheadFrame = -1;
+        }
+
+        if (_document is null || _document.FrameCount <= 0 || ActualWidth <= 1)
+        {
+            InvalidateVisual();
+            return;
+        }
+
+        var x = _playheadOverride.Value / (double)_document.FrameCount * ActualWidth;
+        var now = Environment.TickCount64;
+        if (!LibraryPlayerMode.ShouldRefreshPlayheadPaint(_lastPlayheadPaintX, _lastPlayheadPaintAt, x, now))
+        {
+            return;
+        }
+
+        _lastPlayheadPaintX = x;
+        _lastPlayheadPaintAt = now;
+        InvalidateVisual();
+    }
+
+    public void ClearPlayheadOverride()
+    {
+        if (_playheadOverride is null)
+        {
+            return;
+        }
+
+        _playheadOverride = null;
+        _lastPlayheadPaintX = double.NaN;
+        InvalidateVisual();
+    }
+
+    private long ResolvePlayheadFrame() =>
+        _playheadOverride
+        ?? _seekTrailSource?.PlayheadFrame
+        ?? _document?.CursorFrame
+        ?? 0;
 
     public void SetSelectedMarkerFrames(IReadOnlyCollection<long>? frames)
     {
@@ -413,7 +462,7 @@ internal sealed class OverviewView : FrameworkElement
         }
 
         var frames = (double)_document.FrameCount;
-        var playFrame = _seekTrailSource?.PlayheadFrame ?? _document.CursorFrame;
+        var playFrame = ResolvePlayheadFrame();
         var playX = playFrame / frames * bounds.Width;
         if (_exitPlayheadFrame >= 0)
         {
@@ -743,6 +792,7 @@ internal sealed class OverviewView : FrameworkElement
             return;
         }
 
+        // サラウンド本体と同様、全体ビューは ChannelSwatch せず WaveFill（白系）のまま。
         _waveBgra = ToBgra(Theme.Get("WaveFillBrush"));
         _zeroBgra = ToBgra(Theme.Get("WaveZeroLineBrush"));
     }

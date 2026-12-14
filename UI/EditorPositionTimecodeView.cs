@@ -26,8 +26,14 @@ internal sealed class EditorPositionTimecodeView : FrameworkElement
             return;
         }
 
+        var measureChanged = _text.Length != text.Length;
         _text = text;
-        InvalidateMeasure();
+        // 桁数が同じ再生中の更新は Measure を飛ばし、マウス移動時のレイアウト詰まりを避ける。
+        if (measureChanged)
+        {
+            InvalidateMeasure();
+        }
+
         InvalidateVisual();
     }
 

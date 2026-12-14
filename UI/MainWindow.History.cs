@@ -242,7 +242,8 @@ public partial class MainWindow
 
     private void RefreshHistoryOverlay()
     {
-        _historyEntries = _history.Snapshot();
+        var history = ResolveDisplayHistory();
+        _historyEntries = history.Snapshot();
         HistoryOverlay.SetItems(_historyEntries, _historySelectedIndex, _historyCopySelection);
         RefreshHistoryStrip();
     }
@@ -255,15 +256,33 @@ public partial class MainWindow
 
     private void RefreshHistoryStripItems()
     {
-        if (_document is null)
+        // F3 は _document が空でも持ち込みセッションの履歴を出す。
+        if (!IsLayerMusicCheckerActive && _document is null)
         {
             // フェードアウト中は題を残し、Collapse 完了時に空にする。
             return;
         }
 
-        var items = HistoryOpen ? _historyEntries : _history.Snapshot();
-        var current = HistoryOpen ? _historySelectedIndex : _history.CurrentIndex;
+        if (IsLayerMusicCheckerActive && ResolveLayerMusicHistorySession() is null)
+        {
+            return;
+        }
+
+        var history = ResolveDisplayHistory();
+        var items = HistoryOpen ? _historyEntries : history.Snapshot();
+        var current = HistoryOpen ? _historySelectedIndex : history.CurrentIndex;
         HistoryStrip.SetItems(items, current);
+    }
+
+    /// <summary>履歴ストリップ／オーバーレイの参照先。F3 は持ち込み先頭（またはアクティブが含まれる場合はそれ）。</summary>
+    private EditHistory ResolveDisplayHistory()
+    {
+        if (IsLayerMusicCheckerActive)
+        {
+            return ResolveLayerMusicHistorySession()?.History ?? _idleHistory;
+        }
+
+        return _history;
     }
 
     /// <summary>
@@ -276,13 +295,17 @@ public partial class MainWindow
     private void SyncEditorChromeFade()
     {
         var player = IsLibraryMaximized;
+        var layerMusic = IsLayerMusicCheckerActive;
+        // F3 は持ち込みセッションだけで _document が空でもタイムコード帯を出す。
         var show = !player
             && !_videoLaunchPlacement
-            && _document is not null
+            && (_document is not null || layerMusic)
             && TransportChromeHost.Visibility == Visibility.Visible;
         var showTimecode = show && PlayerWaveformSlot.Visibility != Visibility.Visible;
+        // F3 は破壊編集／履歴／ミックス出力 VST をエディタ同等に使う（ヘッダ構造だけ省略）。
+        var showHistory = show;
         var showVst = show && IsVstInsertUiEnabled();
-        var showChunks = show && AppStorage.Settings.EditorShowHeaderStructure;
+        var showChunks = show && !layerMusic && AppStorage.Settings.EditorShowHeaderStructure;
 
         if (!show)
         {
@@ -309,20 +332,24 @@ public partial class MainWindow
                 return;
             }
 
-            RefreshHistoryStripItems();
+            if (showHistory)
+            {
+                RefreshHistoryStripItems();
+            }
+
             RefreshEditorHeaderChunks(showChunks);
             BindVstInsertRackSession(showVst);
 
-            if (EditorChromeNeedsOpaqueSnap(show, showTimecode, showVst, showChunks))
+            if (EditorChromeNeedsOpaqueSnap(showHistory, showTimecode, showVst, showChunks))
             {
-                ApplyEditorChromeFade(show, showTimecode, showVst, showChunks, instant: true);
+                ApplyEditorChromeFade(showHistory, showTimecode, showVst, showChunks, instant: true);
                 RefreshEditorPositionTimecodeText(showTimecode);
                 return;
             }
 
             // ドック切替や VST 有効化など、子の出し分けだけ。既に不透明なら触らない。
             // チャンク帯をオフにするときは即 Collapse し、タイムコード側に幅を返す。
-            ApplyEditorChromeTarget(HistoryStrip, show, instant: true);
+            ApplyEditorChromeTarget(HistoryStrip, showHistory, instant: true);
             ApplyEditorChromeTarget(HeaderChunkStrip, showChunks, instant: true);
             ApplyEditorChromeTarget(EditorPositionTimecodeHost, showTimecode, instant: true);
             SyncEditorPositionSlotMinWidth(showTimecode);
@@ -337,7 +364,7 @@ public partial class MainWindow
             return;
         }
 
-        ApplyEditorChromeFade(show, showTimecode, showVst, showChunks, wantInstant);
+        ApplyEditorChromeFade(showHistory, showTimecode, showVst, showChunks, wantInstant);
         _editorChromeShown = show;
         RefreshEditorPositionTimecodeText(showTimecode);
     }
@@ -355,14 +382,9 @@ public partial class MainWindow
         SyncTransportPosition();
     }
 
-    private bool EditorChromeNeedsOpaqueSnap(bool show, bool showTimecode, bool showVst, bool showChunks)
+    private bool EditorChromeNeedsOpaqueSnap(bool showHistory, bool showTimecode, bool showVst, bool showChunks)
     {
-        if (!show)
-        {
-            return false;
-        }
-
-        if (LibraryPlayerMode.NeedsInstantOpaqueSnap(HistoryStrip))
+        if (showHistory && LibraryPlayerMode.NeedsInstantOpaqueSnap(HistoryStrip))
         {
             return true;
         }
@@ -381,20 +403,25 @@ public partial class MainWindow
     }
 
     private void ApplyEditorChromeFade(
-        bool show,
+        bool showHistory,
         bool showTimecode,
         bool showVst,
         bool showChunks,
         bool instant)
     {
         var ticket = ++_editorChromeFadeTicket;
-        if (show)
+        var show = showHistory || showTimecode || showVst || showChunks;
+        if (showHistory)
         {
             RefreshHistoryStripItems();
+        }
+
+        if (showChunks)
+        {
             RefreshEditorHeaderChunks(showChunks);
         }
 
-        ApplyEditorChromeTarget(HistoryStrip, show, instant);
+        ApplyEditorChromeTarget(HistoryStrip, showHistory, instant);
         // オフ時は即 Collapse（フェード待ちだと Auto 列が幅を食い、タイムコードが広がらない）。
         ApplyEditorChromeTarget(HeaderChunkStrip, showChunks, instant: instant || !showChunks);
         ApplyEditorChromeTarget(EditorPositionTimecodeHost, showTimecode, instant);
@@ -1242,7 +1269,9 @@ public partial class MainWindow
                 ? el.ActualWidth + el.Margin.Left + el.Margin.Right
                 : 0;
 
-        return WidthOf(HistoryStrip)
+        return WidthOf(LayerMusicLaneControlsHost)
+            + WidthOf(LayerMusicFadeHost)
+            + WidthOf(HistoryStrip)
             + WidthOf(VstInsertRack)
             + WidthOf(LoudnessMeter)
             + WidthOf(MonitorToggles)
@@ -2266,12 +2295,29 @@ public partial class MainWindow
         if (activeApplied > 0)
         {
             AfterEdit();
-            if (HistoryOpen)
+            if (HistoryOpen && !IsLayerMusicCheckerActive)
             {
                 _historySelectedIndex = _history.CurrentIndex;
                 _historyAnchorIndex = _history.CurrentIndex;
                 _historyCopySelection.Clear();
                 RefreshHistoryOverlay();
+            }
+        }
+
+        // F3 は _document / activeApplied に依らず、持ち込み履歴帯を必ず更新する。
+        if (anyApplied && IsLayerMusicCheckerActive)
+        {
+            var history = ResolveDisplayHistory();
+            if (HistoryOpen)
+            {
+                _historySelectedIndex = history.CurrentIndex;
+                _historyAnchorIndex = history.CurrentIndex;
+                _historyCopySelection.Clear();
+                RefreshHistoryOverlay();
+            }
+            else
+            {
+                RefreshHistoryStrip();
             }
         }
 
@@ -2302,6 +2348,11 @@ public partial class MainWindow
         {
             // エディタ中の破壊編集。プレイヤー復帰時に行とヘッダ構造を取り直す。
             MarkLibraryPlaylistStaleFromEditor();
+        }
+
+        if (anyApplied && IsLayerMusicCheckerActive)
+        {
+            RefreshLayerMusicAfterDestructiveEdit();
         }
     }
 

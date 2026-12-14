@@ -4321,11 +4321,13 @@ public sealed class LibraryBrowserSelectionTests
         try
         {
             UiStrings.SetLanguage(UiLanguage.Japanese);
+            Assert.Equal("Interactive Music Checker", MainWindow.FormatLayoutModeToast(WindowLayoutSlot.F3));
             Assert.Equal("Player mode 1", MainWindow.FormatLayoutModeToast(WindowLayoutSlot.F9));
             Assert.Equal("Player mode 2", MainWindow.FormatLayoutModeToast(WindowLayoutSlot.F10));
             Assert.Equal("Editor mode 1", MainWindow.FormatLayoutModeToast(WindowLayoutSlot.F11));
             Assert.Equal("Editor mode 2", MainWindow.FormatLayoutModeToast(WindowLayoutSlot.F12));
             UiStrings.SetLanguage(UiLanguage.English);
+            Assert.Equal("Interactive Music Checker", MainWindow.FormatLayoutModeToast(WindowLayoutSlot.F3));
             Assert.Equal("Player mode 1", MainWindow.FormatLayoutModeToast(WindowLayoutSlot.F9));
             Assert.Equal("Editor mode 2", MainWindow.FormatLayoutModeToast(WindowLayoutSlot.F12));
         }

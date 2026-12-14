@@ -94,7 +94,14 @@ internal sealed partial class LibraryBrowserView
     /// 帯が空ならキャレット行。エディタ持ち込み（F11／F12）用。
     /// </summary>
     public string[] SelectedBrowsePreviewEditorPaths() =>
-        SelectedBrowsePreviewPaths(AudioCodec.IsOpenable);
+        SelectedBrowsePreviewPaths(AudioCodec.IsOpenable, allowCaretFallback: true);
+
+    /// <summary>
+    /// プレビューで帯選択された開けるファイルだけ（表示順）。キャレットへのフォールバックなし。
+    /// F3 Interactive Music Checker 用。
+    /// </summary>
+    public string[] SelectedBrowsePreviewEditorPathsStrict() =>
+        SelectedBrowsePreviewPaths(AudioCodec.IsOpenable, allowCaretFallback: false);
 
     /// <summary>
     /// 簡易表示からエディタへ持ち込むパス。開ける選択が無ければ false。
@@ -113,7 +120,7 @@ internal sealed partial class LibraryBrowserView
         return true;
     }
 
-    private string[] SelectedBrowsePreviewPaths(Func<string, bool> isOpenable)
+    private string[] SelectedBrowsePreviewPaths(Func<string, bool> isOpenable, bool allowCaretFallback = true)
     {
         if (!_browsePreviewActive)
         {
@@ -139,6 +146,11 @@ internal sealed partial class LibraryBrowserView
         if (paths.Count > 0)
         {
             return [.. paths];
+        }
+
+        if (!allowCaretFallback)
+        {
+            return [];
         }
 
         var caret = ResolvePlaylistCaretRow();

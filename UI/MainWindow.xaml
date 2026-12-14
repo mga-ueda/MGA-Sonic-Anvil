@@ -279,6 +279,9 @@
             <Grid Grid.Row="2"
                   Panel.ZIndex="2"
                   ClipToBounds="True">
+            <ui:LayerMusicCheckerView x:Name="LayerMusicChecker"
+                                      Panel.ZIndex="5"
+                                      Visibility="Collapsed" />
             <DockPanel x:Name="LibraryWaveformDock" ClipToBounds="True">
               <ui:WaveformScrollStrip x:Name="TimeScrollStrip"
                                       DockPanel.Dock="Bottom"
@@ -388,6 +391,8 @@
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <!-- エディタ: 左空き幅の 75% を中央に現在位置タイムコード。プレイヤーでラウドネス表示中は波形をここにドック。 -->
         <Grid x:Name="EditorPositionSlot"
@@ -415,17 +420,56 @@
             <ui:EditorPositionTimecodeView x:Name="EditorPositionTimecode" />
           </Viewbox>
         </Grid>
+        <!-- F3: レーン操作（IN/OUT/MIN/MAX/S/M・メーター・Vol）。大きなタイムコードの右。 -->
+        <StackPanel x:Name="LayerMusicLaneControlsHost"
+                    Grid.Column="1"
+                    Orientation="Vertical"
+                    VerticalAlignment="Center"
+                    Margin="0,0,6,0"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False" />
         <!-- エディタ: ヘッダ情報（チャンク＋余裕があれば情報）。タイムコードと編集履歴のあいだ。H でトグル。 -->
         <ui:EditorHeaderChunkStripView x:Name="HeaderChunkStrip"
-                                       Grid.Column="1"
+                                       Grid.Column="2"
                                        Margin="0,0,6,0"
                                        VerticalAlignment="Stretch"
                                        Opacity="0"
                                        Visibility="Collapsed"
                                        IsHitTestVisible="False"
                                        DetailChanged="HeaderChunkStrip_DetailChanged" />
+        <!-- F3: フェード秒。編集履歴の左。 -->
+        <StackPanel x:Name="LayerMusicFadeHost"
+                    Grid.Column="3"
+                    Orientation="Horizontal"
+                    VerticalAlignment="Center"
+                    Margin="0,0,6,0"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False">
+          <TextBlock x:Name="LayerMusicFadeLabel"
+                     Text="Fade"
+                     VerticalAlignment="Center"
+                     Margin="0,0,6,0"
+                     FontSize="11"
+                     Foreground="{DynamicResource MutedForeBrush}" />
+          <TextBox x:Name="LayerMusicFadeBox"
+                   Width="{x:Static ui:DesignMetrics.LayerMusicFadeBoxWidth}"
+                   Height="{x:Static ui:DesignMetrics.AudioInputHeight}"
+                   MinHeight="{x:Static ui:DesignMetrics.AudioInputHeight}"
+                   MaxHeight="{x:Static ui:DesignMetrics.AudioInputHeight}"
+                   Padding="4,1,4,1"
+                   FontSize="11.333"
+                   VerticalContentAlignment="Center"
+                   TextAlignment="Center"
+                   MaxLength="2"
+                   Style="{DynamicResource DarkTextBoxStyle}" />
+          <TextBlock Text="sec"
+                     VerticalAlignment="Center"
+                     Margin="6,0,0,0"
+                     FontSize="11"
+                     Foreground="{DynamicResource MutedForeBrush}" />
+        </StackPanel>
         <ui:HistoryStripView x:Name="HistoryStrip"
-                             Grid.Column="2"
+                             Grid.Column="4"
                              Margin="0,0,6,0"
                              VerticalAlignment="Stretch"
                              Opacity="0"
@@ -434,27 +478,27 @@
                              OpenRequested="HistoryStrip_OpenRequested" />
         <!-- エディタ限定 VST インサート。ラウドネス情報エリアの左。 -->
         <ui:VstInsertRackView x:Name="VstInsertRack"
-                              Grid.Column="3"
+                              Grid.Column="5"
                               Margin="0,0,6,0"
                               VerticalAlignment="Stretch"
                               Opacity="0"
                               Visibility="Collapsed"
                               IsHitTestVisible="False" />
         <ui:LoudnessMeterView x:Name="LoudnessMeter"
-                              Grid.Column="4"
+                              Grid.Column="6"
                               Margin="0,0,6,0"
                               VerticalAlignment="Stretch"
                               Background="Transparent"
                               Opacity="0"
                               IsHitTestVisible="False" />
         <ui:MonitorToggleColumn x:Name="MonitorToggles"
-                                Grid.Column="5"
+                                Grid.Column="7"
                                 Margin="0,0,6,0"
                                 VerticalAlignment="Center"
                                 Opacity="0"
                                 IsHitTestVisible="False" />
         <ui:ProjectSpectrumView x:Name="Spectrum"
-                                Grid.Column="6"
+                                Grid.Column="8"
                                 Height="{x:Static ui:DesignMetrics.SpectrumHeight}"
                                 Margin="0,0,1,0"
                                 Opacity="0"

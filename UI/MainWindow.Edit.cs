@@ -2032,8 +2032,18 @@ public partial class MainWindow
 
     private bool TryAddMarkerAtPlayhead()
     {
-        if (RejectOutsideFadeToolAction(allowDuringVolumeCurve: true)
-            || _document is null
+        if (RejectOutsideFadeToolAction(allowDuringVolumeCurve: true))
+        {
+            return false;
+        }
+
+        // F3 も同じ入口。対象解決だけ持ち込み全文書へ広げる。
+        if (IsLayerMusicCheckerActive)
+        {
+            return TryAddLayerMusicMarker();
+        }
+
+        if (_document is null
             || LibraryPlayerMode.BlocksEditorMarkerPlacement(IsLibraryMaximized))
         {
             return false;
@@ -2079,6 +2089,12 @@ public partial class MainWindow
 
     private void ApplyDeleteMarkers()
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            TryDeleteLayerMusicMarker();
+            return;
+        }
+
         if (_document is null)
         {
             return;
@@ -2232,11 +2248,6 @@ public partial class MainWindow
 
     private void ApplyDelete()
     {
-        if (_document is null)
-        {
-            return;
-        }
-
         if (Waveform.HasSelectedMarkers || Waveform.HasSelectedRegions)
         {
             if (RejectOutsideFadeToolAction(allowDuringVolumeCurve: true))
@@ -2254,7 +2265,35 @@ public partial class MainWindow
             return;
         }
 
-        var range = _document.Selection;
+        if (TryRunBatchEdit(
+                UiStrings.OverlayApplySelected,
+                (session, _) =>
+                {
+                    var document = session.Document;
+                    var range = TabBatchRange(document);
+                    if (range.IsEmpty
+                        || (range.StartFrame <= 0
+                            && range.EndFrame >= document.FrameCount
+                            && !ChannelSamples.IsScoped(TabBatchEditMask(session), document.Channels)))
+                    {
+                        return null;
+                    }
+
+                    return ProcessEdits.Delete(document, range, channelMask: TabBatchEditMask(session));
+                },
+                appliedToast: "Delete"))
+        {
+            return;
+        }
+
+        if (_document is null)
+        {
+            return;
+        }
+
+        var range = IsLayerMusicCheckerActive
+            ? ActiveRange()
+            : _document.Selection;
         if (range.IsEmpty)
         {
             OwnerCenteredMessageBox.Show(this, UiStrings.ErrorNoSelection, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
@@ -2275,12 +2314,31 @@ public partial class MainWindow
 
     private void ApplyTrim()
     {
-        if (RejectOutsideFadeToolAction() || _document is null)
+        if (RejectOutsideFadeToolAction())
         {
             return;
         }
 
-        var range = _document.Selection;
+        if (TryRunBatchEdit(
+                UiStrings.OverlayApplySelected,
+                (session, _) =>
+                {
+                    var range = TabBatchRange(session.Document);
+                    return range.IsEmpty ? null : ProcessEdits.Trim(session.Document, range);
+                },
+                appliedToast: "Trim"))
+        {
+            return;
+        }
+
+        if (_document is null)
+        {
+            return;
+        }
+
+        var range = IsLayerMusicCheckerActive
+            ? ActiveRange()
+            : _document.Selection;
         if (range.IsEmpty)
         {
             OwnerCenteredMessageBox.Show(this, UiStrings.ErrorNoSelection, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
@@ -2301,7 +2359,13 @@ public partial class MainWindow
 
     private void PromptSilenceSelection()
     {
-        if (IsUiBusy || _document is null)
+        if (IsUiBusy)
+        {
+            return;
+        }
+
+        var document = _document ?? ResolveBatchEditTargets().FirstOrDefault()?.Document;
+        if (document is null)
         {
             return;
         }
@@ -2311,7 +2375,7 @@ public partial class MainWindow
             return;
         }
 
-        var range = _document.Selection;
+        var range = HasBatchEditTargets ? TabBatchRange(document) : document.Selection;
         if (range.IsEmpty)
         {
             OwnerCenteredMessageBox.Show(this, UiStrings.ErrorNoSelection, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
@@ -2328,7 +2392,7 @@ public partial class MainWindow
             PausePlaybackSoft();
         }
 
-        var seconds = _document.SampleRate > 0 ? range.Length / (double)_document.SampleRate : 0;
+        var seconds = document.SampleRate > 0 ? range.Length / (double)document.SampleRate : 0;
         var menu = SilenceSelectionPicker.Show(this, seconds, ApplySilenceSelection);
         _silenceSelectionMenu = menu;
         LibraryBrowser.ArmContextMenuDismissGuard(menu);
@@ -2356,7 +2420,7 @@ public partial class MainWindow
 
     private void ApplySilenceSelection()
     {
-        if (RejectOutsideFadeToolAction() || _document is null || IsUiBusy)
+        if (RejectOutsideFadeToolAction() || IsUiBusy)
         {
             return;
         }
@@ -2364,7 +2428,30 @@ public partial class MainWindow
         var edgeFade = _silenceSelectionMenu is { } menu && SilenceSelectionPicker.ReadEdgeFade(menu);
         var fadeMs = edgeFade ? AppStorage.Settings.ResolvedClickGuardFadeMs() : 0;
         CloseSilenceSelectionPicker();
-        var range = _document.Selection;
+        if (TryRunBatchEdit(
+                UiStrings.OverlayApplySelected,
+                (session, _) =>
+                {
+                    var range = TabBatchRange(session.Document);
+                    return range.IsEmpty
+                        ? null
+                        : ProcessEdits.SilenceSelection(
+                            session.Document,
+                            range,
+                            channelMask: TabBatchEditMask(session),
+                            edgeFade: edgeFade,
+                            fadeMs: fadeMs);
+                }))
+        {
+            return;
+        }
+
+        if (_document is null)
+        {
+            return;
+        }
+
+        var range = IsLayerMusicCheckerActive ? ActiveRange() : _document.Selection;
         if (range.IsEmpty)
         {
             OwnerCenteredMessageBox.Show(this, UiStrings.ErrorNoSelection, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
@@ -2613,6 +2700,12 @@ public partial class MainWindow
 
     private void ApplyDeleteAllMarkers()
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            TryClearAllLayerMusicMarkers();
+            return;
+        }
+
         if (IsLibraryMaximized)
         {
             Waveform.TryClearPlayerScratchMarkers();
@@ -2705,12 +2798,24 @@ public partial class MainWindow
 
     private void BeginTimelineNudgeSession()
     {
-        if (_timelineNudgeOpen || _document is null)
+        if (_timelineNudgeOpen)
+        {
+            return;
+        }
+
+        if (IsLayerMusicCheckerActive)
+        {
+            BeginLayerMusicTimelineNudgeSession();
+            return;
+        }
+
+        if (_document is null)
         {
             return;
         }
 
         _timelineNudgeOpen = true;
+        _timelineNudgeIsLayerMusic = false;
         if (IsLibraryMaximized)
         {
             _timelineNudgeScratchBefore = PlayerScratchSnapshot.Capture(Waveform.ScratchCues);
@@ -2730,6 +2835,12 @@ public partial class MainWindow
     {
         if (!_timelineNudgeOpen)
         {
+            return;
+        }
+
+        if (_timelineNudgeIsLayerMusic)
+        {
+            CommitLayerMusicTimelineNudgeSession();
             return;
         }
 
@@ -3248,7 +3359,35 @@ public partial class MainWindow
 
     private bool NudgeMarkersAtPlayhead(int direction, bool includePrevious, bool fast)
     {
-        if (_document is null || direction == 0)
+        if (direction == 0)
+        {
+            return false;
+        }
+
+        if (IsLayerMusicCheckerActive)
+        {
+            if (!LayerMusicChecker.TrySelectTimelineAtPlayhead(_player.CursorFrame, includePrevious))
+            {
+                return false;
+            }
+
+            var units = fast ? 3 : 1;
+            var delta = LayerMusicNudgeStepFrames() * units * direction;
+            BeginTimelineNudgeSession();
+            if (!LayerMusicChecker.TryNudgeSelectedTimeline(delta, out _))
+            {
+                return false;
+            }
+
+            Overview.SetSelectedMarkerFrames(LayerMusicChecker.SelectedMarkerFrames);
+            Overview.Refresh();
+            SyncLayerMusicOverviewView();
+            RefreshHistoryStrip();
+            RefreshTransportCommandsEnabled();
+            return true;
+        }
+
+        if (_document is null)
         {
             return false;
         }
@@ -3266,13 +3405,13 @@ public partial class MainWindow
             return false;
         }
 
-        var units = fast ? 3 : 1;
-        var delta = IsCrossfadeEditMode
+        var editorUnits = fast ? 3 : 1;
+        var editorDelta = IsCrossfadeEditMode
             && _crossfadeEdit is { AlignLoopEndsToTwentyEight: true }
-            ? CrossfadeEditState.LoopEndAlignStep * units * direction
-            : Waveform.NudgeStepFrames * units * direction;
+            ? CrossfadeEditState.LoopEndAlignStep * editorUnits * direction
+            : Waveform.NudgeStepFrames * editorUnits * direction;
         BeginTimelineNudgeSession();
-        if (!Waveform.TryNudgeSelectedTimeline(delta, out _))
+        if (!Waveform.TryNudgeSelectedTimeline(editorDelta, out _))
         {
             return false;
         }
@@ -3287,6 +3426,23 @@ public partial class MainWindow
         if (direction == 0)
         {
             return false;
+        }
+
+        if (IsLayerMusicCheckerActive)
+        {
+            if (LayerMusicChecker.HasSelectedTimelineItems)
+            {
+                StopPlaybackShuttle();
+                return BeginOrContinueTimelineNudge(direction, atPlayhead: false);
+            }
+
+            if (CanPlaybackShuttle())
+            {
+                return BeginOrContinuePlaybackShuttle(direction);
+            }
+
+            SeekLayerMusicByFrames(LayerMusicNudgeStepFrames() * direction);
+            return true;
         }
 
         if (Waveform.HasSelectedTimelineItems)
@@ -3306,7 +3462,31 @@ public partial class MainWindow
 
     private void NudgeSelectedTimeline(int direction)
     {
-        if (_document is null || direction == 0)
+        if (direction == 0)
+        {
+            return;
+        }
+
+        if (IsLayerMusicCheckerActive)
+        {
+            var layerFast = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            BeginTimelineNudgeSession();
+            if (!LayerMusicChecker.TryNudgeSelectedTimeline(
+                    LayerMusicNudgeStepFrames() * (layerFast ? 3 : 1) * direction,
+                    out _))
+            {
+                return;
+            }
+
+            Overview.SetSelectedMarkerFrames(LayerMusicChecker.SelectedMarkerFrames);
+            Overview.Refresh();
+            SyncLayerMusicOverviewView();
+            RefreshHistoryStrip();
+            RefreshTransportCommandsEnabled();
+            return;
+        }
+
+        if (_document is null)
         {
             return;
         }
@@ -3323,6 +3503,18 @@ public partial class MainWindow
 
     private void AfterMarkerEdit()
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            LayerMusicChecker.ReloadPreviewCuesFromPrimary();
+            Overview.Document = ResolveLayerMusicOverviewDocument();
+            Overview.SetSelectedMarkerFrames(LayerMusicChecker.SelectedMarkerFrames);
+            Overview.Refresh();
+            SyncLayerMusicOverviewView();
+            RefreshHistoryStrip();
+            RefreshTransportCommandsEnabled();
+            return;
+        }
+
         if (_document is null)
         {
             return;

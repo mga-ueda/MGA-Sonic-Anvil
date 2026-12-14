@@ -203,6 +203,11 @@ internal sealed class WaveformContextMenuModel
     /// </summary>
     public bool RestrictMenusToNavigateAndMarkers { get; init; }
 
+    /// <summary>
+    /// F3 で解析表示・録音・リージョン／クロス・書き出し／変換・ピッチ・無音検出・同色／結合／Bounce をメニューでも無効化。
+    /// </summary>
+    public bool RestrictLayerMusicHardOps { get; init; }
+
     public bool IsBusy { get; init; }
     public bool IsPlaying { get; init; }
     public bool IsRecording { get; init; }
@@ -484,9 +489,75 @@ internal static class WaveformContextMenuBuilder
         var built = m.LibraryMaximized
             ? StripDestructiveGestures(items)
             : items;
+        if (m.RestrictLayerMusicHardOps)
+        {
+            built = RestrictLayerMusicHardOps(built);
+        }
+
         return m.RestrictMenusToNavigateAndMarkers
             ? RestrictToNavigateAndMarkers(built, m)
             : built;
+    }
+
+    private static bool IsLayerMusicHardOp(WaveMenuCommand command) =>
+        command is WaveMenuCommand.ViewSpectrogram
+            or WaveMenuCommand.ViewOverlay
+            or WaveMenuCommand.ViewLoudness
+            or WaveMenuCommand.Record
+            or WaveMenuCommand.SetRegion
+            or WaveMenuCommand.ClearRegion
+            or WaveMenuCommand.RenameRegion
+            or WaveMenuCommand.DeleteRegions
+            or WaveMenuCommand.DeleteAllRegions
+            or WaveMenuCommand.CrossfadeEdit
+            or WaveMenuCommand.NormalizePerRegion
+            or WaveMenuCommand.SelectSameColor
+            or WaveMenuCommand.MergeTabs
+            or WaveMenuCommand.Bounce
+            or WaveMenuCommand.Pitch
+            or WaveMenuCommand.DetectSilence
+            or WaveMenuCommand.ExportMp3
+            or WaveMenuCommand.ExportWave
+            or WaveMenuCommand.ExportByMarkers
+            or WaveMenuCommand.ExportByRegions
+            or WaveMenuCommand.ExportByChannels
+            or WaveMenuCommand.SampleRate
+            or WaveMenuCommand.BitDepth
+            or WaveMenuCommand.Channels;
+
+    private static IReadOnlyList<WaveMenuEntry> RestrictLayerMusicHardOps(IReadOnlyList<WaveMenuEntry> entries)
+    {
+        var list = new List<WaveMenuEntry>(entries.Count);
+        foreach (var entry in entries)
+        {
+            if (entry is WaveMenuSeparatorEntry)
+            {
+                list.Add(entry);
+                continue;
+            }
+
+            if (entry is not WaveMenuItemEntry item)
+            {
+                continue;
+            }
+
+            var children = item.Children is { Count: > 0 }
+                ? RestrictLayerMusicHardOps(item.Children)
+                : item.Children;
+            var enabled = item.Enabled;
+            if (item.Command is { } command && IsLayerMusicHardOp(command))
+            {
+                enabled = false;
+            }
+            else if (item.Command is null && children is { Count: > 0 })
+            {
+                enabled = children.OfType<WaveMenuItemEntry>().Any(child => child.Enabled);
+            }
+
+            list.Add(item with { Enabled = enabled, Children = children });
+        }
+
+        return list;
     }
 
     /// <summary>V モード中にメニューから操作できるコマンドか（ナビ／マーカー／ループ系）。</summary>

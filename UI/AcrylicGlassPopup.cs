@@ -34,9 +34,13 @@ internal sealed class AcrylicGlassPopup
     private readonly Popup _popup;
     private readonly Border _plate;
     private readonly bool _roundCorners;
+    private readonly string _tintBrushKey;
 
     /// <summary>色のライブ更新時にティントを加工する（フェード中は現在のαを保つ）。</summary>
     public Func<Color, Color>? LiveTint { get; set; }
+
+    /// <summary>Acrylic ティントに使うブラシキー（既定はトースト用）。</summary>
+    public string TintBrushKey => _tintBrushKey;
 
     public AcrylicGlassPopup()
         : this(AcrylicOverlayKind.Toast)
@@ -44,9 +48,17 @@ internal sealed class AcrylicGlassPopup
     }
 
     public AcrylicGlassPopup(AcrylicOverlayKind kind)
+        : this(kind, AcrylicBackdrop.ToastTintBrushKey)
+    {
+    }
+
+    public AcrylicGlassPopup(AcrylicOverlayKind kind, string tintBrushKey)
     {
         // Win11 では DWM Round とシステム影が一体。タイムコードは影を出さない。
         _roundCorners = kind != AcrylicOverlayKind.Timecode;
+        _tintBrushKey = string.IsNullOrEmpty(tintBrushKey)
+            ? AcrylicBackdrop.ToastTintBrushKey
+            : tintBrushKey;
         _plate = new Border
         {
             Background = Brushes.Transparent,
@@ -70,7 +82,7 @@ internal sealed class AcrylicGlassPopup
         };
         AcrylicPopup.Attach(
             _popup,
-            AcrylicBackdrop.ToastTintBrushKey,
+            _tintBrushKey,
             roundCorners: _roundCorners,
             paintChildBackground: false);
         _popup.Opened += (_, _) =>
@@ -78,7 +90,7 @@ internal sealed class AcrylicGlassPopup
         Track(this);
     }
 
-    /// <summary>開いているトースト／タイムコードへ、今の <c>AcrylicToastTintBrush</c> を載せ直す。</summary>
+    /// <summary>開いているトースト／タイムコードへ、各ポップアップのティントブラシを載せ直す。</summary>
     public static void RefreshOpenTints()
     {
         AcrylicGlassPopup[] live;
@@ -92,10 +104,9 @@ internal sealed class AcrylicGlassPopup
                 .ToArray();
         }
 
-        var tint = AcrylicBackdrop.ResolveTintColor(AcrylicBackdrop.ToastTintBrushKey);
         foreach (var popup in live)
         {
-            popup.ApplyLiveTint(tint);
+            popup.ApplyLiveTint(AcrylicBackdrop.ResolveTintColor(popup._tintBrushKey));
         }
     }
 

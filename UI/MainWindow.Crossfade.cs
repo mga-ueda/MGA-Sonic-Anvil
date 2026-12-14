@@ -684,6 +684,7 @@ public partial class MainWindow
         if (key == Key.X
             && modifiers == ModifierKeys.Shift
             && !IsLibraryMaximized
+            && !IsLayerMusicCheckerActive
             && !ShouldDeferShortcutToTextInput())
         {
             return TryEnterCrossfadeEditMode();

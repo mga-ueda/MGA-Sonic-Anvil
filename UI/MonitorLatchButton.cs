@@ -39,6 +39,8 @@ internal sealed class MonitorLatchButton : Button
         IsHitTestVisible = false,
     };
 
+    private bool _flushFace;
+
     private readonly TextBlock _label = new()
     {
         HorizontalAlignment = HorizontalAlignment.Center,
@@ -207,6 +209,17 @@ internal sealed class MonitorLatchButton : Button
         MaxHeight = h;
     }
 
+    /// <summary>
+    /// 面を外形いっぱいにし、Transport スロットの縁取りを出さない（F3 レーンの S/M など）。
+    /// </summary>
+    public void ApplyFlushFace()
+    {
+        _flushFace = true;
+        _face.Margin = new Thickness(0);
+        WashThrough = true;
+        Paint();
+    }
+
     /// <summary>オプション系（LatchToggle テーマ）のラッチボタンを作る。</summary>
     public static MonitorLatchButton CreateOption(string label, string? tooltip = null)
     {
@@ -249,7 +262,8 @@ internal sealed class MonitorLatchButton : Button
         _label.FontSize = LabelFontSize;
 
         // オプション／ステータスの LatchToggle はスロット塗りなし。BPM 列だけ Transport 下地。
-        if (!WashThrough && !UseLatchToggleTheme)
+        // FlushFace も縁取りを出さない。
+        if (!_flushFace && !WashThrough && !UseLatchToggleTheme)
         {
             _slot.Fill = WpfControlHelpers.FrozenBrush(Theme.Get("TransportBackBrush"));
         }
@@ -291,7 +305,7 @@ internal sealed class MonitorLatchButton : Button
         if (UseBrightFore && IsEnabled)
         {
             _label.Opacity = 1;
-            _label.FontWeight = FontWeights.SemiBold;
+            _label.FontWeight = FontWeights.Bold;
         }
     }
 

@@ -15,7 +15,8 @@ internal sealed class AcrylicToastHost
 {
     private const int FadeSteps = 5;
 
-    private readonly AcrylicGlassPopup _glass = new();
+    private readonly AcrylicGlassPopup _glass;
+    private readonly string _tintBrushKey;
     private readonly StackPanel _body;
     private readonly TextBlock _text;
     private readonly TextBlock _subText;
@@ -25,9 +26,20 @@ internal sealed class AcrylicToastHost
     private int _fadeStep;
 
     public AcrylicToastHost()
+        : this(AcrylicBackdrop.ToastTintBrushKey, "PrimaryForeBrush")
     {
-        _text = CreateLine();
-        _subText = CreateLine();
+    }
+
+    /// <param name="tintBrushKey">Acrylic ティント（既定は <c>AcrylicToastTintBrush</c>）。</param>
+    /// <param name="foreBrushKey">文字色リソースキー。</param>
+    public AcrylicToastHost(string tintBrushKey, string foreBrushKey)
+    {
+        _tintBrushKey = string.IsNullOrEmpty(tintBrushKey)
+            ? AcrylicBackdrop.ToastTintBrushKey
+            : tintBrushKey;
+        _glass = new AcrylicGlassPopup(AcrylicOverlayKind.Toast, _tintBrushKey);
+        _text = CreateLine(foreBrushKey);
+        _subText = CreateLine(foreBrushKey);
         _subText.Visibility = Visibility.Collapsed;
         _body = new StackPanel
         {
@@ -164,7 +176,7 @@ internal sealed class AcrylicToastHost
     private void BeginTintFade()
     {
         StopFade();
-        _fadeBase = AcrylicBackdrop.ResolveTintColor(AcrylicBackdrop.ToastTintBrushKey);
+        _fadeBase = AcrylicBackdrop.ResolveTintColor(_tintBrushKey);
         _fadeStep = 0;
         var step = TimeSpan.FromSeconds(LibraryPlayerMode.ChromeFadeSeconds / FadeSteps);
         if (step < TimeSpan.FromMilliseconds(16))
@@ -262,7 +274,7 @@ internal sealed class AcrylicToastHost
     private static string JoinLines(string primary, string? secondary) =>
         string.IsNullOrEmpty(secondary) ? primary ?? string.Empty : primary + "\n" + secondary;
 
-    private static TextBlock CreateLine()
+    private static TextBlock CreateLine(string foreBrushKey)
     {
         var line = new TextBlock
         {
@@ -272,7 +284,9 @@ internal sealed class AcrylicToastHost
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.NoWrap,
         };
-        line.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryForeBrush");
+        line.SetResourceReference(
+            TextBlock.ForegroundProperty,
+            string.IsNullOrEmpty(foreBrushKey) ? "PrimaryForeBrush" : foreBrushKey);
         return line;
     }
 }

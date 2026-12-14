@@ -1,8 +1,9 @@
 namespace MgaSonicAnvil.Config;
 
-/// <summary>F9–F12 のレイアウトプリセット枠。</summary>
+/// <summary>F3／F9–F12 のレイアウトプリセット枠。起動モードは F9–F12 のみ。</summary>
 internal enum WindowLayoutSlot
 {
+    F3,
     F9,
     F10,
     F11,
@@ -179,9 +180,13 @@ internal sealed class WindowLayoutPreset
     public static bool IsPlayerLayoutSlot(WindowLayoutSlot slot) =>
         slot is WindowLayoutSlot.F9 or WindowLayoutSlot.F10;
 
+    /// <summary>F3。Interactive Music Checker（レイヤー同期再生）。</summary>
+    public static bool IsLayerMusicLayoutSlot(WindowLayoutSlot slot) =>
+        slot == WindowLayoutSlot.F3;
+
     /// <summary>
     /// ライブラリ列（ツリー／お気に入り）。全スロットとも既定固定（設定 UI なし）。
-    /// F9=オフ／F10=オン／F11・F12=オフ。プレイリストはプレイヤーでは常に出す。
+    /// F3／F9=オフ／F10=オン／F11・F12=オフ。プレイリストはプレイヤーでは常に出す。
     /// </summary>
     public bool ResolvedShowLibraryAndFavorites(WindowLayoutSlot slot) =>
         CreateDefault(slot).ShowLibraryAndFavorites;
@@ -189,6 +194,17 @@ internal sealed class WindowLayoutPreset
     public static WindowLayoutPreset CreateDefault(WindowLayoutSlot slot) =>
         slot switch
         {
+            WindowLayoutSlot.F3 => new WindowLayoutPreset
+            {
+                FullscreenMode = "Off",
+                ShowLibraryAndFavorites = false,
+                ShowWaveform = false,
+                ShowAnalyzerArea = true,
+                AnalyzerDock = "Bottom",
+                TransportToolbarDock = "Top",
+                ShowLevelMeter = true,
+                ShowStatusBar = true,
+            },
             WindowLayoutSlot.F9 => new WindowLayoutPreset
             {
                 FullscreenMode = "Off",
@@ -286,6 +302,7 @@ internal static class WindowLayoutPresetLogic
     public static string PlacementKindName(WindowLayoutSlot slot, bool fullscreenOn) =>
         (slot, fullscreenOn) switch
         {
+            (WindowLayoutSlot.F3, _) => "Player",
             (WindowLayoutSlot.F9, true) => "WaveformFullscreen",
             (WindowLayoutSlot.F9, false) => "MinimalPlayer",
             (WindowLayoutSlot.F10, true) => "AnalyzerFullscreen",

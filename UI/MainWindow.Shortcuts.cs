@@ -917,6 +917,27 @@ public partial class MainWindow
             return;
         }
 
+        if (IsLayerMusicCheckerActive)
+        {
+            if (IsDescendantOf(origin, Overview))
+            {
+                if (Keyboard.Modifiers == ModifierKeys.None)
+                {
+                    LayerMusicChecker.WheelTimeZoomAtPlayhead(e.Delta);
+                    e.Handled = true;
+                }
+
+                return;
+            }
+
+            if (IsLayerMusicWaveWheelTarget(origin))
+            {
+                ApplyLayerMusicWheelZoom(e);
+            }
+
+            return;
+        }
+
         if (IsDescendantOf(origin, Overview))
         {
             if (Keyboard.Modifiers == ModifierKeys.None)
@@ -952,6 +973,49 @@ public partial class MainWindow
         if (modifiers == ModifierKeys.None)
         {
             view.WheelTimeZoomAtPlayhead(e.Delta);
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>F3 レーン波形上のホイール拡縮（Vol. スライダーは除外）。</summary>
+    private bool IsLayerMusicWaveWheelTarget(System.Windows.DependencyObject origin)
+    {
+        if (!IsDescendantOf(origin, LayerMusicChecker))
+        {
+            return false;
+        }
+
+        for (var current = origin; current is not null; current = NextAncestor(current))
+        {
+            if (current is Slider)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void ApplyLayerMusicWheelZoom(MouseWheelEventArgs e)
+    {
+        var modifiers = Keyboard.Modifiers;
+        if (modifiers == ModifierKeys.Shift)
+        {
+            LayerMusicChecker.PanByVisibleFraction(e.Delta > 0 ? -0.1 : 0.1);
+            e.Handled = true;
+            return;
+        }
+
+        if (modifiers == ModifierKeys.Control)
+        {
+            LayerMusicChecker.WheelAmpZoom(e.Delta);
+            e.Handled = true;
+            return;
+        }
+
+        if (modifiers == ModifierKeys.None)
+        {
+            LayerMusicChecker.WheelTimeZoomAtPlayhead(e.Delta);
             e.Handled = true;
         }
     }
@@ -1002,6 +1066,11 @@ public partial class MainWindow
         }
 
         if (TryProcessChromeShortcut(key, modifiers))
+        {
+            return true;
+        }
+
+        if (TryProcessLayerMusicShortcut(key, modifiers, isRepeat))
         {
             return true;
         }
@@ -1169,19 +1238,31 @@ public partial class MainWindow
 
         if (key == Key.Z && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            RedoEdit();
+            if (!TryRedoLayerMusicCues())
+            {
+                RedoEdit();
+            }
+
             return true;
         }
 
         if (key == Key.Y && modifiers == ModifierKeys.Control)
         {
-            RedoEdit();
+            if (!TryRedoLayerMusicCues())
+            {
+                RedoEdit();
+            }
+
             return true;
         }
 
         if (key == Key.Z && modifiers == ModifierKeys.Control)
         {
-            UndoEdit();
+            if (!TryUndoLayerMusicCues())
+            {
+                UndoEdit();
+            }
+
             return true;
         }
 
@@ -1208,14 +1289,18 @@ public partial class MainWindow
                 return true;
             }
 
-            Waveform.SelectAll();
+            SelectAll();
             return true;
         }
 
         if (LibraryPlayerMode.IsSelectSameColor(key, modifiers))
         {
-            // エディタ／タイルでもアクティブと同じ色のタブをまとめて選ぶ。
-            SelectSameColorTabs();
+            // エディタ／タイルでもアクティブと同じ色のタブをまとめて選ぶ。F3 では無効。
+            if (!IsLayerMusicCheckerActive)
+            {
+                SelectSameColorTabs();
+            }
+
             return true;
         }
 
@@ -1251,6 +1336,12 @@ public partial class MainWindow
 
         if (key == Key.Space && modifiers == ModifierKeys.Control)
         {
+            if (IsLayerMusicCheckerActive)
+            {
+                StartLayerMusicPrerollPlayback();
+                return true;
+            }
+
             // プリロールは波形エリアにフォーカスがあるときだけ。
             if (LibraryPlayerMode.PrefersPrerollOnCtrlSpace(IsWaveformAreaFocused))
             {
@@ -1336,7 +1427,7 @@ public partial class MainWindow
         }
 
         // .（OemPeriod）は早送り。センターロックは Z とテンキー .（Decimal）。停止中もオンのままシークに追従する。
-        // プレイヤーではセンターロックしない。
+        // プレイヤーではセンターロックしない。F3 は LayerMusicChecker 側へ。
         if ((key is Key.Z or Key.Decimal) && modifiers == ModifierKeys.None)
         {
             if (IsLibraryMaximized)
@@ -1356,7 +1447,7 @@ public partial class MainWindow
         // Shift+L／R も大文字入力と同じ修飾。文字入力中は ShouldDeferShortcutToTextInput で既に返している。
         if (LibraryPlayerMode.IsShiftLetterChord(key, modifiers) && key == Key.L)
         {
-            SetSampleLoopFromSelection();
+            ToggleSampleLoopFromSelection();
             return true;
         }
 
@@ -1367,12 +1458,24 @@ public partial class MainWindow
 
         if (key == Key.L && modifiers == ModifierKeys.None)
         {
+            if (IsLayerMusicCheckerActive)
+            {
+                JumpLayerMusicLoopPrerollAndPlay();
+                return true;
+            }
+
             JumpToLoopPrerollAndPlay();
             return true;
         }
 
         if (key == Key.A && modifiers == ModifierKeys.None)
         {
+            if (IsLayerMusicCheckerActive
+                && EditorModeCapabilities.BlocksLayerMusicShortcut(key, modifiers))
+            {
+                return true;
+            }
+
             // スペクトログラム／重ね。V／P モード中は表示中の相互トグルのみ許容。
             if (IsVolumeCurveMode || IsPitchCurveMode)
             {
@@ -1406,6 +1509,11 @@ public partial class MainWindow
             if (IsLibraryMaximized)
             {
                 return true;
+            }
+
+            if (IsLayerMusicCheckerActive)
+            {
+                return TryAddMarkerAtPlayhead();
             }
 
             return BeginOrContinuePlaceRepeat(PlaceRepeatKind.Marker);
@@ -1465,19 +1573,34 @@ public partial class MainWindow
 
         if (key == Key.S && modifiers == ModifierKeys.None)
         {
-            PromptFormatConvert(FormatConvertKind.SampleRate);
+            if (!(IsLayerMusicCheckerActive
+                    && EditorModeCapabilities.BlocksLayerMusicShortcut(key, modifiers)))
+            {
+                PromptFormatConvert(FormatConvertKind.SampleRate);
+            }
+
             return true;
         }
 
         if (key == Key.B && modifiers == ModifierKeys.None)
         {
-            PromptFormatConvert(FormatConvertKind.BitDepth);
+            if (!(IsLayerMusicCheckerActive
+                    && EditorModeCapabilities.BlocksLayerMusicShortcut(key, modifiers)))
+            {
+                PromptFormatConvert(FormatConvertKind.BitDepth);
+            }
+
             return true;
         }
 
         if (key == Key.C && modifiers == ModifierKeys.None)
         {
-            PromptFormatConvert(FormatConvertKind.Channels);
+            if (!(IsLayerMusicCheckerActive
+                    && EditorModeCapabilities.BlocksLayerMusicShortcut(key, modifiers)))
+            {
+                PromptFormatConvert(FormatConvertKind.Channels);
+            }
+
             return true;
         }
 
@@ -1520,7 +1643,9 @@ public partial class MainWindow
 
         if (key == Key.E && modifiers == ModifierKeys.None)
         {
-            if (RejectOutsideFadeToolAction())
+            if ((IsLayerMusicCheckerActive
+                    && EditorModeCapabilities.BlocksLayerMusicShortcut(key, modifiers))
+                || RejectOutsideFadeToolAction())
             {
                 return true;
             }
@@ -1533,6 +1658,12 @@ public partial class MainWindow
 
         if (key == Key.P && modifiers == ModifierKeys.None)
         {
+            if (IsLayerMusicCheckerActive
+                && EditorModeCapabilities.BlocksLayerMusicShortcut(key, modifiers))
+            {
+                return true;
+            }
+
             PromptPitch();
             return true;
         }
@@ -1557,8 +1688,10 @@ public partial class MainWindow
 
         if (key == Key.D && modifiers == ModifierKeys.Control)
         {
-            // タイル巡回は Shift+T。無音検出は Ctrl+D（プレイリスト複数選択も可）。
-            if (!IsRecording && (_document is not null || HasBatchEditTargets))
+            // タイル巡回は Shift+T。無音検出は Ctrl+D（プレイリスト複数選択も可）。F3 では無効。
+            if (!IsLayerMusicCheckerActive
+                && !IsRecording
+                && (_document is not null || HasBatchEditTargets))
             {
                 ApplyDetectSilence();
             }
@@ -1578,7 +1711,7 @@ public partial class MainWindow
 
         if (key == Key.Delete && modifiers == ModifierKeys.Shift)
         {
-            if (!IsLibraryMaximized && !IsRecording && _document is not null)
+            if (!IsLibraryMaximized && !IsRecording && (_document is not null || HasBatchEditTargets))
             {
                 PromptSilenceSelection();
             }
@@ -1588,6 +1721,7 @@ public partial class MainWindow
 
         if (key == Key.Delete && modifiers == ModifierKeys.None)
         {
+            // F3 もエディタ同様、Delete は破壊削除（マーカーは Ctrl+Delete）。
             ApplyDelete();
             return true;
         }
@@ -1595,7 +1729,7 @@ public partial class MainWindow
         // Shift+T はタイル巡回。トリムは Ctrl+T。
         if (key == Key.T && modifiers == ModifierKeys.Control)
         {
-            if (!IsLibraryMaximized && !IsRecording && _document is not null)
+            if (!IsLibraryMaximized && !IsRecording && (_document is not null || HasBatchEditTargets))
             {
                 ApplyTrim();
             }
@@ -1608,7 +1742,7 @@ public partial class MainWindow
             && key == Key.Up
             && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            Waveform.ZoomAmpToMax();
+            ZoomAmpMax();
             return true;
         }
 
@@ -1616,34 +1750,32 @@ public partial class MainWindow
             && key == Key.Down
             && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            Waveform.ResetAmpZoom();
+            ZoomAmpReset();
             return true;
         }
 
         // プレイヤーでは波形の時間拡縮をしない（Ctrl+↑↓ はペイン移動）。
         if (!IsLibraryMaximized && key == Key.Up && modifiers == ModifierKeys.Control)
         {
-            Waveform.ZoomTimeToMax();
-            Waveform.CenterViewOnPlayhead();
+            ZoomTimeMax();
             return true;
         }
 
         if (!IsLibraryMaximized && key == Key.Down && modifiers == ModifierKeys.Control)
         {
-            Waveform.ResetTimeZoom();
-            Waveform.CenterViewOnPlayhead();
+            ZoomTimeReset();
             return true;
         }
 
         if (key == Key.Home && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            Waveform.SelectToDocumentEdge(-1);
+            SelectToEdge(-1);
             return true;
         }
 
         if (key == Key.End && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            Waveform.SelectToDocumentEdge(1);
+            SelectToEdge(1);
             return true;
         }
 
@@ -1700,48 +1832,36 @@ public partial class MainWindow
 
         if (key == Key.Left && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            Waveform.ExtendSelectionToMarker(-1);
+            ExtendSelectionToMarker(-1);
             return true;
         }
 
         if (key == Key.Right && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            Waveform.ExtendSelectionToMarker(1);
+            ExtendSelectionToMarker(1);
             return true;
         }
 
         if (key == Key.Left && modifiers == ModifierKeys.Control)
         {
-            Waveform.SeekToMarker(-1);
+            SeekToMarker(-1);
             return true;
         }
 
         if (key == Key.Right && modifiers == ModifierKeys.Control)
         {
-            Waveform.SeekToMarker(1);
+            SeekToMarker(1);
             return true;
         }
 
         if (key == Key.Left && modifiers == ModifierKeys.Shift)
         {
-            if (Waveform.HasSelectedTimelineItems)
-            {
-                return NudgePlayheadOrSelection(-1);
-            }
-
-            Waveform.NudgeSelection(-1);
-            return true;
+            return NudgeSelection(-1);
         }
 
         if (key == Key.Right && modifiers == ModifierKeys.Shift)
         {
-            if (Waveform.HasSelectedTimelineItems)
-            {
-                return NudgePlayheadOrSelection(1);
-            }
-
-            Waveform.NudgeSelection(1);
-            return true;
+            return NudgeSelection(1);
         }
 
         if (key == Key.Left && modifiers == ModifierKeys.None)
@@ -1764,27 +1884,25 @@ public partial class MainWindow
 
         if (!IsLibraryMaximized && key == Key.Up && modifiers == ModifierKeys.Shift)
         {
-            Waveform.ZoomAmpIn();
+            ZoomAmpIn();
             return true;
         }
 
         if (!IsLibraryMaximized && key == Key.Down && modifiers == ModifierKeys.Shift)
         {
-            Waveform.ZoomAmpOut();
+            ZoomAmpOut();
             return true;
         }
 
         if (!IsLibraryMaximized && key == Key.Up && modifiers == ModifierKeys.None)
         {
-            Waveform.ZoomTimeIn();
-            Waveform.CenterViewOnPlayhead();
+            ZoomTimeIn();
             return true;
         }
 
         if (!IsLibraryMaximized && key == Key.Down && modifiers == ModifierKeys.None)
         {
-            Waveform.ZoomTimeOut();
-            Waveform.CenterViewOnPlayhead();
+            ZoomTimeOut();
             return true;
         }
 
@@ -1819,7 +1937,7 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// F9–F12。V モード中はエディタ枠（F11/F12）を通し、プレイヤー枠（F9/F10）への推移は警告する。
+    /// F3／F9–F12。V モード中はエディタ枠（F11/F12）を通し、プレイヤー枠（F9/F10）への推移は警告する。
     /// </summary>
     private bool HandleLayoutChromeShortcut(WindowLayoutSlot slot, Action toggle)
     {
@@ -1847,9 +1965,14 @@ public partial class MainWindow
         return true;
     }
 
-    /// <summary>F8–F12、ステータス／モニター列など、モード横断のトグル。</summary>
+    /// <summary>F3／F8–F12、ステータス／モニター列など、モード横断のトグル。</summary>
     private bool TryProcessChromeShortcut(Key key, ModifierKeys modifiers)
     {
+        if (key == Key.F3 && modifiers == ModifierKeys.None)
+        {
+            return HandleLayoutChromeShortcut(WindowLayoutSlot.F3, ToggleLayerMusicChecker);
+        }
+
         if (key == Key.F11 && modifiers == ModifierKeys.None)
         {
             return HandleLayoutChromeShortcut(WindowLayoutSlot.F11, ToggleWaveformMaximize);
@@ -2032,7 +2155,7 @@ public partial class MainWindow
             return true;
         }
 
-        // プレイヤーのコピー／貼り付け／移動／削除／名前変更。F1／F3 はペイン移動に使わない。
+        // プレイヤーのコピー／貼り付け／移動／削除／名前変更。F1 はペイン移動に使わない。F3 はチェッカー。
         if (IsLibraryMaximized
             && !isRepeat
             && !IsLibraryGroupComboFocused
@@ -3230,6 +3353,11 @@ public partial class MainWindow
             return true;
         }
 
+        if (IsLayerMusicCheckerActive && LayerMusicChecker.CancelMarkerInteraction())
+        {
+            return true;
+        }
+
         if (IsPlayerScratchContext() && Waveform.ScratchCues.HasAbPoint)
         {
             Waveform.ClearPlayerAbRepeat();
@@ -3244,6 +3372,11 @@ public partial class MainWindow
         }
 
         if (ClearTabSelection())
+        {
+            return true;
+        }
+
+        if (IsLayerMusicCheckerActive && LayerMusicChecker.ClearSelection())
         {
             return true;
         }
@@ -3342,14 +3475,18 @@ public partial class MainWindow
 
         if (key == Key.B && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            _ = BounceVstInsertsAsync();
+            if (!IsLayerMusicCheckerActive)
+            {
+                _ = BounceVstInsertsAsync();
+            }
+
             return true;
         }
 
         if (key == Key.X && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            // メニュー／ツールバーと同じく、2 本以上のときだけ実行する。
-            if (CanMergeSelectedTabs())
+            // メニュー／ツールバーと同じく、2 本以上のときだけ実行する。F3 では無効。
+            if (!IsLayerMusicCheckerActive && CanMergeSelectedTabs())
             {
                 MergeSelectedTabs();
             }
@@ -3378,7 +3515,11 @@ public partial class MainWindow
 
         if (key == Key.R && modifiers == ModifierKeys.Control)
         {
-            ToggleRecording();
+            if (!IsLayerMusicCheckerActive)
+            {
+                ToggleRecording();
+            }
+
             return true;
         }
 
@@ -3503,7 +3644,11 @@ public partial class MainWindow
 
         if (key == Key.M && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            ExportMp3FromUi();
+            if (!IsLayerMusicCheckerActive)
+            {
+                ExportMp3FromUi();
+            }
+
             return true;
         }
 
@@ -3642,6 +3787,11 @@ public partial class MainWindow
 
         if (LibraryPlayerMode.IsRegionDigitJump(key, modifiers))
         {
+            if (IsLayerMusicCheckerActive)
+            {
+                return true;
+            }
+
             if (_document is null || _document.Regions.Count == 0)
             {
                 return true;
@@ -3652,6 +3802,20 @@ public partial class MainWindow
 
         if (LibraryPlayerMode.IsMarkerDigitJump(key, modifiers))
         {
+            if (IsLayerMusicCheckerActive)
+            {
+                var cueMarkers = LayerMusicChecker.PreviewMarkers.Count;
+                if (cueMarkers == 0)
+                {
+                    return true;
+                }
+
+                return ApplyResolvedMarkerDigitJump(
+                    digit,
+                    cueMarkers,
+                    allowPercentFallback: false);
+            }
+
             if (_document is null || _document.Markers.Count == 0)
             {
                 return true;
@@ -3689,7 +3853,19 @@ public partial class MainWindow
         {
             _markerNumber = nextPending;
             _regionNumber = 0;
-            Waveform.SeekToMarkerId(id, extendSelection: false);
+            if (IsLayerMusicCheckerActive)
+            {
+                var frame = FrameOfPreviewMarker(id);
+                if (frame is long target)
+                {
+                    SeekLayerMusicToFrame(target);
+                }
+            }
+            else
+            {
+                Waveform.SeekToMarkerId(id, extendSelection: false);
+            }
+
             RestartMarkerDigitTimer();
             return true;
         }
@@ -3737,6 +3913,12 @@ public partial class MainWindow
 
     private void JumpByVisiblePercent(double percent, bool extendSelection)
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            SeekLayerMusicByVisiblePercent(percent);
+            return;
+        }
+
         if (extendSelection)
         {
             Waveform.ExtendSelectionToVisiblePercent(percent);
@@ -4338,6 +4520,7 @@ public partial class MainWindow
     {
         var title = slot switch
         {
+            WindowLayoutSlot.F3 => "Interactive Music Checker",
             WindowLayoutSlot.F9 => "Player mode 1",
             WindowLayoutSlot.F10 => "Player mode 2",
             WindowLayoutSlot.F11 => "Editor mode 1",
@@ -4395,6 +4578,60 @@ public partial class MainWindow
     /// </summary>
     private bool TryHandleWaveformTimelineNavKey(Key key, ModifierKeys modifiers)
     {
+        // F3 は全体表示のため、表示端＝タイムライン端。選択伸長は無し。
+        if (IsLayerMusicCheckerActive)
+        {
+            if (key == Key.Home && modifiers == ModifierKeys.Shift)
+            {
+                LayerMusicChecker.SelectToTimelineEdge(-1);
+                return true;
+            }
+
+            if (key == Key.End && modifiers == ModifierKeys.Shift)
+            {
+                LayerMusicChecker.SelectToTimelineEdge(1);
+                return true;
+            }
+
+            if (key == Key.Home && modifiers == ModifierKeys.None)
+            {
+                SeekLayerMusicToFrame(0);
+                return true;
+            }
+
+            if (key == Key.End && modifiers == ModifierKeys.None)
+            {
+                SeekLayerMusicToFrame(Math.Max(0, _layerMixer.TimelineFrames - 1));
+                return true;
+            }
+
+            if (key == Key.PageUp && modifiers == ModifierKeys.Shift)
+            {
+                LayerMusicChecker.ExtendSelectionByVisibleFraction(-0.05);
+                return true;
+            }
+
+            if (key == Key.PageDown && modifiers == ModifierKeys.Shift)
+            {
+                LayerMusicChecker.ExtendSelectionByVisibleFraction(0.05);
+                return true;
+            }
+
+            if (key == Key.PageUp && modifiers == ModifierKeys.None)
+            {
+                SeekLayerMusicByVisibleFraction(-0.05);
+                return true;
+            }
+
+            if (key == Key.PageDown && modifiers == ModifierKeys.None)
+            {
+                SeekLayerMusicByVisibleFraction(0.05);
+                return true;
+            }
+
+            return false;
+        }
+
         if (key == Key.Home && modifiers == ModifierKeys.Shift)
         {
             Waveform.ExtendSelectionToViewEdge(-1);

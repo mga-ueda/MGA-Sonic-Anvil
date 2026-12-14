@@ -169,9 +169,10 @@ public partial class MainWindow
             return;
         }
 
-        var session = _activeSession;
+        // F3 はミックス出力へ 1 本のインサート列を載せる（先頭レーンのチェーンを共有）。
+        var session = ResolveVstInsertSession();
         // プレイヤー起動設定なのに復元が先だとエディタ扱いでロードされるのを防ぐ。
-        var player = IsLibraryMaximized || _startupPlayerVstBypass;
+        var player = ShouldBypassVstInsertsForPlayer();
 
         // 差し替え中は CaptureState しない（閉じかけの IPlugView 上で GetState すると固まる）。
         // プレイヤー入りでもライブ破棄前にパラメータを書き戻す。
@@ -274,7 +275,8 @@ public partial class MainWindow
         byte[]? initialState = null,
         bool bypassed = false)
     {
-        if ((uint)slotIndex >= VstInsertChain.MaxSlots || _activeSession is null || IsUiBusy)
+        var session = ResolveVstInsertSession();
+        if ((uint)slotIndex >= VstInsertChain.MaxSlots || session is null || IsUiBusy)
         {
             return;
         }
@@ -286,7 +288,6 @@ public partial class MainWindow
 
         try
         {
-            var session = _activeSession;
             var slot = session.VstInserts.Slots[slotIndex];
             var replacing = !slot.IsEmpty
                 && (!string.Equals(slot.PluginPath, entry.Path, StringComparison.OrdinalIgnoreCase)
@@ -330,7 +331,7 @@ public partial class MainWindow
                     slot = session.VstInserts.Slots[slotIndex];
                     VstInsertRack.Refresh();
                     // Exclusive 中の Apply → Soft Limit を UI STA で同期 Dispose（removed 含む）
-                    ApplyVstInsertsOnUiThread(session, session.VstInserts, playerBypass: IsLibraryMaximized);
+                    ApplyVstInsertsOnUiThread(session, session.VstInserts, playerBypass: ShouldBypassVstInsertsForPlayer());
                     SweepOrphanedVstEditors();
                     await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                     await Task.Delay(50);
@@ -346,14 +347,14 @@ public partial class MainWindow
                 VstInsertRack.Refresh();
 
                 // Soft Limit 破棄済みの同一 STA で Altiverb を create
-                ApplyVstInsertsOnUiThread(session, session.VstInserts, playerBypass: IsLibraryMaximized);
+                ApplyVstInsertsOnUiThread(session, session.VstInserts, playerBypass: ShouldBypassVstInsertsForPlayer());
 
                 var live = _player.VstInserts.TryGetLive(slotIndex);
                 if (live is null || live.Faulted)
                 {
                     slot.ClassId = null;
                     slot.Faulted = false;
-                    ApplyVstInsertsOnUiThread(session, session.VstInserts, playerBypass: IsLibraryMaximized);
+                    ApplyVstInsertsOnUiThread(session, session.VstInserts, playerBypass: ShouldBypassVstInsertsForPlayer());
                     live = _player.VstInserts.TryGetLive(slotIndex);
                 }
 
@@ -494,9 +495,10 @@ public partial class MainWindow
     /// </summary>
     private void SyncVstInsertRackUi()
     {
+        // F3 は持ち込みレーンだけで _document が空でもラックを出す（SyncEditorChromeFade と同じ）。
         var show = !IsLibraryMaximized
             && !_videoLaunchPlacement
-            && _document is not null
+            && (_document is not null || IsLayerMusicCheckerActive)
             && TransportChromeHost.Visibility == Visibility.Visible
             && IsVstInsertUiEnabled();
         BindVstInsertRackSession(show);
@@ -529,7 +531,7 @@ public partial class MainWindow
         }
 
         VstInsertRack.SetSession(
-            show ? _activeSession : null,
+            show ? ResolveVstInsertSession() : null,
             OnVstInsertChainChanged,
             OnVstInsertOpenEditorRequested,
             OnVstInsertAssignRequested,
@@ -550,6 +552,27 @@ public partial class MainWindow
     }
 
     private static bool IsVstInsertUiEnabled() => VstFeature.IsEnabled;
+
+    /// <summary>プレイヤー最大化中はバイパス。F3 はミックス出力へ通すので除外。</summary>
+    private bool ShouldBypassVstInsertsForPlayer() =>
+        (IsLibraryMaximized && !IsLayerMusicCheckerActive) || _startupPlayerVstBypass;
+
+    /// <summary>F3 は先頭レーン、それ以外はアクティブタブのインサート列。</summary>
+    private DocumentSession? ResolveVstInsertSession()
+    {
+        if (IsLayerMusicCheckerActive)
+        {
+            foreach (var session in _layerEnterSessions)
+            {
+                if (HasLayerMusicPcm(session.Document))
+                {
+                    return session;
+                }
+            }
+        }
+
+        return _activeSession;
+    }
 
     private void OnVstInsertChainChanged()
     {
@@ -1238,7 +1261,7 @@ public partial class MainWindow
 
             if (activeBefore is not null && ReferenceEquals(_activeSession, activeBefore))
             {
-                ApplyVstInsertsOnUiThread(activeBefore, activeBefore.VstInserts, playerBypass: IsLibraryMaximized);
+                ApplyVstInsertsOnUiThread(activeBefore, activeBefore.VstInserts, playerBypass: ShouldBypassVstInsertsForPlayer());
                 _player.VstInserts.UnloadBypassedLiveSlots();
                 VstInsertRack.Refresh();
             }
@@ -1499,7 +1522,7 @@ public partial class MainWindow
         // 落ちることがある。破棄ではなく owner へ park し、Undo のバイパス解除で復帰する
         // （再ロードしない）。UnloadBypassedLiveSlots 内で ResetProcessing も行う。
         _player.VstInserts.CaptureAppliedStates();
-        ApplyVstInsertsOnUiThread(session, session.VstInserts, playerBypass: IsLibraryMaximized);
+        ApplyVstInsertsOnUiThread(session, session.VstInserts, playerBypass: ShouldBypassVstInsertsForPlayer());
         _player.VstInserts.UnloadBypassedLiveSlots();
         if (ReferenceEquals(_activeSession, session))
         {
@@ -1554,7 +1577,7 @@ public partial class MainWindow
         PropagatePersistedInsertSnapshotsToAllSessions(applyBypass: true);
         if (_activeSession is not null)
         {
-            ApplyVstInsertsOnUiThread(_activeSession, _activeSession.VstInserts, playerBypass: IsLibraryMaximized);
+            ApplyVstInsertsOnUiThread(_activeSession, _activeSession.VstInserts, playerBypass: ShouldBypassVstInsertsForPlayer());
             _player.VstInserts.UnloadBypassedLiveSlots();
             VstInsertRack.Refresh();
         }

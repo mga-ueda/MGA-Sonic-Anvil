@@ -601,6 +601,12 @@ public partial class MainWindow
 
     private void SeekLibraryBySeconds(double seconds)
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            SeekLayerMusicBySeconds(seconds);
+            return;
+        }
+
         if (_document is null)
         {
             return;
@@ -622,7 +628,7 @@ public partial class MainWindow
 
     private bool BeginOrContinueSeekNudge(int direction)
     {
-        if (direction == 0 || _document is null)
+        if (direction == 0 || (!IsLayerMusicCheckerActive && _document is null))
         {
             return false;
         }

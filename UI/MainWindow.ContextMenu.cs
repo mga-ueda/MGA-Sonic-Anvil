@@ -1092,11 +1092,20 @@ public partial class MainWindow
     {
         // 簡易表示中は裏に残った本読み込みドキュメントで編集ボタンを有効にしない。
         var browsePreview = IsLibraryMaximized && LibraryBrowser.IsBrowsePreviewActive;
-        var document = browsePreview ? null : _document;
+        var layerMusic = IsLayerMusicCheckerActive;
+        var layerTargets = layerMusic ? ResolveLayerMusicEditTargets() : [];
+        // F3 は持ち込み先頭をメニュー基準にし、タブ複数選択では SingleFileOnly を落とさない。
+        var document = browsePreview
+            ? null
+            : layerMusic
+                ? (layerTargets.Length > 0 ? layerTargets[0].Document : null)
+                : _document;
         var hasDoc = document is not null;
         var recording = IsRecording;
         var busy = IsUiBusy;
-        var selectedTabs = browsePreview ? Array.Empty<DocumentSession>() : SelectedTabsInOrder();
+        var selectedTabs = browsePreview || layerMusic
+            ? Array.Empty<DocumentSession>()
+            : SelectedTabsInOrder();
         // フェード調整中は破壊編集メニューを無効化（再生・シーク系の CanNavigate は残す）。
         // V モード中は波形破壊編集だけ落とし、マーカー／リージョンは CanEditMarkers で残す。
         var canEditMarkers = hasDoc
@@ -1107,16 +1116,21 @@ public partial class MainWindow
         var canEdit = canEditMarkers && !IsVolumeCurveMode && !IsPitchCurveMode;
         var canScratch = hasDoc && !busy && !recording && IsPlayerScratchContext();
         var canNavigate = hasDoc && !busy && !recording;
-        var hasSelection = hasDoc && !document!.Selection.IsEmpty;
+        var hasSelection = layerMusic
+            ? !LayerMusicChecker.PreviewSelection.IsEmpty
+            : hasDoc && !document!.Selection.IsEmpty;
         var hasScratchMarkers = canScratch && Waveform.HasPlayerScratchMarkers;
         var scratchHasAtHit = canScratch && Waveform.PlayerScratchHasMarkerAt(hit.Frame);
         var scratchHasAtPlayhead = canScratch && Waveform.PlayerScratchHasMarkerAt(Waveform.PlayheadFrame);
+        var layerHasMarkers = layerMusic && LayerMusicChecker.HasPreviewMarkers;
+        var layerHasLoop = layerMusic && LayerMusicChecker.HasPreviewSampleLoop;
         return new WaveformContextMenuModel
         {
             HasDocument = hasDoc,
             CanEdit = canEdit,
             CanEditMarkers = canEditMarkers,
             RestrictMenusToNavigateAndMarkers = IsVolumeCurveMode || IsPitchCurveMode,
+            RestrictLayerMusicHardOps = layerMusic,
             CanNavigate = canNavigate,
             IsBusy = busy,
             IsPlaying = IsPlaybackActive(),
@@ -1124,9 +1138,10 @@ public partial class MainWindow
             HasSelection = hasSelection,
             HasAnySelection = !browsePreview
                 && (hasSelection
-                    || Waveform.HasSelectedMarkers
-                    || Waveform.HasSelectedRegions
-                    || Waveform.HasSelectedTimelineItems),
+                    || (!layerMusic
+                        && (Waveform.HasSelectedMarkers
+                            || Waveform.HasSelectedRegions
+                            || Waveform.HasSelectedTimelineItems))),
             CanCopySelectionTimes = !browsePreview
                 && SelectionClipboardText.CanCopy(CaptureSelectionClipboardItems()),
             CanUndo = ResolveMenuCanUndo(canScratch),
@@ -1135,22 +1150,31 @@ public partial class MainWindow
             CanPasteHistory = !browsePreview && _historyRecipeClipboard.Count > 0,
             HasMarkers = IsLibraryMaximized
                 ? hasScratchMarkers
-                : hasDoc && document!.Markers.Count > 0,
-            HasRegions = hasDoc && document!.Regions.Count > 0 && !IsLibraryMaximized,
-            HasSelectedMarkers = !browsePreview && Waveform.HasSelectedMarkers,
-            HasSelectedRegions = !browsePreview && Waveform.HasSelectedRegions && !IsLibraryMaximized,
-            HasSampleLoop = hasDoc && !document!.SampleLoop.IsEmpty && !IsLibraryMaximized,
-            AllowsRegionsAndLoops = hasDoc && document!.AllowsRegionsAndLoops && !IsLibraryMaximized,
+                : layerMusic
+                    ? layerHasMarkers
+                    : hasDoc && document!.Markers.Count > 0,
+            HasRegions = !layerMusic && hasDoc && document!.Regions.Count > 0 && !IsLibraryMaximized,
+            HasSelectedMarkers = !browsePreview && !layerMusic && Waveform.HasSelectedMarkers,
+            HasSelectedRegions = !browsePreview && !layerMusic && Waveform.HasSelectedRegions && !IsLibraryMaximized,
+            HasSampleLoop = layerMusic
+                ? layerHasLoop
+                : hasDoc && !document!.SampleLoop.IsEmpty && !IsLibraryMaximized,
+            // F3 はサンプルループのみ（リージョン系は BlocksLayerMusicWaveMenu で落とす）。
+            AllowsRegionsAndLoops = layerMusic
+                || (hasDoc && document!.AllowsRegionsAndLoops && !IsLibraryMaximized),
             // プレイヤー捨てマーカーはコメント改名しない。
             CanRenameMarker = !IsLibraryMaximized
                 && hasDoc
+                && !layerMusic
                 && (Waveform.HasSelectedMarkers || document!.HasMarkerAt(Waveform.PlayheadFrame)),
-            CanRenameRegion = hasDoc
+            CanRenameRegion = !layerMusic
+                && hasDoc
                 && document!.AllowsRegionsAndLoops
                 && !IsLibraryMaximized
                 && (Waveform.HasSelectedRegions || document.Regions.Count > 0),
             HasSolo = (_activeSession?.SoloMask ?? 0) != 0,
-            CenterLocked = !IsLibraryMaximized && Waveform.CenterLocked,
+            CenterLocked = !IsLibraryMaximized
+                && (layerMusic ? LayerMusicChecker.CenterLocked : Waveform.CenterLocked),
             SilentSkip = SilentSkipLatch.IsLatched,
             AutoLoop = LibraryBrowser.AutoLoopEnabled,
             HeaderStructure = IsHeaderStructureVisibleForCurrentMode(),
@@ -1165,9 +1189,10 @@ public partial class MainWindow
             CanToggleCheckSelect = !browsePreview,
             CanStepPlaylist = !browsePreview && _sessions.Count > 0,
             CanRestartTrack = !browsePreview && _sessions.Count > 0,
-            CanSelectSameColor = IsLibraryMaximized
-                ? LibraryBrowser.CanSelectSameColorRows()
-                : CanSelectSameColorTabs(),
+            CanSelectSameColor = !layerMusic
+                && (IsLibraryMaximized
+                    ? LibraryBrowser.CanSelectSameColorRows()
+                    : CanSelectSameColorTabs()),
             VideoMini = IsVideoMiniPlayerActive(),
             MinimalChrome = _activeLayoutSlot == WindowLayoutSlot.F9,
             CanToggleVideoMini = !browsePreview
@@ -1207,26 +1232,32 @@ public partial class MainWindow
             CanCloseOtherTabs = hasDoc && !busy && !recording && _sessions.Count > 1,
             CanCloseTabsToRight = CanCloseTabsFromActive(rightSide: true, hasDoc, busy, recording),
             CanCloseTabsToLeft = CanCloseTabsFromActive(rightSide: false, hasDoc, busy, recording),
-            CanMergeTabs = !browsePreview && CanMergeSelectedTabs(),
-            CanBounce = !browsePreview && CanBounceSelectedVstInserts(),
+            CanMergeTabs = !browsePreview && !layerMusic && CanMergeSelectedTabs(),
+            CanBounce = !browsePreview && !layerMusic && CanBounceSelectedVstInserts(),
             HasSelectedTabs = browsePreview
                 ? false
-                : IsLibraryMaximized
-                    ? LibraryBrowser.SelectedSessions.Length > 0
-                    : selectedTabs.Length > 0,
-            HasMultipleSelectedTabs = browsePreview
+                : layerMusic
+                    ? layerTargets.Length > 0
+                    : IsLibraryMaximized
+                        ? LibraryBrowser.SelectedSessions.Length > 0
+                        : selectedTabs.Length > 0,
+            // F3 は全レーン一括なので、メニューの SingleFileOnly を落とさない。
+            HasMultipleSelectedTabs = browsePreview || layerMusic
                 ? false
                 : IsLibraryMaximized
                     ? LibraryBrowser.SelectedSessions.Length >= 2
                     : selectedTabs.Length >= 2,
-            AllTabsSelected = !browsePreview && AllTabsSelected,
+            AllTabsSelected = !browsePreview && !layerMusic && AllTabsSelected,
             SelectedTabsHaveMarkers = !browsePreview
+                && !layerMusic
                 && AnyTabHasMarkers(
                     IsLibraryMaximized ? ResolvePlaylistLoudnessMatchTargets() : selectedTabs),
             SelectedTabsHaveRegions = !browsePreview
+                && !layerMusic
                 && AnyTabHasRegions(
                     IsLibraryMaximized ? ResolvePlaylistLoudnessMatchTargets() : selectedTabs),
             SelectedTabsHaveSampleLoop = !browsePreview
+                && !layerMusic
                 && AnyTabHasSampleLoop(
                     IsLibraryMaximized ? ResolvePlaylistLoudnessMatchTargets() : selectedTabs),
             WaveTileArrange = _tileArrange,
@@ -1237,15 +1268,20 @@ public partial class MainWindow
             AnalyzersMaximized = _activeLayoutSlot == WindowLayoutSlot.F12,
             LibraryMaximized = _activeLayoutSlot == WindowLayoutSlot.F10,
             CanExportMp3 = !browsePreview
+                && !layerMusic
                 && (!IsLibraryMaximized
                     || LibraryPlayerMode.HasMp3ExportCandidate(ResolvePlaylistLoudnessMatchTargets())),
             CanLoopPlay = canNavigate
                 && (hasSelection
-                    || !document!.SampleLoop.IsEmpty
-                    || document.TryGetRoleSpan(MarkerRole.Loop, Waveform.PlayheadFrame, out _)),
+                    || (layerMusic
+                        ? layerHasLoop
+                        : !document!.SampleLoop.IsEmpty
+                            || document.TryGetRoleSpan(MarkerRole.Loop, Waveform.PlayheadFrame, out _))),
             CanAddMarkerHere = IsLibraryMaximized
                 ? canScratch && !scratchHasAtHit
-                : canEditMarkers && !document!.HasMarkerAt(hit.Frame),
+                : layerMusic
+                    ? canEditMarkers
+                    : canEditMarkers && !document!.HasMarkerAt(hit.Frame),
             AnalysisView = Waveform.AnalysisView,
             Hit = hit,
         };
@@ -1271,6 +1307,28 @@ public partial class MainWindow
     private (string? SourcePath, string DisplayName, WaveSelection Selection, int SampleRate)[] CaptureSelectionClipboardItems(
         IReadOnlyList<DocumentSession>? sessions = null)
     {
+        if (sessions is null && IsLayerMusicCheckerActive)
+        {
+            sessions = ResolveLayerMusicEditTargets();
+            if (sessions.Count == 0)
+            {
+                return [];
+            }
+
+            var preview = LayerMusicChecker.PreviewSelection;
+            var items = new (string? SourcePath, string DisplayName, WaveSelection Selection, int SampleRate)[sessions.Count];
+            for (var i = 0; i < sessions.Count; i++)
+            {
+                var document = sessions[i].Document;
+                var selection = preview.IsEmpty
+                    ? WaveSelection.Empty
+                    : preview.Clamp(document.FrameCount);
+                items[i] = (document.SourcePath, sessions[i].DisplayName, selection, document.SampleRate);
+            }
+
+            return items;
+        }
+
         sessions ??= HasTabSelection
             ? SelectedTabsInOrder()
             : _activeSession is null ? [] : [_activeSession];
@@ -1279,14 +1337,14 @@ public partial class MainWindow
             return [];
         }
 
-        var items = new (string? SourcePath, string DisplayName, WaveSelection Selection, int SampleRate)[sessions.Count];
+        var tabItems = new (string? SourcePath, string DisplayName, WaveSelection Selection, int SampleRate)[sessions.Count];
         for (var i = 0; i < sessions.Count; i++)
         {
             var document = sessions[i].Document;
-            items[i] = (document.SourcePath, sessions[i].DisplayName, document.Selection, document.SampleRate);
+            tabItems[i] = (document.SourcePath, sessions[i].DisplayName, document.Selection, document.SampleRate);
         }
 
-        return items;
+        return tabItems;
     }
 
     private void CopySessionPathTexts(bool fullPath) =>
@@ -1297,6 +1355,11 @@ public partial class MainWindow
     /// </summary>
     private DocumentSession[] ResolvePathCopySessions()
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            return ResolveLayerMusicEditTargets();
+        }
+
         if (IsLibraryMaximized)
         {
             return ResolvePlaylistLoudnessMatchTargets();
@@ -1361,6 +1424,12 @@ public partial class MainWindow
 
     private void AddMarkerAtFrame(long frame)
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            TryAddLayerMusicMarkerAt(frame);
+            return;
+        }
+
         if (_document is null)
         {
             return;

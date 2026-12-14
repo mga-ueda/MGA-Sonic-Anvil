@@ -243,6 +243,8 @@ internal static class UiThemePalette
         ["RecordLatchForeBrush"] = Rgb(0xE2, 0x4B, 0x4A),
         ["TransportToolbarGroupVeilBrush"] = Argb(0x10, 0xED, 0xED, 0xFF),
         ["TransportToolbarSectionSeparatorBrush"] = Argb(0x40, 0xEB, 0xEB, 0xEB),
+        // 全体波形の表示範囲外。UiColors.xaml #98000000 と色設定リセット先を一致させる。
+        ["OverviewOutsideFillBrush"] = Argb(0x98, 0x00, 0x00, 0x00),
     };
 
     public static IReadOnlyCollection<string> ThemeableKeys => Themeable;

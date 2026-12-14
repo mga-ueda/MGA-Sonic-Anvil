@@ -18,6 +18,11 @@ public partial class MainWindow
             return;
         }
 
+        if (IsLayerMusicCheckerActive && BlocksLayerMusicWaveMenu(command))
+        {
+            return;
+        }
+
         if (IsVolumeCurveMode
             && !IsSameModeToggleWaveMenu(command)
             && !WaveformContextMenuBuilder.IsAllowedDuringVolumeCurveMode(command))
@@ -329,37 +334,128 @@ public partial class MainWindow
                 ExecuteTransport(TransportCommand.GoToEnd);
                 break;
             case WaveMenuCommand.ViewLeft:
-                Waveform.SeekToViewEdge(-1);
+                if (IsLayerMusicCheckerActive)
+                {
+                    SeekLayerMusicToFrame(LayerMusicChecker.ViewLeftFrame);
+                }
+                else
+                {
+                    Waveform.SeekToViewEdge(-1);
+                }
+
                 break;
             case WaveMenuCommand.ViewRight:
-                Waveform.SeekToViewEdge(1);
+                if (IsLayerMusicCheckerActive)
+                {
+                    SeekLayerMusicToFrame(LayerMusicChecker.ViewRightFrame);
+                }
+                else
+                {
+                    Waveform.SeekToViewEdge(1);
+                }
+
                 break;
             case WaveMenuCommand.TimeZoomIn:
-                Waveform.ZoomTimeIn();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ZoomTimeIn();
+                }
+                else
+                {
+                    Waveform.ZoomTimeIn();
+                }
+
                 break;
             case WaveMenuCommand.TimeZoomOut:
-                Waveform.ZoomTimeOut();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ZoomTimeOut();
+                }
+                else
+                {
+                    Waveform.ZoomTimeOut();
+                }
+
                 break;
             case WaveMenuCommand.TimeZoomMax:
-                Waveform.ZoomTimeToMax();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ZoomTimeToMax();
+                }
+                else
+                {
+                    Waveform.ZoomTimeToMax();
+                }
+
                 break;
             case WaveMenuCommand.TimeZoomFit:
-                Waveform.ResetTimeZoom();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ResetTimeZoom();
+                }
+                else
+                {
+                    Waveform.ResetTimeZoom();
+                }
+
                 break;
             case WaveMenuCommand.AmpZoomIn:
-                Waveform.ZoomAmpIn();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ZoomAmpIn();
+                }
+                else
+                {
+                    Waveform.ZoomAmpIn();
+                }
+
                 break;
             case WaveMenuCommand.AmpZoomOut:
-                Waveform.ZoomAmpOut();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ZoomAmpOut();
+                }
+                else
+                {
+                    Waveform.ZoomAmpOut();
+                }
+
                 break;
             case WaveMenuCommand.AmpZoomMax:
-                Waveform.ZoomAmpToMax();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ZoomAmpToMax();
+                }
+                else
+                {
+                    Waveform.ZoomAmpToMax();
+                }
+
                 break;
             case WaveMenuCommand.AmpZoomReset:
-                Waveform.ResetAmpZoom();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ResetAmpZoom();
+                }
+                else
+                {
+                    Waveform.ResetAmpZoom();
+                }
+
                 break;
             case WaveMenuCommand.CenterLock:
                 ToggleCenterLock();
+                break;
+            case WaveMenuCommand.CenterPlayhead:
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.CenterViewOnPlayhead();
+                }
+                else
+                {
+                    Waveform.CenterViewOnPlayhead();
+                }
+
                 break;
             case WaveMenuCommand.ViewWaveform:
             case WaveMenuCommand.ViewSpectrogram:

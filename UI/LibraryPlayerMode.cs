@@ -187,12 +187,12 @@ internal static class LibraryPlayerMode
             return true;
         }
 
-        if (key is Key.Escape or Key.F8 or Key.F9 or Key.F10 or Key.F11 or Key.F12 or Key.Apps)
+        if (key is Key.Escape or Key.F3 or Key.F8 or Key.F9 or Key.F10 or Key.F11 or Key.F12 or Key.Apps)
         {
             return true;
         }
 
-        if (modifiers == ModifierKeys.None && key is Key.F1 or Key.F2 or Key.F3 or Key.F5)
+        if (modifiers == ModifierKeys.None && key is Key.F1 or Key.F2 or Key.F5)
         {
             return true;
         }
@@ -773,12 +773,12 @@ internal static class LibraryPlayerMode
         }
 
         // アプリ共通のモード切替・終了、プレイヤーのペイン切替はツリーからでも通す。
-        if (key is Key.Escape or Key.F10 or Key.F11 or Key.F12 or Key.Apps)
+        if (key is Key.Escape or Key.F3 or Key.F10 or Key.F11 or Key.F12 or Key.Apps)
         {
             return false;
         }
 
-        if (modifiers == ModifierKeys.None && key is Key.F1 or Key.F2 or Key.F3 or Key.F5)
+        if (modifiers == ModifierKeys.None && key is Key.F1 or Key.F2 or Key.F5)
         {
             return false;
         }
@@ -2299,7 +2299,7 @@ internal static class LibraryPlayerMode
         // テンキー 4／5／6（前後曲・再生し直し）は ↑↓ と同じくプレイリストへ通す。
 
         return IsPaneCycleKey(key, modifiers)
-            || (modifiers == ModifierKeys.None && key is Key.F1 or Key.F2 or Key.F3)
+            || (modifiers == ModifierKeys.None && key is Key.F1 or Key.F2)
             || IsPaneFocusArrow(key, modifiers);
     }
 
