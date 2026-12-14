@@ -1,0 +1,2282 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using MgaSonicAnvil.Audio;
+using MgaSonicAnvil.Config;
+using MgaSonicAnvil.Domain;
+using IoPath = System.IO.Path;
+
+namespace MgaSonicAnvil.UI;
+
+internal partial class LayerMusicCheckerView : UserControl
+{
+    private readonly SlotChrome[] _slots = new SlotChrome[LayerMusicMixer.MaxSlots];
+    private readonly DispatcherTimer _fadeTimer;
+    private readonly float?[] _fadeEffectiveSec = new float?[LayerMusicMixer.MaxSlots];
+    private readonly float[] _fadeFrom = new float[LayerMusicMixer.MaxSlots];
+    private readonly float[] _fadeTo = new float[LayerMusicMixer.MaxSlots];
+    private readonly DateTime[] _fadeStartUtc = new DateTime[LayerMusicMixer.MaxSlots];
+    private readonly bool[] _fadeActive = new bool[LayerMusicMixer.MaxSlots];
+    private readonly DateTime[] _fadeToastHoldUntilUtc = new DateTime[LayerMusicMixer.MaxSlots];
+    private readonly DispatcherTimer _fadeToastHoldTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(50),
+    };
+    private LayerMusicTimeLane? _timeLane;
+    private Grid? _seekHost;
+    private LayerMusicSpanOverlay? _spanOverlay;
+    private Grid? _laneHost;
+    private Panel? _laneControlsHost;
+    private LayerMusicMixer? _mixer;
+    private bool _suppressVol;
+    private bool _laneSeeking;
+    private bool _laneSelecting;
+    private long _laneAnchorFrame;
+    private double _laneDragStartX;
+    private WaveSelection _pointerDownSelection = WaveSelection.Empty;
+    private int _fadeSeconds = 10;
+    private int _volFocusSlot;
+    private double _playRatio;
+    private double _viewStart;
+    private double _timeZoom = 1;
+    private double _ampZoom = 1;
+    private bool _centerLocked;
+    private readonly LayerMusicScratchCues _scratch = new();
+    private bool _pendingSelectionPrerollJump;
+    private const int DragThresholdPx = 3;
+    private readonly TimelineSelectionModel _markerSelection = new();
+    private bool _markerDragging;
+    private bool _markerDragMoved;
+    private Point _markerDragStart;
+    private long _markerDragPrimaryOrigin;
+    private long[] _markerDragOrigins = [];
+    private MarkerSnapshot[] _markerDragBefore = [];
+    private WaveSelection _loopDragBefore = WaveSelection.Empty;
+    private bool _loopDragStart;
+    private bool _loopDragEnd;
+    private long _markerDragLastDelta;
+
+    public LayerMusicCheckerView()
+    {
+        InitializeComponent();
+        BuildSlots();
+        _fadeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _fadeTimer.Tick += (_, _) => TickFades();
+        _fadeToastHoldTimer.Tick += (_, _) => TickFadeToastHolds();
+    }
+
+    /// <summary>
+    /// 大きなタイムコード右の帯へレーン操作行を載せる。MainWindow のホストを渡す。
+    /// </summary>
+    public void AttachLaneControlsHost(Panel host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        _laneControlsHost = host;
+        MountLaneControlsRows();
+    }
+
+    public event EventHandler<double>? SeekRatioChanged;
+    public event EventHandler<int>? FadeSecondsChanged;
+    public event EventHandler? SlotStateChanged;
+    public event EventHandler? CueChanged;
+    public event EventHandler? SelectionChanged;
+    public event EventHandler? ViewChanged;
+    public event EventHandler? MarkerSelectionChanged;
+    public event EventHandler? TimelineDragStarting;
+    public event EventHandler<(MarkerSnapshot[] MarkersBefore, WaveSelection LoopBefore)>? TimelineLayoutCommitted;
+    public event EventHandler? TimelineDragCancelled;
+
+    /// <summary>
+    /// 選択中タイムラインの相対移動（キーボード・ヌッジ）。desired→applied。
+    /// </summary>
+    public Func<long[], bool, bool, WaveSelection, long, long>? ApplySelectedTimelineDelta { get; set; }
+
+    /// <summary>
+    /// ドラッグ用の絶対移動（before 復元込み）。desired→applied。
+    /// </summary>
+    public Func<long[], bool, bool, WaveSelection, long, long>? ApplyTimelineDragDelta { get; set; }
+
+    /// <summary>共有ビュー窓の先頭フレーム（全レーン波形／タイムレーン／オーバーレイで共通）。</summary>
+    public double ViewStart => _viewStart;
+
+    /// <summary>共有ビュー窓の表示フレーム数。</summary>
+    public double ViewSpanFrames
+    {
+        get
+        {
+            var timeline = TimelineFrames;
+            if (timeline <= 0)
+            {
+                return 1;
+            }
+
+            return Math.Max(1d, timeline / Math.Max(1d, _timeZoom));
+        }
+    }
+
+    /// <summary>共有振幅ズーム倍率。</summary>
+    public double AmpZoom => _ampZoom;
+
+    public long ViewLeftFrame => ClampFrame((long)Math.Round(_viewStart));
+
+    public long ViewRightFrame => ClampFrame((long)Math.Round(_viewStart + ViewSpanFrames));
+
+    public void ZoomTimeIn(bool anchorPlayhead = true) =>
+        SetTimeZoom(_timeZoom * WaveformView.TimeZoomStep, AnchorFrame(anchorPlayhead));
+
+    public void ZoomTimeOut(bool anchorPlayhead = true) =>
+        SetTimeZoom(_timeZoom / WaveformView.TimeZoomStep, AnchorFrame(anchorPlayhead));
+
+    public void ZoomTimeToMax()
+    {
+        var next = _timeZoom + 1e-9 < WaveformView.TimeZoomStepMax
+            ? WaveformView.TimeZoomStepMax
+            : WaveformView.TimeZoomMax;
+        SetTimeZoom(next, AnchorFrame(true));
+    }
+
+    public void ResetTimeZoom() => SetTimeZoom(1d, 0);
+
+    public void ZoomAmpIn() => SetAmpZoom(_ampZoom * WaveformView.TimeZoomStep);
+
+    public void ZoomAmpOut() => SetAmpZoom(_ampZoom / WaveformView.TimeZoomStep);
+
+    public void ZoomAmpToMax() => SetAmpZoom(WaveformView.AmpZoomMax);
+
+    public void ResetAmpZoom() => SetAmpZoom(1d);
+
+    public void WheelTimeZoomAtPlayhead(int delta) =>
+        WheelTimeZoomAtFrame(delta, AnchorFrame(true));
+
+    public void WheelTimeZoomAtFrame(int delta, double anchorFrame)
+    {
+        var factor = delta > 0 ? WaveformView.WheelTimeStep : 1d / WaveformView.WheelTimeStep;
+        SetTimeZoom(_timeZoom * factor, anchorFrame);
+    }
+
+    public void WheelAmpZoom(int delta) =>
+        SetAmpZoom(delta > 0
+            ? _ampZoom * WaveformView.TimeZoomStep
+            : _ampZoom / WaveformView.TimeZoomStep);
+
+    public bool CenterLocked => _centerLocked;
+
+    public void CenterViewOnPlayhead()
+    {
+        var timeline = TimelineFrames;
+        if (timeline <= 0)
+        {
+            return;
+        }
+
+        var span = ViewSpanFrames;
+        var raw = AnchorFrame(true) - span * 0.5;
+        // SetViewStart 経由で変化が無いときは RaiseViewChanged しない（毎フレームのクロム同期を避ける）。
+        SetViewStart(raw);
+    }
+
+    public void LockCenterToPlayhead()
+    {
+        _centerLocked = true;
+        CenterViewOnPlayhead();
+    }
+
+    public void UnlockCenter()
+    {
+        if (!_centerLocked)
+        {
+            return;
+        }
+
+        _centerLocked = false;
+        SetViewStart(_viewStart);
+    }
+
+    /// <summary>再生中の追従。エディタ WaveformView.FollowPlayhead と同じ。</summary>
+    public void FollowPlayhead()
+    {
+        var span = ViewSpanFrames;
+        if (span <= 1)
+        {
+            return;
+        }
+
+        if (_centerLocked)
+        {
+            CenterViewOnPlayhead();
+            return;
+        }
+
+        var margin = Math.Max(1d, span * 0.08);
+        var frame = (double)FrameFromRatio(_playRatio);
+        if (frame > _viewStart + span - margin)
+        {
+            SetViewStart(frame - span + margin);
+            return;
+        }
+
+        if (frame < _viewStart)
+        {
+            SetViewStart(frame - margin);
+        }
+    }
+
+    public void SetViewStartExternal(double start) => SetViewStart(start);
+
+    public void SetVisibleRange(double start, double span)
+    {
+        var timeline = TimelineFrames;
+        if (timeline <= 0)
+        {
+            return;
+        }
+
+        var total = (double)timeline;
+        var minSpan = Math.Max(1d, total / WaveformView.TimeZoomMax);
+        var clampedSpan = Math.Clamp(span, minSpan, total);
+        var nextZoom = Math.Clamp(total / clampedSpan, 1d, WaveformView.TimeZoomMax);
+        var actualSpan = Math.Max(1d, total / Math.Max(1d, nextZoom));
+        var nextStart = _centerLocked
+            ? WaveformView.ClampCenteredViewStart(AnchorFrame(true) - actualSpan * 0.5, timeline, actualSpan)
+            : Math.Clamp(start, 0d, Math.Max(0d, total - actualSpan));
+        if (Math.Abs(nextZoom - _timeZoom) < 1e-12 && Math.Abs(nextStart - _viewStart) < 0.0001)
+        {
+            return;
+        }
+
+        _timeZoom = nextZoom;
+        _viewStart = nextStart;
+        PushViewToChildren();
+        RaiseViewChanged();
+    }
+
+    public void PanByVisibleFraction(double fraction)
+    {
+        if (_centerLocked)
+        {
+            var timeline = TimelineFrames;
+            if (timeline <= 0)
+            {
+                return;
+            }
+
+            var frame = ClampFrame(
+                (long)Math.Round(FrameFromRatio(_playRatio) + ViewSpanFrames * fraction));
+            var ratio = frame / (double)Math.Max(1, timeline);
+            ApplyPlayRatio(ratio);
+            SeekRatioChanged?.Invoke(this, ratio);
+            CenterViewOnPlayhead();
+            return;
+        }
+
+        SetViewStart(_viewStart + ViewSpanFrames * fraction);
+    }
+
+    private long TimelineFrames => Math.Max(0, _scratch.TimelineFrames);
+
+    private long ClampFrame(long frame) => Math.Clamp(frame, 0, TimelineFrames);
+
+    private double AnchorFrame(bool playhead) =>
+        playhead ? FrameFromRatio(_playRatio) : _viewStart + ViewSpanFrames * 0.5;
+
+    private static double ClampViewStart(double viewStart, long frameCount, double viewSpanFrames) =>
+        Math.Clamp(viewStart, 0d, Math.Max(0d, frameCount - viewSpanFrames));
+
+    private void SetTimeZoom(double zoom, double anchorFrame)
+    {
+        var timeline = TimelineFrames;
+        if (timeline <= 0)
+        {
+            return;
+        }
+
+        var oldSpan = ViewSpanFrames;
+        var ratio = oldSpan <= 0 ? 0 : (anchorFrame - _viewStart) / oldSpan;
+        var nextZoom = Math.Clamp(zoom, 1d, WaveformView.TimeZoomMax);
+        if (Math.Abs(nextZoom - _timeZoom) < 1e-12)
+        {
+            return;
+        }
+
+        _timeZoom = nextZoom;
+        var newSpan = ViewSpanFrames;
+        var rawStart = _centerLocked
+            ? AnchorFrame(true) - newSpan * 0.5
+            : anchorFrame - newSpan * ratio;
+        _viewStart = _centerLocked
+            ? WaveformView.ClampCenteredViewStart(rawStart, timeline, newSpan)
+            : ClampViewStart(rawStart, timeline, newSpan);
+        PushViewToChildren();
+        RaiseViewChanged();
+    }
+
+    private void SetAmpZoom(double zoom)
+    {
+        var next = Math.Clamp(zoom, 1d, WaveformView.AmpZoomMax);
+        if (Math.Abs(next - _ampZoom) < 1e-12)
+        {
+            return;
+        }
+
+        _ampZoom = next;
+        PushViewToChildren();
+        RaiseViewChanged();
+    }
+
+    private void SetViewStart(double start)
+    {
+        var timeline = TimelineFrames;
+        if (timeline <= 0)
+        {
+            if (_viewStart == 0)
+            {
+                return;
+            }
+
+            _viewStart = 0;
+            PushViewToChildren();
+            RaiseViewChanged();
+            return;
+        }
+
+        var span = ViewSpanFrames;
+        var next = _centerLocked
+            ? WaveformView.ClampCenteredViewStart(start, timeline, span)
+            : ClampViewStart(start, timeline, span);
+        if (Math.Abs(next - _viewStart) < 0.0001)
+        {
+            return;
+        }
+
+        _viewStart = next;
+        PushViewToChildren();
+        RaiseViewChanged();
+    }
+
+    /// <summary>ドキュメント長の変化後、共有ビュー窓を再クランプして各レーン／タイムレーンへ配る。</summary>
+    private void ApplyViewToTimeline()
+    {
+        var timeline = TimelineFrames;
+        if (timeline <= 0)
+        {
+            _viewStart = 0;
+        }
+        else
+        {
+            var span = ViewSpanFrames;
+            _viewStart = _centerLocked
+                ? WaveformView.ClampCenteredViewStart(AnchorFrame(true) - span * 0.5, timeline, span)
+                : ClampViewStart(_viewStart, timeline, span);
+        }
+
+        PushViewToChildren();
+    }
+
+    private void PushViewToChildren()
+    {
+        var span = ViewSpanFrames;
+        _timeLane?.SetView(_viewStart, span);
+        _spanOverlay?.SetView(_viewStart, span);
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            _slots[i].Wave.SetView(_viewStart, span);
+            _slots[i].Wave.SetAmpZoom(_ampZoom);
+            _slots[i].DbScale.SetAmpZoom(_ampZoom);
+        }
+    }
+
+    private void RaiseViewChanged() => ViewChanged?.Invoke(this, EventArgs.Empty);
+
+    public int FadeSeconds
+    {
+        get => _fadeSeconds;
+        set => _fadeSeconds = Math.Clamp(
+            value,
+            AppSettings.LayerMusicFadeSecondsMin,
+            AppSettings.LayerMusicFadeSecondsMax);
+    }
+
+    public void BindMixer(LayerMusicMixer mixer, IReadOnlyList<string> names)
+    {
+        _mixer = mixer;
+        var timeline = mixer.TimelineFrames;
+        _viewStart = 0;
+        _timeZoom = 1;
+        _ampZoom = 1;
+        _timeLane?.SetTimeline(timeline, mixer.SampleRate);
+        LoadScratchFromMixer(mixer, timeline);
+        var markers = _scratch.Markers;
+        var sampleLoop = _scratch.SampleLoop;
+        _timeLane?.SetCues(markers, sampleLoop);
+        _spanOverlay?.SetTimeline(timeline);
+        _spanOverlay?.SetMarkers(markers);
+        PaintSelectionVisual(_scratch.Selection);
+        _suppressVol = true;
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            _fadeActive[i] = false;
+            _fadeEffectiveSec[i] = null;
+            var chrome = _slots[i];
+            HideFadeToast(i, instant: true);
+            if (mixer.TryGetSlot(i, out var doc, out var fader, out var balance, out var mute, out var solo))
+            {
+                chrome.Root.Visibility = Visibility.Visible;
+                chrome.Root.Opacity = 1;
+                chrome.NameText.Text = i < names.Count && !string.IsNullOrWhiteSpace(names[i])
+                    ? names[i]
+                    : SlotLabel(doc, i);
+                chrome.VolFader.Value = balance;
+                chrome.VolLabel.Text = LayerMusicMixer.FormatBalanceDb(balance);
+                SetControlsEnabled(chrome, true);
+                PaintLaneButtons(chrome, mute, solo);
+                chrome.Wave.SetDocument(doc, timeline);
+                chrome.Wave.SetSharedCues(markers, sampleLoop);
+                chrome.Wave.SetSelection(_scratch.Selection);
+                UpdateWaveOpacity(i, fader, mute, solo);
+            }
+            else
+            {
+                chrome.Root.Visibility = Visibility.Collapsed;
+                chrome.Wave.SetDocument(null, 0);
+                chrome.Wave.SetSharedCues([], WaveSelection.Empty);
+                chrome.Wave.SetSelection(WaveSelection.Empty);
+                chrome.VolLabel.Text = "";
+            }
+
+            UpdateFaderButtons(i);
+        }
+
+        _suppressVol = false;
+        RelayoutSlotRows();
+        UpdateAllFaderButtons();
+        PushViewToChildren();
+        ApplyPlayRatio(_playRatio);
+        RaiseViewChanged();
+    }
+
+    /// <summary>1 本目を初期値にプレビュー用キューを載せる。</summary>
+    private void LoadScratchFromMixer(LayerMusicMixer mixer, long timelineFrames)
+    {
+        IReadOnlyList<WaveMarker> markers = [];
+        var sampleLoop = WaveSelection.Empty;
+        if (mixer.TryGetSlot(0, out var doc, out _, out _, out _, out _) && doc is not null)
+        {
+            markers = doc.Markers;
+            if (!doc.SampleLoop.IsEmpty)
+            {
+                sampleLoop = doc.SampleLoop.Clamp(timelineFrames);
+            }
+        }
+
+        _scratch.Reset(markers, sampleLoop, timelineFrames);
+        _markerSelection.Clear();
+        _pendingSelectionPrerollJump = false;
+    }
+
+    /// <summary>
+    /// 文書へ載せたマーカー／ループをプレビュー線へ取り込む（選択は維持。ズームは触らない）。
+    /// </summary>
+    public void ReloadPreviewCuesFromPrimary()
+    {
+        if (_mixer is null)
+        {
+            return;
+        }
+
+        var selection = _scratch.Selection;
+        LoadScratchFromMixer(_mixer, _mixer.TimelineFrames);
+        if (!selection.IsEmpty)
+        {
+            _scratch.SetSelection(selection);
+        }
+
+        PruneMarkerSelection();
+        PublishCues();
+        PaintSelectionVisual(_scratch.Selection);
+        PublishMarkerSelection();
+    }
+
+    public bool HasPreviewMarkerAt(long frame) => _scratch.HasMarkerAt(frame);
+
+    public bool HasSelectedMarkers => _markerSelection.HasSelectedMarkers;
+
+    public bool HasSelectedTimelineItems => _markerSelection.HasSelectedTimelineItems;
+
+    public IReadOnlyCollection<long> SelectedMarkerFrames => _markerSelection.SelectedMarkerFrames;
+
+    public bool LoopStartSelected => _markerSelection.LoopStartSelected;
+
+    public bool LoopEndSelected => _markerSelection.LoopEndSelected;
+
+    public bool ClearMarkerSelection()
+    {
+        if (!_markerSelection.Clear())
+        {
+            return false;
+        }
+
+        PublishMarkerSelection();
+        MarkerSelectionChanged?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    public void PruneMarkerSelection()
+    {
+        var markersBefore = _markerSelection.SelectedMarkerFrames.Count;
+        var loopBefore = (_markerSelection.LoopStartSelected, _markerSelection.LoopEndSelected);
+        var anchorBefore = _markerSelection.Anchor;
+
+        _markerSelection.Prune(_scratch.HasMarkerAt, _scratch.SampleLoop);
+
+        var changed = _markerSelection.SelectedMarkerFrames.Count != markersBefore
+            || (_markerSelection.LoopStartSelected, _markerSelection.LoopEndSelected) != loopBefore
+            || _markerSelection.Anchor != anchorBefore;
+        if (changed)
+        {
+            PublishMarkerSelection();
+            MarkerSelectionChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public bool TrySelectTimelineAtPlayhead(long playhead, bool includePair)
+    {
+        if (!_markerSelection.TrySelectAtPlayhead(playhead, includePair, _scratch.Markers, _scratch.SampleLoop))
+        {
+            return false;
+        }
+
+        PublishMarkerSelection();
+        MarkerSelectionChanged?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    public void RemapSelectedMarkers(IReadOnlyList<long> origins, long appliedDelta)
+    {
+        _markerSelection.RemapMarkers(origins, appliedDelta);
+        PublishMarkerSelection();
+    }
+
+    /// <summary>キーボード・ヌッジ用。選択中マーカー／ループ端を desired 分動かし、applied を返す。</summary>
+    public bool TryNudgeSelectedTimeline(long desiredDelta, out long applied)
+    {
+        applied = 0;
+        if (!HasSelectedTimelineItems || desiredDelta == 0 || ApplySelectedTimelineDelta is null)
+        {
+            return false;
+        }
+
+        var origins = _markerSelection.SelectedMarkerFrames.OrderBy(frame => frame).ToArray();
+        var loopOrigin = _scratch.SampleLoop;
+        applied = ApplySelectedTimelineDelta(
+            origins,
+            _markerSelection.LoopStartSelected,
+            _markerSelection.LoopEndSelected,
+            loopOrigin,
+            desiredDelta);
+        if (applied == 0)
+        {
+            return false;
+        }
+
+        RemapSelectedMarkers(origins, applied);
+        ReloadPreviewCuesFromPrimary();
+        return true;
+    }
+
+    public IReadOnlyList<WaveMarker> PreviewMarkers => _scratch.Markers;
+
+    public WaveSelection PreviewSampleLoop => _scratch.SampleLoop;
+
+    public WaveSelection PreviewSelection => _scratch.Selection;
+
+    public bool HasPreviewMarkers => _scratch.HasMarkers;
+
+    public event EventHandler<long>? ContextMenuRequested;
+
+    public bool HasPreviewSampleLoop => _scratch.HasSampleLoop;
+
+    public bool TakePendingSelectionPrerollJump()
+    {
+        var pending = _pendingSelectionPrerollJump;
+        _pendingSelectionPrerollJump = false;
+        return pending;
+    }
+
+    public long AdjacentMarkerFrame(long from, int direction) =>
+        _scratch.AdjacentMarkerFrame(from, direction);
+
+    public void SelectSpanAtFrame(long frame) => SelectSpanAt(frame, extend: false);
+
+    public void SelectAll()
+    {
+        _scratch.SelectAll();
+        PublishSelection(seekToStart: true);
+    }
+
+    public bool ClearSelection()
+    {
+        if (_scratch.Selection.IsEmpty)
+        {
+            return false;
+        }
+
+        _scratch.ClearSelection();
+        PublishSelection(seekToStart: false);
+        return true;
+    }
+
+    /// <summary>ステータスタイムコード編集などから選択を載せる。</summary>
+    public void SetPreviewSelection(WaveSelection selection)
+    {
+        var timeline = _scratch.TimelineFrames;
+        var next = selection.IsEmpty || timeline <= 0
+            ? WaveSelection.Empty
+            : selection.Clamp(timeline);
+        if (next.StartFrame == _scratch.Selection.StartFrame
+            && next.EndFrame == _scratch.Selection.EndFrame)
+        {
+            return;
+        }
+
+        _scratch.SetSelection(next);
+        PublishSelection(seekToStart: false);
+    }
+
+    public void ExtendSelectionTo(long frame)
+    {
+        var timeline = _scratch.TimelineFrames;
+        if (timeline <= 0)
+        {
+            return;
+        }
+
+        var anchor = !_scratch.Selection.IsEmpty
+            ? _scratch.Selection.StartFrame
+            : FrameFromRatio(_playRatio);
+        _scratch.ExtendSelectionTo(anchor, frame);
+        PublishSelection(seekToStart: false);
+        SeekToFrame(frame);
+    }
+
+    public void NudgeSelection(int direction)
+    {
+        if (direction == 0)
+        {
+            return;
+        }
+
+        var step = Math.Max(1L, (long)Math.Round(ViewSpanFrames / Math.Max(1d, WaveColumnActualWidth)));
+        var from = FrameFromRatio(_playRatio);
+        ExtendSelectionTo(from + (step * direction));
+    }
+
+    public void SelectToTimelineEdge(int direction)
+    {
+        var timeline = _scratch.TimelineFrames;
+        ExtendSelectionTo(direction < 0 ? 0 : timeline);
+    }
+
+    public void ExtendSelectionToMarker(int direction)
+    {
+        var from = FrameFromRatio(_playRatio);
+        ExtendSelectionTo(_scratch.AdjacentMarkerFrame(from, direction));
+    }
+
+    public void ExtendSelectionByVisibleFraction(double fraction)
+    {
+        var from = FrameFromRatio(_playRatio);
+        ExtendSelectionTo(from + (long)Math.Round(ViewSpanFrames * fraction));
+    }
+
+    private void PaintSelectionVisual(WaveSelection selection)
+    {
+        _spanOverlay?.SetSelection(selection);
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            if (_slots[i].Root.Visibility == Visibility.Visible)
+            {
+                _slots[i].Wave.SetSelection(selection);
+            }
+        }
+    }
+
+    private void PublishCues()
+    {
+        var markers = _scratch.Markers;
+        var loop = _scratch.SampleLoop;
+        _timeLane?.SetCues(markers, loop);
+        _spanOverlay?.SetMarkers(markers);
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            if (_slots[i].Root.Visibility == Visibility.Visible)
+            {
+                _slots[i].Wave.SetSharedCues(markers, loop);
+            }
+        }
+
+        PublishMarkerSelection();
+        CueChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void PublishMarkerSelection()
+    {
+        _timeLane?.SetSelectedTimeline(
+            _markerSelection.SelectedMarkerFrames,
+            _markerSelection.LoopStartSelected,
+            _markerSelection.LoopEndSelected);
+        _spanOverlay?.SetSelectedMarkerFrames(_markerSelection.SelectedMarkerFrames);
+    }
+
+    private void PublishSelection(bool seekToStart)
+    {
+        PaintSelectionVisual(_scratch.Selection);
+        SelectionChanged?.Invoke(this, EventArgs.Empty);
+        if (seekToStart && !_scratch.Selection.IsEmpty)
+        {
+            SeekToFrame(_scratch.Selection.StartFrame);
+        }
+    }
+
+    private void SeekToFrame(long frame)
+    {
+        var timeline = Math.Max(0, _scratch.TimelineFrames);
+        if (timeline <= 0)
+        {
+            OnSeekRatio(0);
+            return;
+        }
+
+        OnSeekRatio(Math.Clamp(frame / (double)timeline, 0, 1));
+    }
+
+    private long FrameFromRatio(double ratio)
+    {
+        var timeline = Math.Max(0, _scratch.TimelineFrames);
+        if (timeline <= 0)
+        {
+            return 0;
+        }
+
+        return (long)Math.Clamp(Math.Round(ratio * timeline), 0, Math.Max(0, timeline - 1));
+    }
+
+    private long FrameAt(FrameworkElement host, double x)
+    {
+        var width = host.ActualWidth;
+        var ratio = width <= 1 ? 0 : Math.Clamp(x / width, 0, 1);
+        var timeline = Math.Max(0, _scratch.TimelineFrames);
+        if (timeline <= 0)
+        {
+            return 0;
+        }
+
+        var frame = _viewStart + ratio * ViewSpanFrames;
+        return (long)Math.Clamp(Math.Round(frame), 0, timeline);
+    }
+
+    /// <param name="followView">
+    /// true で表示窓を追従。描画周期からの呼び出しは false にし、拡縮再描画の詰まりを避ける。
+    /// </param>
+    public void SetTransportTime(double currentSeconds, double totalSeconds, bool followView = true)
+    {
+        if (_laneSeeking)
+        {
+            return;
+        }
+
+        var ratio = totalSeconds <= 0
+            ? 0
+            : Math.Clamp(currentSeconds / totalSeconds, 0, 1);
+        ApplyPlayRatio(ratio);
+        if (followView)
+        {
+            FollowPlayhead();
+        }
+    }
+
+    /// <summary>PCM／ピークが後から揃ったレーン波形を描き直す。</summary>
+    public void RefreshWaveSources()
+    {
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            if (_slots[i].Root.Visibility != Visibility.Visible)
+            {
+                continue;
+            }
+
+            _slots[i].Wave.RefreshIfSourceChanged();
+        }
+    }
+
+    /// <summary>波形列の実幅（位置ジャンプの 1px ステップ用）。</summary>
+    public double WaveColumnActualWidth
+    {
+        get
+        {
+            for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+            {
+                if (_slots[i].Root.Visibility == Visibility.Visible
+                    && _slots[i].WaveHost.ActualWidth > 1)
+                {
+                    return _slots[i].WaveHost.ActualWidth;
+                }
+            }
+
+            return Math.Max(1, ActualWidth);
+        }
+    }
+
+    public void RefreshAppearance()
+    {
+        _timeLane?.RefreshAppearance();
+        _spanOverlay?.RefreshAppearance();
+
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            var chrome = _slots[i];
+            chrome.Wave.RefreshAppearance();
+            chrome.DbScale.RefreshAppearance();
+            chrome.Divider.SetResourceReference(Border.BackgroundProperty, "WaveZeroLineBrush");
+            chrome.IndexBadge.Background = ChannelSwatch.Brush(i);
+            chrome.IndexText.Foreground = Brush("ChannelLabelOnTintForeBrush");
+            chrome.VolFader.SetResourceReference(StyleProperty, "SilenceDetectRiseSliderStyle");
+            StretchSlider(chrome.VolFader);
+            if (_mixer is not null && _mixer.TryGetSlot(i, out _, out _, out _, out var mute, out var solo))
+            {
+                PaintLaneButtons(chrome, mute, solo);
+            }
+            else
+            {
+                ActionButtonLooks.ApplyAccent(chrome.FadeInButton);
+                ActionButtonLooks.ApplyClear(chrome.FadeOutButton);
+                ActionButtonLooks.ApplyClear(chrome.MinButton);
+                ActionButtonLooks.ApplyAccent(chrome.MaxButton);
+                chrome.SoloButton.LatchColor = Theme.Get("LoudnessCautionBrush");
+                chrome.MuteButton.LatchColor = Theme.Get("LoudnessDangerBrush");
+                chrome.SoloButton.RefreshAppearance();
+                chrome.MuteButton.RefreshAppearance();
+            }
+        }
+    }
+
+    public void FadeTo(int slot, float target)
+    {
+        if (_mixer is null || !_mixer.TryGetSlot(slot, out _, out var from, out _, out _, out _))
+        {
+            return;
+        }
+
+        var baseSec = FadeSeconds;
+        float sec;
+        if (_fadeActive[slot] && _fadeEffectiveSec[slot] is { } prev)
+        {
+            sec = Math.Max(1f, MathF.Ceiling(prev / 2f));
+        }
+        else
+        {
+            sec = baseSec;
+        }
+
+        _fadeFrom[slot] = from;
+        _fadeTo[slot] = Math.Clamp(target, 0f, 1f);
+        _fadeStartUtc[slot] = DateTime.UtcNow;
+        _fadeEffectiveSec[slot] = sec;
+        _fadeActive[slot] = true;
+        ShowFadeToast(slot, from);
+        if (!_fadeTimer.IsEnabled)
+        {
+            _fadeTimer.Start();
+        }
+    }
+
+    public void JumpTo(int slot, float value)
+    {
+        if (_mixer is null || !_mixer.TryGetSlot(slot, out _, out _, out _, out _, out _))
+        {
+            return;
+        }
+
+        _fadeActive[slot] = false;
+        _fadeEffectiveSec[slot] = null;
+        _mixer.SetFader(slot, value);
+        HideFadeToast(slot, instant: true);
+        UpdateFaderButtons(slot);
+        RefreshWaveOpacity(slot);
+        SlotStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 進行中の IN/OUT フェードを目標音量へ即確定する（再生停止時など）。
+    /// </summary>
+    public void SnapActiveFadesToTarget()
+    {
+        if (_mixer is null)
+        {
+            return;
+        }
+
+        var any = false;
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            if (!_fadeActive[i])
+            {
+                continue;
+            }
+
+            any = true;
+            _mixer.SetFader(i, _fadeTo[i]);
+            _fadeActive[i] = false;
+            _fadeEffectiveSec[i] = null;
+            UpdateFadeToastText(i, _fadeTo[i]);
+            HideFadeToast(i, instant: true);
+            UpdateFaderButtons(i);
+            RefreshWaveOpacity(i);
+        }
+
+        if (!any)
+        {
+            return;
+        }
+
+        _fadeTimer.Stop();
+        SlotStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ToggleMute(int slot)
+    {
+        if (_mixer is null)
+        {
+            return;
+        }
+
+        _mixer.ToggleMute(slot);
+        if (_mixer.TryGetSlot(slot, out _, out var fader, out _, out var mute, out var solo))
+        {
+            PaintLaneButtons(_slots[slot], mute, solo);
+            UpdateWaveOpacity(slot, fader, mute, solo);
+        }
+
+        SlotStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ToggleSolo(int slot)
+    {
+        if (_mixer is null)
+        {
+            return;
+        }
+
+        _mixer.ToggleSolo(slot);
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            if (_mixer.TryGetSlot(i, out _, out var fader, out _, out var mute, out var solo))
+            {
+                PaintLaneButtons(_slots[i], mute, solo);
+                UpdateWaveOpacity(i, fader, mute, solo);
+            }
+        }
+
+        SlotStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void NudgeFadeSeconds(int delta)
+    {
+        FadeSeconds = Math.Clamp(
+            FadeSeconds + delta,
+            AppSettings.LayerMusicFadeSecondsMin,
+            AppSettings.LayerMusicFadeSecondsMax);
+        FadeSecondsChanged?.Invoke(this, FadeSeconds);
+    }
+
+    /// <summary>Vol. を dB 単位で上下。フォーカス・レーンまたは指定スロット。</summary>
+    public void NudgeVolumeDb(double deltaDb, int? slot = null)
+    {
+        var i = slot ?? _volFocusSlot;
+        if (_mixer is null || !_mixer.TryGetSlot(i, out _, out _, out var balance, out _, out _))
+        {
+            return;
+        }
+
+        var db = LayerMusicMixer.BalanceDb(balance);
+        if (float.IsNegativeInfinity(db))
+        {
+            db = -60f;
+        }
+
+        var nextDb = db + (float)deltaDb;
+        var linear = nextDb <= -60f
+            ? 0f
+            : Math.Clamp(MathF.Pow(10f, nextDb / 20f), 0f, LayerMusicMixer.BalanceMax);
+        ApplyVolume(i, linear);
+    }
+
+    private void BuildSlots()
+    {
+        SlotGrid.Children.Clear();
+        SlotGrid.RowDefinitions.Clear();
+
+        var contentRoot = new Grid();
+        var shell = new DockPanel { LastChildFill = true };
+        var header = new Grid { Margin = new Thickness(0, 0, 0, 2) };
+        AddLaneColumns(header);
+        // シーク操作はタイムレーン／各波形レーン。描画は SpanOverlay が列全体を 1 本で担う。
+        var seekHost = new Grid
+        {
+            Margin = new Thickness(0, 0, 8, 0),
+            Background = Brushes.Transparent,
+            Cursor = Cursors.Arrow,
+            ClipToBounds = true,
+        };
+        _seekHost = seekHost;
+        _timeLane = new LayerMusicTimeLane();
+        seekHost.Children.Add(_timeLane);
+        seekHost.MouseLeftButtonDown += (_, e) => BeginLanePointer(seekHost, e);
+        seekHost.MouseRightButtonDown += (_, e) => ShowLaneContextMenu(seekHost, e);
+        seekHost.MouseMove += (_, e) => ContinueLanePointer(seekHost, e);
+        seekHost.MouseLeftButtonUp += (_, e) => EndLanePointer(seekHost, e);
+        seekHost.LostMouseCapture += (_, _) => CommitLanePointerIfCaptured();
+        Grid.SetColumn(seekHost, 2);
+        header.Children.Add(seekHost);
+        DockPanel.SetDock(header, Dock.Top);
+
+        var lanes = new Grid();
+        _laneHost = lanes;
+        shell.Children.Add(header);
+        shell.Children.Add(lanes);
+        contentRoot.Children.Add(shell);
+
+        var overlayGrid = new Grid { IsHitTestVisible = false };
+        AddLaneColumns(overlayGrid);
+        _spanOverlay = new LayerMusicSpanOverlay
+        {
+            Margin = new Thickness(0, 0, 8, 0),
+            HeaderHeight = DesignMetrics.MarkerLaneRowHeight,
+        };
+        Grid.SetColumn(_spanOverlay, 2);
+        overlayGrid.Children.Add(_spanOverlay);
+        contentRoot.Children.Add(overlayGrid);
+        SlotGrid.Children.Add(contentRoot);
+
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            lanes.RowDefinitions.Add(new RowDefinition { Height = new GridLength(0) });
+
+            var index = i;
+            var rowShell = new DockPanel { LastChildFill = true };
+            var divider = new Border
+            {
+                Height = 1,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                IsHitTestVisible = false,
+            };
+            divider.SetResourceReference(Border.BackgroundProperty, "WaveZeroLineBrush");
+            DockPanel.SetDock(divider, Dock.Bottom);
+
+            var root = new Grid();
+            AddLaneColumns(root);
+
+            var indexSize = DesignMetrics.LayerMusicLaneIndexSize;
+            var indexBadge = new Border
+            {
+                Width = indexSize,
+                Height = indexSize,
+                CornerRadius = new CornerRadius(DesignMetrics.ControlCornerRadius),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = ChannelSwatch.Brush(i),
+                IsHitTestVisible = false,
+            };
+            var indexText = new TextBlock
+            {
+                Text = (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                FontWeight = FontWeights.Bold,
+                FontFamily = new FontFamily("Segoe UI Semibold"),
+                Foreground = Brush("ChannelLabelOnTintForeBrush"),
+                IsHitTestVisible = false,
+            };
+            indexBadge.Child = indexText;
+            Grid.SetColumn(indexBadge, 0);
+
+            var dbScale = new LayerMusicDbScale { Margin = new Thickness(0, 0, 4, 0) };
+            Grid.SetColumn(dbScale, 1);
+
+            var waveHost = new Grid
+            {
+                Margin = new Thickness(0, 0, 8, 0),
+                Background = Brushes.Transparent,
+                Cursor = Cursors.IBeam,
+                ClipToBounds = true,
+            };
+            waveHost.MouseLeftButtonDown += (_, e) => BeginLanePointer(waveHost, e);
+            waveHost.MouseRightButtonDown += (_, e) => ShowLaneContextMenu(waveHost, e);
+            waveHost.MouseMove += (_, e) => ContinueLanePointer(waveHost, e);
+            waveHost.MouseLeftButtonUp += (_, e) => EndLanePointer(waveHost, e);
+            waveHost.LostMouseCapture += (_, _) => CommitLanePointerIfCaptured();
+
+            var wave = new LayerMusicWaveStrip();
+            wave.SetLaneIndex(i);
+            var name = new TextBlock
+            {
+                Text = $"Slot {i + 1}",
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(8, 4, 72, 0),
+                IsHitTestVisible = false,
+                Foreground = Brush("PrimaryForeBrush"),
+            };
+            // 外と同じ規定トースト（AcrylicToastTintBrush のすりガラス）。
+            var fadeToast = new AcrylicToastHost
+            {
+                PlacementTarget = waveHost,
+                Placement = System.Windows.Controls.Primitives.PlacementMode.Center,
+                FontSize = DesignMetrics.LayerMusicFadeToastFontSize,
+                Padding = DesignMetrics.PlaylistPdfPageNumberPadding,
+            };
+            waveHost.Children.Add(wave);
+            waveHost.Children.Add(name);
+            Grid.SetColumn(waveHost, 2);
+
+            // 操作一式は大きなタイムコード右の帯へ（レーン右列には置かない）。
+            var controls = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 1, 0, 1),
+                Visibility = Visibility.Collapsed,
+            };
+
+            var controlsBadge = new Border
+            {
+                Width = indexSize,
+                Height = indexSize,
+                CornerRadius = new CornerRadius(DesignMetrics.ControlCornerRadius),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = ChannelSwatch.Brush(i),
+                Margin = new Thickness(0, 0, 6, 0),
+                IsHitTestVisible = false,
+                Child = new TextBlock
+                {
+                    Text = (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    FontWeight = FontWeights.Bold,
+                    FontFamily = new FontFamily("Segoe UI Semibold"),
+                    FontSize = 11,
+                    Foreground = Brush("ChannelLabelOnTintForeBrush"),
+                    IsHitTestVisible = false,
+                },
+            };
+            controls.Children.Add(controlsBadge);
+
+            var fadeIn = MakeActionButton("IN", () => FadeTo(index, 1f), accent: true);
+            var fadeOut = MakeActionButton("OUT", () => FadeTo(index, 0f), accent: false);
+            var min = MakeActionButton("MIN", () => JumpTo(index, 0f), accent: false);
+            var max = MakeActionButton("MAX", () => JumpTo(index, 1f), accent: true);
+            var solo = MakeLatch("S", "LoudnessCautionBrush", () => ToggleSolo(index));
+            var mute = MakeLatch("M", "LoudnessDangerBrush", () => ToggleMute(index));
+
+            foreach (var button in new FrameworkElement[] { fadeIn, fadeOut, min, max, solo, mute })
+            {
+                button.Margin = new Thickness(0, 0, 4, 0);
+                controls.Children.Add(button);
+            }
+
+            var volRow = MakeVolRow(
+                out var volFader,
+                out var volLabel);
+            volRow.Width = DesignMetrics.LayerMusicVolRowWidth;
+            volRow.VerticalAlignment = VerticalAlignment.Center;
+            volRow.MouseEnter += (_, _) => _volFocusSlot = index;
+            volFader.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                if ((Keyboard.Modifiers & ModifierKeys.Control) == 0)
+                {
+                    return;
+                }
+
+                _volFocusSlot = index;
+                ApplyVolume(index, LayerMusicMixer.BalanceUnity);
+                e.Handled = true;
+            };
+            volFader.PreviewMouseWheel += (_, e) =>
+            {
+                _volFocusSlot = index;
+                var step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 1.0 : 0.5;
+                NudgeVolumeDb(e.Delta > 0 ? step : -step, index);
+                e.Handled = true;
+            };
+            volFader.ValueChanged += (_, _) =>
+            {
+                if (_suppressVol || _mixer is null)
+                {
+                    return;
+                }
+
+                ApplyVolume(index, (float)volFader.Value);
+            };
+
+            controls.Children.Add(volRow);
+
+            root.Children.Add(indexBadge);
+            root.Children.Add(dbScale);
+            root.Children.Add(waveHost);
+            rowShell.Children.Add(divider);
+            rowShell.Children.Add(root);
+            Grid.SetRow(rowShell, i);
+            lanes.Children.Add(rowShell);
+            _slots[i] = new SlotChrome(
+                rowShell,
+                divider,
+                indexBadge,
+                indexText,
+                dbScale,
+                name,
+                volFader,
+                volLabel,
+                wave,
+                waveHost,
+                fadeToast,
+                controls,
+                fadeIn,
+                fadeOut,
+                min,
+                max,
+                solo,
+                mute);
+        }
+
+        MountLaneControlsRows();
+    }
+
+    private void MountLaneControlsRows()
+    {
+        if (_laneControlsHost is null)
+        {
+            return;
+        }
+
+        _laneControlsHost.Children.Clear();
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            _laneControlsHost.Children.Add(_slots[i].ControlsRow);
+        }
+    }
+
+    private static void AddLaneColumns(Grid grid)
+    {
+        grid.ColumnDefinitions.Add(new ColumnDefinition
+        {
+            Width = new GridLength(DesignMetrics.LayerMusicLaneIndexColumnWidth),
+        });
+        grid.ColumnDefinitions.Add(new ColumnDefinition
+        {
+            Width = new GridLength(DesignMetrics.LayerMusicDbScaleColumnWidth),
+        });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+    }
+
+    private Grid LaneHost =>
+        _laneHost ?? throw new InvalidOperationException("Lane host is not built.");
+
+    private static Grid MakeVolRow(out Slider slider, out TextBlock labelOut)
+    {
+        var row = new Grid
+        {
+            Margin = new Thickness(0, 0, 0, 2),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
+
+        var captionBlock = new TextBlock
+        {
+            Text = "Vol.",
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = Brush("MutedForeBrush"),
+            FontSize = 11,
+        };
+        Grid.SetColumn(captionBlock, 0);
+
+        slider = new Slider
+        {
+            Minimum = 0,
+            Maximum = LayerMusicMixer.BalanceMax,
+            Value = LayerMusicMixer.BalanceUnity,
+            IsMoveToPointEnabled = true,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            FocusVisualStyle = null,
+            Cursor = Cursors.Hand,
+        };
+        slider.SetResourceReference(StyleProperty, "SilenceDetectRiseSliderStyle");
+        StretchSlider(slider);
+        Grid.SetColumn(slider, 1);
+
+        labelOut = new TextBlock
+        {
+            Margin = new Thickness(6, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            FontFamily = new FontFamily("Consolas"),
+            FontSize = 11,
+            Foreground = Brush("MutedForeBrush"),
+            Text = LayerMusicMixer.FormatBalanceDb(LayerMusicMixer.BalanceUnity),
+        };
+        Grid.SetColumn(labelOut, 2);
+
+        row.Children.Add(captionBlock);
+        row.Children.Add(slider);
+        row.Children.Add(labelOut);
+        return row;
+    }
+
+    private static void StretchSlider(Slider slider)
+    {
+        slider.ClearValue(WidthProperty);
+        slider.ClearValue(MinWidthProperty);
+        slider.ClearValue(MaxWidthProperty);
+        slider.Width = double.NaN;
+        slider.MinWidth = 0;
+        slider.HorizontalAlignment = HorizontalAlignment.Stretch;
+        slider.Margin = new Thickness(0);
+    }
+
+    private void RelayoutSlotRows()
+    {
+        var lanes = LaneHost;
+        var visible = 0;
+        var lastVisible = -1;
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            if (_slots[i].Root.Visibility == Visibility.Visible)
+            {
+                visible++;
+                lastVisible = i;
+            }
+        }
+
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            var on = _slots[i].Root.Visibility == Visibility.Visible;
+            lanes.RowDefinitions[i].Height = on
+                ? new GridLength(1, GridUnitType.Star)
+                : new GridLength(0);
+            _slots[i].Divider.Visibility = on && i != lastVisible
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            _slots[i].ControlsRow.Visibility = on
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
+        if (visible == 0 && lanes.RowDefinitions.Count > 0)
+        {
+            lanes.RowDefinitions[0].Height = new GridLength(1, GridUnitType.Star);
+        }
+    }
+
+    private void ShowLaneContextMenu(Grid host, MouseButtonEventArgs e)
+    {
+        ContextMenuRequested?.Invoke(this, FrameAt(host, e.GetPosition(host).X));
+        e.Handled = true;
+    }
+
+    private void BeginLanePointer(Grid host, MouseButtonEventArgs e)
+    {
+        var pos = e.GetPosition(host);
+        if (ReferenceEquals(host, _seekHost)
+            && e.ClickCount == 1
+            && TryBeginMarkerInteraction(host, pos, e))
+        {
+            return;
+        }
+
+        var x = pos.X;
+        var frame = FrameAt(host, x);
+        if (e.ClickCount == 1)
+        {
+            _pointerDownSelection = _scratch.Selection;
+        }
+
+        if (e.ClickCount >= 3)
+        {
+            SelectAll();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.ClickCount >= 2)
+        {
+            SelectSpanAt(frame, extend: (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
+            e.Handled = true;
+            return;
+        }
+
+        if (HasSelectedTimelineItems
+            && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == 0)
+        {
+            ClearMarkerSelection();
+        }
+
+        _laneSeeking = true;
+        _laneSelecting = false;
+        _laneDragStartX = x;
+        host.CaptureMouse();
+        if (Keyboard.Modifiers == ModifierKeys.Shift)
+        {
+            _laneAnchorFrame = _scratch.Selection.IsEmpty
+                ? FrameFromRatio(_playRatio)
+                : _scratch.Selection.StartFrame;
+            _scratch.ExtendSelectionTo(_laneAnchorFrame, frame);
+            _laneSelecting = true;
+            PublishSelection(seekToStart: false);
+        }
+        else
+        {
+            _laneAnchorFrame = frame;
+            if (!_scratch.Selection.IsEmpty)
+            {
+                _scratch.ClearSelection();
+                PublishSelection(seekToStart: false);
+            }
+        }
+
+        PreviewSeekAt(host, x);
+        e.Handled = true;
+    }
+
+    private void ContinueLanePointer(Grid host, MouseEventArgs e)
+    {
+        if (_markerDragging)
+        {
+            ContinueMarkerDrag(host, e.GetPosition(host));
+            e.Handled = true;
+            return;
+        }
+
+        if (!_laneSeeking)
+        {
+            return;
+        }
+
+        var x = e.GetPosition(host).X;
+        var frame = FrameAt(host, x);
+        if (!_laneSelecting && Math.Abs(x - _laneDragStartX) >= DragThresholdPx)
+        {
+            _laneSelecting = true;
+        }
+
+        if (_laneSelecting)
+        {
+            _scratch.ExtendSelectionTo(_laneAnchorFrame, frame);
+            PaintSelectionVisual(_scratch.Selection);
+            SelectionChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        PreviewSeekAt(host, x);
+        e.Handled = true;
+    }
+
+    private void EndLanePointer(Grid host, MouseButtonEventArgs e)
+    {
+        if (_markerDragging)
+        {
+            FinishMarkerDrag(commit: true);
+            if (host.IsMouseCaptured)
+            {
+                host.ReleaseMouseCapture();
+            }
+
+            e.Handled = true;
+            return;
+        }
+
+        if (!_laneSeeking)
+        {
+            return;
+        }
+
+        if (_laneSelecting)
+        {
+            SelectionChanged?.Invoke(this, EventArgs.Empty);
+        }
+        else
+        {
+            CommitSeekAt(host, e.GetPosition(host).X);
+        }
+
+        _laneSeeking = false;
+        _laneSelecting = false;
+        if (host.IsMouseCaptured)
+        {
+            host.ReleaseMouseCapture();
+        }
+
+        e.Handled = true;
+    }
+
+    private void CommitLanePointerIfCaptured()
+    {
+        if (_markerDragging)
+        {
+            FinishMarkerDrag(commit: false);
+            return;
+        }
+
+        if (!_laneSeeking)
+        {
+            return;
+        }
+
+        if (!_laneSelecting)
+        {
+            OnSeekRatio(_playRatio);
+        }
+
+        _laneSeeking = false;
+        _laneSelecting = false;
+    }
+
+    private bool TryBeginMarkerInteraction(Grid host, Point pos, MouseButtonEventArgs e)
+    {
+        if (TryHitMarkerFlag(host, pos, out var markerFrame))
+        {
+            BeginMarkerFlagPointer(host, markerFrame, pos, e);
+            return true;
+        }
+
+        if (TryHitSampleLoopEdge(host, pos, out var loopStart))
+        {
+            BeginLoopEdgePointer(host, loopStart, pos, e);
+            return true;
+        }
+
+        return false;
+    }
+
+    private void BeginMarkerFlagPointer(Grid host, long markerFrame, Point start, MouseButtonEventArgs e)
+    {
+        var control = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        if (shift)
+        {
+            SelectMarkerRangeTo(markerFrame, additive: control);
+            e.Handled = true;
+            return;
+        }
+
+        if (control)
+        {
+            _markerSelection.ToggleMarker(markerFrame);
+            _markerSelection.SetLoopEdges(false, false);
+            PublishMarkerSelection();
+            MarkerSelectionChanged?.Invoke(this, EventArgs.Empty);
+            e.Handled = true;
+            return;
+        }
+
+        if (!_markerSelection.SelectedMarkerFrames.Contains(markerFrame))
+        {
+            _markerSelection.ReplaceMarkers([markerFrame]);
+            PublishMarkerSelection();
+            MarkerSelectionChanged?.Invoke(this, EventArgs.Empty);
+        }
+        else
+        {
+            _markerSelection.SetLoopEdges(
+                _markerSelection.LoopStartSelected,
+                _markerSelection.LoopEndSelected,
+                markerFrame);
+        }
+
+        if (!HasSelectedTimelineItems)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        BeginMarkerDrag(host, start, markerFrame);
+        e.Handled = true;
+    }
+
+    private void BeginLoopEdgePointer(Grid host, bool loopStart, Point start, MouseButtonEventArgs e)
+    {
+        var control = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        var loop = _scratch.SampleLoop;
+        var anchor = loopStart ? loop.StartFrame : loop.EndFrame;
+        if (!control)
+        {
+            _markerSelection.ReplaceMarkers([], clearLoopEdges: false);
+            _markerSelection.SetLoopEdges(loopStart, !loopStart, anchor);
+        }
+        else
+        {
+            var nextStart = loopStart ? !_markerSelection.LoopStartSelected : _markerSelection.LoopStartSelected;
+            var nextEnd = loopStart ? _markerSelection.LoopEndSelected : !_markerSelection.LoopEndSelected;
+            _markerSelection.SetLoopEdges(nextStart, nextEnd, anchor);
+        }
+
+        PublishMarkerSelection();
+        MarkerSelectionChanged?.Invoke(this, EventArgs.Empty);
+        if (!_markerSelection.LoopStartSelected && !_markerSelection.LoopEndSelected && !HasSelectedMarkers)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        BeginMarkerDrag(host, start, _markerSelection.Anchor ?? 0);
+        e.Handled = true;
+    }
+
+    private void SelectMarkerRangeTo(long endFrame, bool additive)
+    {
+        var startFrame = _markerSelection.ResolveRangeAnchor(endFrame);
+        _markerSelection.SelectMarkerRange(startFrame, endFrame, _scratch.Markers, _scratch.SampleLoop, additive);
+        PublishMarkerSelection();
+        MarkerSelectionChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void BeginMarkerDrag(Grid host, Point start, long primaryFrame)
+    {
+        _markerDragging = true;
+        _markerDragMoved = false;
+        _markerDragStart = start;
+        _markerDragPrimaryOrigin = primaryFrame;
+        _markerDragOrigins = _markerSelection.SelectedMarkerFrames.OrderBy(frame => frame).ToArray();
+        _loopDragStart = _markerSelection.LoopStartSelected;
+        _loopDragEnd = _markerSelection.LoopEndSelected;
+        _loopDragBefore = _scratch.SampleLoop;
+        _markerDragBefore = SnapshotPreviewMarkers();
+        _markerDragLastDelta = 0;
+        TimelineDragStarting?.Invoke(this, EventArgs.Empty);
+        host.CaptureMouse();
+        host.Cursor = Cursors.SizeWE;
+    }
+
+    private void ContinueMarkerDrag(Grid host, Point pos)
+    {
+        if (!_markerDragging || ApplyTimelineDragDelta is null)
+        {
+            return;
+        }
+
+        var desired = FrameAt(host, pos.X) - _markerDragPrimaryOrigin;
+        if (desired == _markerDragLastDelta)
+        {
+            return;
+        }
+
+        var applied = ApplyTimelineDragDelta(
+            _markerDragOrigins,
+            _loopDragStart,
+            _loopDragEnd,
+            _loopDragBefore,
+            desired);
+        _markerDragLastDelta = desired;
+        if (applied == 0 && desired != 0)
+        {
+            // クランプで 0 のときもプレビューを before 基準に戻す。
+            RemapSelectedMarkers(_markerDragOrigins, 0);
+            _markerSelection.SetLoopEdges(_loopDragStart, _loopDragEnd);
+            ReloadPreviewCuesFromPrimary();
+            return;
+        }
+
+        if (applied != 0)
+        {
+            _markerDragMoved = true;
+        }
+
+        RemapSelectedMarkers(_markerDragOrigins, applied);
+        _markerSelection.SetLoopEdges(_loopDragStart, _loopDragEnd);
+        ReloadPreviewCuesFromPrimary();
+    }
+
+    private void FinishMarkerDrag(bool commit)
+    {
+        if (!_markerDragging)
+        {
+            return;
+        }
+
+        var markersBefore = _markerDragBefore;
+        var loopBefore = _loopDragBefore;
+        var moved = _markerDragMoved;
+        _markerDragging = false;
+        if (_seekHost is not null)
+        {
+            _seekHost.Cursor = Cursors.Arrow;
+        }
+
+        if (!commit || !moved)
+        {
+            if (ApplyTimelineDragDelta is not null)
+            {
+                _ = ApplyTimelineDragDelta(
+                    _markerDragOrigins,
+                    _loopDragStart,
+                    _loopDragEnd,
+                    _loopDragBefore,
+                    0);
+            }
+
+            RemapSelectedMarkers(_markerDragOrigins, 0);
+            _markerSelection.SetLoopEdges(_loopDragStart, _loopDragEnd);
+            ReloadPreviewCuesFromPrimary();
+            ResetMarkerDragState();
+            TimelineDragCancelled?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        ResetMarkerDragState();
+        TimelineLayoutCommitted?.Invoke(this, (markersBefore, loopBefore));
+    }
+
+    private void ResetMarkerDragState()
+    {
+        _markerDragMoved = false;
+        _markerDragOrigins = [];
+        _markerDragBefore = [];
+        _loopDragBefore = WaveSelection.Empty;
+        _loopDragStart = false;
+        _loopDragEnd = false;
+        _markerDragLastDelta = 0;
+    }
+
+    private MarkerSnapshot[] SnapshotPreviewMarkers()
+    {
+        var markers = _scratch.Markers;
+        var snaps = new MarkerSnapshot[markers.Count];
+        for (var i = 0; i < markers.Count; i++)
+        {
+            snaps[i] = new MarkerSnapshot(markers[i].Frame, markers[i].Comment);
+        }
+
+        return snaps;
+    }
+
+    private bool TryHitMarkerFlag(Grid host, Point pos, out long frame)
+    {
+        frame = 0;
+        if (_timeLane is null || _scratch.Markers.Count == 0)
+        {
+            return false;
+        }
+
+        var markerH = DesignMetrics.MarkerLaneRowHeight;
+        if (pos.Y < 0 || pos.Y > markerH)
+        {
+            return false;
+        }
+
+        var width = host.ActualWidth;
+        var viewSpan = ViewSpanFrames;
+        if (width < 2 || viewSpan <= 0)
+        {
+            return false;
+        }
+
+        var pixelsPerDip = UiDpi.Get(host).PixelsPerDip;
+        var padX = 3.0;
+        var timeline = Math.Max(0, _scratch.TimelineFrames);
+        for (var i = _scratch.Markers.Count - 1; i >= 0; i--)
+        {
+            var marker = _scratch.Markers[i];
+            if (marker.Frame < _viewStart - 1 || marker.Frame > _viewStart + viewSpan + 1)
+            {
+                continue;
+            }
+
+            var x = (marker.Frame - _viewStart) / viewSpan * width;
+            var id = marker.Id.ToString(CultureInfo.InvariantCulture);
+            var label = WpfControlHelpers.MonoRegularText(
+                id,
+                10,
+                WpfControlHelpers.FrozenBrush(Theme.Get("MarkerLabelForeBrush")),
+                pixelsPerDip);
+            var boxW = Math.Ceiling(label.Width + padX * 2);
+            var growLeft = WaveformView.MarkerFlagGrowsLeft(marker.Frame, timeline);
+            var left = growLeft ? x - boxW : x;
+            var box = new Rect(left, 1, boxW, Math.Max(2, markerH - 2));
+            var xs = WpfControlHelpers.SnapDeviceCenter(x, pixelsPerDip);
+            var inset = WpfControlHelpers.DeviceHairline(pixelsPerDip) * 0.5;
+            box = WaveformView.AlignFlagToStem(box, xs, growLeft, inset);
+            if (box.Contains(pos))
+            {
+                frame = marker.Frame;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool TryHitSampleLoopEdge(Grid host, Point pos, out bool loopStart)
+    {
+        loopStart = false;
+        var loop = _scratch.SampleLoop;
+        if (loop.IsEmpty)
+        {
+            return false;
+        }
+
+        var markerH = DesignMetrics.MarkerLaneRowHeight;
+        if (pos.Y < 0 || pos.Y > markerH)
+        {
+            return false;
+        }
+
+        var width = host.ActualWidth;
+        var viewSpan = ViewSpanFrames;
+        if (width < 2 || viewSpan <= 0)
+        {
+            return false;
+        }
+
+        var startX = (loop.StartFrame - _viewStart) / viewSpan * width;
+        var endX = (loop.EndFrame - _viewStart) / viewSpan * width;
+        const double hit = 6;
+        if (Math.Abs(pos.X - startX) <= hit)
+        {
+            loopStart = true;
+            return true;
+        }
+
+        if (Math.Abs(pos.X - endX) <= hit)
+        {
+            loopStart = false;
+            return true;
+        }
+
+        return false;
+    }
+
+    public bool CancelMarkerInteraction()
+    {
+        if (_markerDragging)
+        {
+            FinishMarkerDrag(commit: false);
+            if (_seekHost?.IsMouseCaptured == true)
+            {
+                _seekHost.ReleaseMouseCapture();
+            }
+
+            return true;
+        }
+
+        return ClearMarkerSelection();
+    }
+
+    private void SelectSpanAt(long frame, bool extend)
+    {
+        var range = _scratch.DoubleClickSpanAt(frame);
+        if (range.IsEmpty)
+        {
+            return;
+        }
+
+        if (extend && !_pointerDownSelection.IsEmpty)
+        {
+            _scratch.SetSelection(_pointerDownSelection.Union(range));
+            PublishSelection(seekToStart: false);
+            return;
+        }
+
+        _scratch.SetSelection(range);
+        _pendingSelectionPrerollJump = true;
+        var loop = _scratch.SampleLoop;
+        var isLoopSpan = !loop.IsEmpty
+            && range.StartFrame == loop.StartFrame
+            && range.EndFrame == loop.EndFrame;
+        var cursor = range.StartFrame;
+        if (isLoopSpan && _mixer is not null)
+        {
+            var preroll = (long)_mixer.SampleRate * 3L;
+            cursor = range.Length < preroll ? range.StartFrame : range.EndFrame - preroll;
+        }
+
+        PaintSelectionVisual(_scratch.Selection);
+        var timeline = Math.Max(0, _scratch.TimelineFrames);
+        ApplyPlayRatio(timeline <= 0 ? 0 : cursor / (double)timeline);
+        SelectionChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void PreviewSeekAt(FrameworkElement host, double x)
+    {
+        var timeline = Math.Max(0, _scratch.TimelineFrames);
+        var ratio = timeline <= 0 ? 0 : FrameAt(host, x) / (double)timeline;
+        ApplyPlayRatio(ratio);
+    }
+
+    private void CommitSeekAt(FrameworkElement host, double x)
+    {
+        var timeline = Math.Max(0, _scratch.TimelineFrames);
+        var ratio = timeline <= 0 ? 0 : FrameAt(host, x) / (double)timeline;
+        OnSeekRatio(ratio);
+    }
+
+    private void OnSeekRatio(double ratio)
+    {
+        ApplyPlayRatio(ratio);
+        SeekRatioChanged?.Invoke(this, ratio);
+    }
+
+    private void ApplyPlayRatio(double ratio)
+    {
+        _playRatio = Math.Clamp(ratio, 0, 1);
+        if (_spanOverlay is not null)
+        {
+            _spanOverlay.PlayRatio = _playRatio;
+        }
+    }
+
+    private void ApplyVolume(int slot, float linear)
+    {
+        if (_mixer is null)
+        {
+            return;
+        }
+
+        linear = Math.Clamp(linear, 0f, LayerMusicMixer.BalanceMax);
+        _mixer.SetBalance(slot, linear);
+        _suppressVol = true;
+        _slots[slot].VolFader.Value = linear;
+        _suppressVol = false;
+        _slots[slot].VolLabel.Text = LayerMusicMixer.FormatBalanceDb(linear);
+        _volFocusSlot = slot;
+        SlotStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static RoundedButton MakeActionButton(string content, Action click, bool accent)
+    {
+        var button = new RoundedButton
+        {
+            Content = content,
+            Padding = new Thickness(4, 0, 4, 0),
+            Width = DesignMetrics.LayerMusicLaneButtonWidth,
+            Height = DesignMetrics.LayerMusicLaneButtonHeight,
+            MinWidth = DesignMetrics.LayerMusicLaneButtonWidth,
+            MinHeight = DesignMetrics.LayerMusicLaneButtonHeight,
+            MaxHeight = DesignMetrics.LayerMusicLaneButtonHeight,
+            FontWeight = FontWeights.SemiBold,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        if (accent)
+        {
+            ActionButtonLooks.ApplyAccent(button);
+        }
+        else
+        {
+            ActionButtonLooks.ApplyClear(button);
+        }
+
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    private static MonitorLatchButton MakeLatch(string label, string latchBrushKey, Action click)
+    {
+        var button = new MonitorLatchButton
+        {
+            LatchLabel = label,
+            LatchColor = Theme.Get(latchBrushKey),
+            UseLatchToggleTheme = false,
+            UseBrightFore = true,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0),
+        };
+        button.ApplyOptionSize();
+        // IN/OUT 等の RoundedButton と同様、スロット縁取りを出さない。
+        button.ApplyFlushFace();
+        button.Width = DesignMetrics.LayerMusicLaneButtonWidth;
+        button.MinWidth = DesignMetrics.LayerMusicLaneButtonWidth;
+        button.Height = DesignMetrics.LayerMusicLaneButtonHeight;
+        button.MinHeight = DesignMetrics.LayerMusicLaneButtonHeight;
+        button.MaxHeight = DesignMetrics.LayerMusicLaneButtonHeight;
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    private static void SetControlsEnabled(SlotChrome chrome, bool on)
+    {
+        chrome.MuteButton.IsEnabled = on;
+        chrome.SoloButton.IsEnabled = on;
+        chrome.FadeInButton.IsEnabled = on;
+        chrome.FadeOutButton.IsEnabled = on;
+        chrome.MaxButton.IsEnabled = on;
+        chrome.MinButton.IsEnabled = on;
+        chrome.VolFader.IsEnabled = on;
+    }
+
+    private void UpdateAllFaderButtons()
+    {
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            UpdateFaderButtons(i);
+        }
+    }
+
+    private void UpdateFaderButtons(int i)
+    {
+        var chrome = _slots[i];
+        if (_mixer is null || !_mixer.TryGetSlot(i, out _, out var fader, out _, out _, out _))
+        {
+            return;
+        }
+
+        var hi = fader >= 1f - LayerMusicMixer.FaderEpsilon;
+        var lo = fader <= LayerMusicMixer.FaderEpsilon;
+        chrome.FadeInButton.IsEnabled = !hi;
+        chrome.MaxButton.IsEnabled = !hi;
+        chrome.FadeOutButton.IsEnabled = !lo;
+        chrome.MinButton.IsEnabled = !lo;
+    }
+
+    private void RefreshWaveOpacity(int i)
+    {
+        if (_mixer is null || !_mixer.TryGetSlot(i, out _, out var fader, out _, out var mute, out var solo))
+        {
+            return;
+        }
+
+        UpdateWaveOpacity(i, fader, mute, solo);
+    }
+
+    private void UpdateWaveOpacity(int i, float fader, bool mute, bool solo)
+    {
+        if (_mixer is null)
+        {
+            return;
+        }
+
+        var anySolo = false;
+        for (var s = 0; s < LayerMusicMixer.MaxSlots; s++)
+        {
+            if (_mixer.TryGetSlot(s, out _, out _, out _, out _, out var slotSolo) && slotSolo)
+            {
+                anySolo = true;
+                break;
+            }
+        }
+
+        var audible = !mute && (!anySolo || solo);
+        double opacity;
+        if (!audible)
+        {
+            opacity = 0.18;
+        }
+        else
+        {
+            var gain = LayerMusicMixer.PracticalGain(fader);
+            opacity = 0.22 + (0.78 * Math.Clamp(gain, 0, 1));
+        }
+
+        _slots[i].Wave.WaveOpacity = opacity;
+    }
+
+    private void TickFades()
+    {
+        if (_mixer is null)
+        {
+            _fadeTimer.Stop();
+            return;
+        }
+
+        var any = false;
+        var now = DateTime.UtcNow;
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            if (!_fadeActive[i] || _fadeEffectiveSec[i] is not { } sec || sec <= 0)
+            {
+                continue;
+            }
+
+            any = true;
+            var t = (float)((now - _fadeStartUtc[i]).TotalSeconds / sec);
+            if (t >= 1f)
+            {
+                _mixer.SetFader(i, _fadeTo[i]);
+                _fadeActive[i] = false;
+                _fadeEffectiveSec[i] = null;
+                UpdateFadeToastText(i, _fadeTo[i]);
+                HideFadeToast(i, instant: false);
+                UpdateFaderButtons(i);
+                RefreshWaveOpacity(i);
+                continue;
+            }
+
+            var v = _fadeFrom[i] + (_fadeTo[i] - _fadeFrom[i]) * Math.Clamp(t, 0f, 1f);
+            _mixer.SetFader(i, v);
+            UpdateFadeToastText(i, v);
+            UpdateFaderButtons(i);
+            RefreshWaveOpacity(i);
+        }
+
+        if (!any)
+        {
+            _fadeTimer.Stop();
+        }
+
+        SlotStateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ShowFadeToast(int slot, float fader)
+    {
+        if ((uint)slot >= _slots.Length)
+        {
+            return;
+        }
+
+        _fadeToastHoldUntilUtc[slot] = DateTime.MinValue;
+        var text = LayerMusicMixer.FormatMasterVolDisplay(LayerMusicMixer.PracticalGain(fader));
+        _slots[slot].FadeToast.ShowSticky(text);
+    }
+
+    private void UpdateFadeToastText(int slot, float fader)
+    {
+        if ((uint)slot >= _slots.Length)
+        {
+            return;
+        }
+
+        var text = LayerMusicMixer.FormatMasterVolDisplay(LayerMusicMixer.PracticalGain(fader));
+        var toast = _slots[slot].FadeToast;
+        if (toast.IsOpen)
+        {
+            toast.Text = text;
+        }
+    }
+
+    private void HideFadeToast(int slot, bool instant)
+    {
+        if ((uint)slot >= _slots.Length)
+        {
+            return;
+        }
+
+        var toast = _slots[slot].FadeToast;
+        if (!toast.IsOpen && _fadeToastHoldUntilUtc[slot] == DateTime.MinValue)
+        {
+            return;
+        }
+
+        if (instant)
+        {
+            _fadeToastHoldUntilUtc[slot] = DateTime.MinValue;
+            toast.Hide(instant: true);
+            return;
+        }
+
+        // 0% / 100% 到達後は 1 秒見せてからティントαでフェードアウト。
+        _fadeToastHoldUntilUtc[slot] = DateTime.UtcNow + TimeSpan.FromSeconds(1);
+        if (!_fadeToastHoldTimer.IsEnabled)
+        {
+            _fadeToastHoldTimer.Start();
+        }
+    }
+
+    private void TickFadeToastHolds()
+    {
+        var now = DateTime.UtcNow;
+        var any = false;
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            var until = _fadeToastHoldUntilUtc[i];
+            if (until == DateTime.MinValue)
+            {
+                continue;
+            }
+
+            if (now < until)
+            {
+                any = true;
+                continue;
+            }
+
+            _fadeToastHoldUntilUtc[i] = DateTime.MinValue;
+            _slots[i].FadeToast.Hide(instant: false);
+        }
+
+        if (!any)
+        {
+            _fadeToastHoldTimer.Stop();
+        }
+    }
+
+    private void PaintLaneButtons(SlotChrome chrome, bool mute, bool solo)
+    {
+        ActionButtonLooks.ApplyAccent(chrome.FadeInButton);
+        ActionButtonLooks.ApplyClear(chrome.FadeOutButton);
+        ActionButtonLooks.ApplyClear(chrome.MinButton);
+        ActionButtonLooks.ApplyAccent(chrome.MaxButton);
+        chrome.SoloButton.LatchColor = Theme.Get("LoudnessCautionBrush");
+        chrome.MuteButton.LatchColor = Theme.Get("LoudnessDangerBrush");
+        chrome.SoloButton.IsLatched = solo;
+        chrome.MuteButton.IsLatched = mute;
+        chrome.SoloButton.RefreshAppearance();
+        chrome.MuteButton.RefreshAppearance();
+        chrome.FadeToast.FontSize = DesignMetrics.LayerMusicFadeToastFontSize;
+    }
+
+    private static Brush Brush(string key) => WpfControlHelpers.FrozenBrush(Theme.Get(key));
+
+    private static string SlotLabel(AudioDocument? doc, int index)
+    {
+        if (doc?.SourcePath is { Length: > 0 } path)
+        {
+            return IoPath.GetFileName(path);
+        }
+
+        return $"Slot {index + 1}";
+    }
+
+    private readonly struct SlotChrome(
+        FrameworkElement root,
+        Border divider,
+        Border indexBadge,
+        TextBlock indexText,
+        LayerMusicDbScale dbScale,
+        TextBlock nameText,
+        Slider volFader,
+        TextBlock volLabel,
+        LayerMusicWaveStrip wave,
+        Grid waveHost,
+        AcrylicToastHost fadeToast,
+        FrameworkElement controlsRow,
+        RoundedButton fadeInButton,
+        RoundedButton fadeOutButton,
+        RoundedButton minButton,
+        RoundedButton maxButton,
+        MonitorLatchButton soloButton,
+        MonitorLatchButton muteButton)
+    {
+        public FrameworkElement Root { get; } = root;
+        public Border Divider { get; } = divider;
+        public Border IndexBadge { get; } = indexBadge;
+        public TextBlock IndexText { get; } = indexText;
+        public LayerMusicDbScale DbScale { get; } = dbScale;
+        public TextBlock NameText { get; } = nameText;
+        public Slider VolFader { get; } = volFader;
+        public TextBlock VolLabel { get; } = volLabel;
+        public LayerMusicWaveStrip Wave { get; } = wave;
+        public Grid WaveHost { get; } = waveHost;
+        public AcrylicToastHost FadeToast { get; } = fadeToast;
+        public FrameworkElement ControlsRow { get; } = controlsRow;
+        public RoundedButton FadeInButton { get; } = fadeInButton;
+        public RoundedButton FadeOutButton { get; } = fadeOutButton;
+        public RoundedButton MinButton { get; } = minButton;
+        public RoundedButton MaxButton { get; } = maxButton;
+        public MonitorLatchButton SoloButton { get; } = soloButton;
+        public MonitorLatchButton MuteButton { get; } = muteButton;
+    }
+}

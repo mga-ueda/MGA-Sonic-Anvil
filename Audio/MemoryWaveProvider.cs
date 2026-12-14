@@ -278,6 +278,9 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     private volatile int _gaplessAdvancePending;
     private volatile bool _gaplessArmed;
     private AudioDocument? _boundDocument;
+    /// <summary>Interactive Music Checker。非 null のときソースはミキサー加算。</summary>
+    private LayerMusicMixer? _layerMixer;
+    private float[] _layerMixScratch = [];
     private float[] _streamFrame = [];
     private float[] _streamCached = [];
     private long _streamCachedAt = -1;
@@ -919,10 +922,11 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
             DisposeStreamNoLock();
             ClearGaplessNoLock();
             NoteGaplessAdvancedNoLock(null);
+            _layerMixer = null;
             _boundDocument = document;
             NotePlaybackDocumentNoLock(previous, document);
             _samples = document.Interleaved;
-            _usedSamples = Math.Clamp(document.SampleCount, 0, _samples.Length);
+            _usedSamples = ResolveUsedSamplesNoLock(document);
             _channels = Math.Max(1, document.Channels);
             _sourceRate = Math.Max(1, document.SampleRate);
             ApplyOutputConfig();
@@ -964,6 +968,63 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         }
     }
 
+    /// <summary>
+    /// Interactive Music Checker。ミキサーを載せてホスト無音ドキュメントを Bind する。
+    /// </summary>
+    public void BindLayers(
+        LayerMusicMixer mixer,
+        long startFrame,
+        bool loop,
+        WaveSelection? playRange = null,
+        Func<long, float>? frameGain = null,
+        bool allowBeforePlayWindowStart = false)
+    {
+        ArgumentNullException.ThrowIfNull(mixer);
+        var host = mixer.CreateHostDocument();
+        // 全尺ループ時は明示的な再生窓を渡す（null だと ApplyPlayWindow がループを落とす）。
+        WaveSelection? range = playRange is { IsEmpty: false } window
+            ? window
+            : loop
+                ? new WaveSelection(0, Math.Max(0, mixer.TimelineFrames))
+                : null;
+        Bind(host, startFrame, range, loop, frameGain, allowBeforePlayWindowStart);
+        lock (_gate)
+        {
+            _layerMixer = mixer;
+            var ch = Math.Max(1, mixer.Channels);
+            var frames = Math.Max(0, mixer.TimelineFrames);
+            var samples = frames * (long)ch;
+            _usedSamples = samples > int.MaxValue ? int.MaxValue : (int)samples;
+            _channels = ch;
+            if (_layerMixScratch.Length < ch)
+            {
+                _layerMixScratch = new float[ch];
+            }
+
+            ApplyPlayWindowNoLock(range, loop);
+            Ended = false;
+        }
+    }
+
+    public void ClearLayers()
+    {
+        lock (_gate)
+        {
+            _layerMixer = null;
+        }
+    }
+
+    public bool HasLayerMixer
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _layerMixer is not null;
+            }
+        }
+    }
+
     /// <summary>プレイヤー用。ファイルをストリーム再生する。呼び出し側が開いた source の所有権を移す。</summary>
     public void BindStream(
         AudioStreamSource source,
@@ -980,6 +1041,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
             var previous = _boundDocument;
             DisposeStreamNoLock();
             _stream = source;
+            _layerMixer = null;
             _boundDocument = document;
             NotePlaybackDocumentNoLock(previous, document);
             _samples = [];
@@ -1897,7 +1959,10 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         lock (_gate)
         {
             var frames = UsedFrameCountNoLock(Math.Max(1, _channels));
-            ApplyPlayWindowNoLock(Mp3Gapless.ResolveWindow(_boundDocument, frames, playRange), loop);
+            var window = _layerMixer is not null
+                ? playRange
+                : Mp3Gapless.ResolveWindow(_boundDocument, frames, playRange);
+            ApplyPlayWindowNoLock(window, loop);
 
             // 再生ウィンドウが変わったら進行中の Exit は止める（-E 区間は呼び出し側が再設定する）。
             _exitPlaying = false;
@@ -1905,8 +1970,24 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         }
     }
 
+    private static int ResolveUsedSamplesNoLock(AudioDocument document)
+    {
+        var count = document.SampleCount;
+        if (count > int.MaxValue)
+        {
+            count = int.MaxValue;
+        }
+
+        if (document.IsStreamPlayback)
+        {
+            return Math.Max(0, count);
+        }
+
+        return Math.Clamp(count, 0, document.Interleaved.Length);
+    }
+
     private int UsedSampleCountNoLock() =>
-        _stream is not null
+        _stream is not null || _layerMixer is not null
             ? Math.Max(0, _usedSamples)
             : Math.Clamp(_usedSamples, 0, _samples.Length);
 
@@ -1924,7 +2005,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         }
         else
         {
-            _loop = false;
+            _loop = loop && _layerMixer is not null;
             _loopStart = 0;
             _playEnd = used;
         }

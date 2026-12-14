@@ -1744,6 +1744,13 @@ internal sealed partial class PlaybackSampleProvider
         int frameCount)
     {
         var frame = (long)Math.Floor(sourceFrame);
+        if (_layerMixer is { } layers)
+        {
+            // ホスト無音バッファではなくレイヤー加算。端数は切り捨てで十分。
+            layers.MixFrame(frame, dest[..srcCh]);
+            return;
+        }
+
         if (_loopFadePreview is { } preview
             && preview.TryCrossfadeMix(
                 frame,
@@ -1984,7 +1991,8 @@ internal sealed partial class PlaybackSampleProvider
         return true;
     }
 
-    private bool SilentSkipArmedNoLock() => _silentSkip && !_silentSkipIdleLoop;
+    private bool SilentSkipArmedNoLock() =>
+        _silentSkip && !_silentSkipIdleLoop && _layerMixer is null;
 
     private void ApplySilentSkipJump(long frame, int srcCh, bool wrapped)
     {
@@ -2129,6 +2137,19 @@ internal sealed partial class PlaybackSampleProvider
             return;
         }
 
+        if (_layerMixer is { } layers)
+        {
+            if (_layerMixScratch.Length < srcCh)
+            {
+                _layerMixScratch = new float[srcCh];
+            }
+
+            var mixed = _layerMixScratch.AsSpan(0, srcCh);
+            layers.MixFrame(sourceFrame, mixed);
+            EmitFrame(buffer, offset, writtenFrames, outCh, mixed, gain, sourceFrame);
+            return;
+        }
+
         var source = _samples.AsSpan(sourceIndex, srcCh);
         EmitFrame(buffer, offset, writtenFrames, outCh, source, gain, sourceFrame);
     }
@@ -2165,7 +2186,11 @@ internal sealed partial class PlaybackSampleProvider
         bool mixClicks = true)
     {
         gain *= _shuttleOutputGain;
-        source = ApplySolo(source);
+        // レイヤーミックスは編集ソロで潰さない。メーター／アナライザは出力バッファを見る。
+        if (_layerMixer is null)
+        {
+            source = ApplySolo(source);
+        }
         var playGain = _monitorDim ? gain * _monitorDimLinear : gain;
         if (_directRoute)
         {

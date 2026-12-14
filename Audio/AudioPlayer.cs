@@ -542,6 +542,49 @@ internal sealed class AudioPlayer : IDisposable
         EnsureDeviceMatchesProvider();
     }
 
+    /// <summary>
+    /// Interactive Music Checker。ギャップレス／ストリームは使わない。
+    /// VST はレーンごとではなく、ミックス後の出力チェーン（<see cref="VstInserts"/>）で掛かる。
+    /// </summary>
+    public void PrepareLayers(
+        LayerMusicMixer mixer,
+        long startFrame,
+        bool loop,
+        WaveSelection? playRange = null,
+        Func<long, float>? frameGain = null,
+        bool allowBeforePlayWindowStart = false)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(mixer);
+        if (_scrubbing)
+        {
+            EndScrub();
+        }
+
+        ClearGaplessNext();
+        _provider.BindLayers(
+            mixer,
+            startFrame,
+            loop,
+            playRange,
+            frameGain,
+            allowBeforePlayWindowStart);
+        ApplyPlaybackRouting();
+        EnsureDeviceMatchesProvider();
+    }
+
+    public void ClearLayers()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _provider.ClearLayers();
+    }
+
+    public bool HasLayerMixer => !_disposed && _provider.HasLayerMixer;
+
     public bool HasGaplessArmed => _provider.HasGaplessArmed;
 
     public bool HasGaplessAdvancePending => _provider.HasGaplessAdvancePending;
