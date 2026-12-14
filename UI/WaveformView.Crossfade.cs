@@ -742,55 +742,15 @@ internal sealed partial class WaveformView
             return 0;
         }
 
-        var samples = _document.Interleaved;
-        var frameCount = _document.FrameCount;
         EnsureColumnBuffers(buckets * channels);
-        var destEnd = buckets * channels;
-        for (var i = 0; i < destEnd; i++)
-        {
-            _columnMins[i] = float.MaxValue;
-            _columnMaxs[i] = float.MinValue;
-        }
-
-        for (var i = 0; i < buckets; i++)
-        {
-            var f0 = startFrame + i * rangeFrames / buckets;
-            var f1 = startFrame + (i + 1) * rangeFrames / buckets;
-            if (f1 <= f0)
-            {
-                f1 = f0 + 1;
-            }
-
-            f0 = Math.Clamp(f0, 0, frameCount);
-            f1 = Math.Clamp(f1, f0, frameCount);
-            var dest = i * channels;
-            for (var frame = f0; frame < f1; frame++)
-            {
-                var src = (int)frame * channels;
-                for (var ch = 0; ch < channels; ch++)
-                {
-                    var sample = samples[src + ch];
-                    if (sample < _columnMins[dest + ch])
-                    {
-                        _columnMins[dest + ch] = sample;
-                    }
-
-                    if (sample > _columnMaxs[dest + ch])
-                    {
-                        _columnMaxs[dest + ch] = sample;
-                    }
-                }
-            }
-        }
-
-        for (var i = 0; i < destEnd; i++)
-        {
-            if (_columnMins[i] > _columnMaxs[i])
-            {
-                _columnMins[i] = 0;
-                _columnMaxs[i] = 0;
-            }
-        }
+        WaveformRasterPeaks.FillFromInterleaved(
+            _document.Interleaved,
+            channels,
+            startFrame,
+            endFrame,
+            buckets,
+            _columnMins,
+            _columnMaxs);
 
         return buckets;
     }

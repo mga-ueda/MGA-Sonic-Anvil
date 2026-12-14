@@ -327,70 +327,30 @@ internal sealed partial class WaveformView
 
         var usePreview = HasMatchingPreviewSamples;
         var samples = usePreview ? _previewSamples! : document.Interleaved;
-        var frameCount = usePreview
-            ? samples.Length / Math.Max(1, _previewSampleChannels)
-            : document.FrameCount;
-        var destBase = destColumn * channels;
-        var destEnd = destBase + buckets * channels;
         var draft = !usePreview && _crossfadeDraft is { IsActive: true } active ? active : null;
         var fade = draft is not null ? LoopFadePreview.From(draft) : default;
-        for (var i = destBase; i < destEnd; i++)
+
+        // プレビュー差し替え PCM／ミュート gain／クロスフェード下書きサンプルのすり替えは
+        // 共有スキャンループへ変換関数として差し込み、走査自体は WaveformRasterPeaks に委ねる。
+        float ApplyWaveformViewGain(long frame, int ch, float raw)
         {
-            _columnMins[i] = float.MaxValue;
-            _columnMaxs[i] = float.MinValue;
+            var sample = draft is not null && TryGetCrossfadeBaseDisplaySample(frame, ch, fade, out var preview)
+                ? preview
+                : raw;
+            var gain = usePreview ? 1f : PreviewGain(frame);
+            return sample * (IsLaneMuted(ch) ? 1f : gain);
         }
 
-        for (var i = 0; i < buckets; i++)
-        {
-            var f0 = startFrame + i * rangeFrames / buckets;
-            var f1 = startFrame + (i + 1) * rangeFrames / buckets;
-            if (f1 <= f0)
-            {
-                f1 = f0 + 1;
-            }
-
-            f0 = Math.Clamp(f0, 0, frameCount);
-            f1 = Math.Clamp(f1, f0, frameCount);
-            var dest = destBase + i * channels;
-            for (var frame = f0; frame < f1; frame++)
-            {
-                var src = (int)frame * channels;
-                var gain = usePreview ? 1f : PreviewGain(frame);
-                for (var ch = 0; ch < channels; ch++)
-                {
-                    float sample;
-                    if (draft is not null
-                        && TryGetCrossfadeBaseDisplaySample(frame, ch, fade, out var preview))
-                    {
-                        sample = preview;
-                    }
-                    else
-                    {
-                        sample = samples[src + ch];
-                    }
-
-                    sample *= IsLaneMuted(ch) ? 1f : gain;
-                    if (sample < _columnMins[dest + ch])
-                    {
-                        _columnMins[dest + ch] = sample;
-                    }
-
-                    if (sample > _columnMaxs[dest + ch])
-                    {
-                        _columnMaxs[dest + ch] = sample;
-                    }
-                }
-            }
-        }
-
-        for (var i = destBase; i < destEnd; i++)
-        {
-            if (_columnMins[i] > _columnMaxs[i])
-            {
-                _columnMins[i] = 0;
-                _columnMaxs[i] = 0;
-            }
-        }
+        WaveformRasterPeaks.FillFromInterleaved(
+            samples,
+            channels,
+            startFrame,
+            endFrame,
+            buckets,
+            _columnMins,
+            _columnMaxs,
+            destColumn,
+            ApplyWaveformViewGain);
 
         return buckets;
     }

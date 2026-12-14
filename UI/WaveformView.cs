@@ -205,11 +205,8 @@ internal sealed partial class WaveformView : Grid
     private readonly TextBlock _loadingLabel = new();
     private readonly List<(WaveMarker Marker, Rect Flag)> _markerFlags = [];
     private readonly List<(WaveSelection Range, long Frame, Rect Flag)> _regionFlags = [];
-    private readonly HashSet<long> _selectedMarkerFrames = [];
+    private readonly TimelineSelectionModel _timelineSelection = new();
     private readonly HashSet<RegionEdge> _selectedRegionEdges = [];
-    private bool _loopStartSelected;
-    private bool _loopEndSelected;
-    private long? _markerSelectAnchor;
     private bool _markerDragging;
     private bool _markerDragMoved;
     private long _markerDragPrimaryOrigin;
@@ -575,7 +572,6 @@ internal sealed partial class WaveformView : Grid
             // 前ファイルの緑／赤重ね・帯差分・パッチ用キャッシュを破棄。
             DiscardCrossfadeRenderCaches();
             ClearTimelineSelection(refresh: false);
-            _markerSelectAnchor = null;
             _keyboardSelectAnchor = null;
             _spectrogram.InvalidateCache();
             _loudness.Invalidate();
@@ -975,7 +971,7 @@ internal sealed partial class WaveformView : Grid
     /// </summary>
     public bool ScrubPlayheadFollowsAudio { get; set; }
 
-    public IReadOnlyCollection<long> SelectedMarkerFrames => _selectedMarkerFrames;
+    public IReadOnlyCollection<long> SelectedMarkerFrames => _timelineSelection.SelectedMarkerFrames;
 
     public bool HasPlayerScratchMarkers => UsesPlayerScratch && ScratchCues.HasMarkers;
 
@@ -986,7 +982,7 @@ internal sealed partial class WaveformView : Grid
     public void ClearPlayerScratchAll()
     {
         ScratchHistory.Clear();
-        if (!ScratchCues.HasAny && _selectedMarkerFrames.Count == 0)
+        if (!ScratchCues.HasAny && !_timelineSelection.HasSelectedMarkers)
         {
             return;
         }
@@ -1098,7 +1094,7 @@ internal sealed partial class WaveformView : Grid
         ScratchHistory.Push(before, ScratchCues);
         foreach (var frame in frames)
         {
-            _selectedMarkerFrames.Remove(frame);
+            _timelineSelection.RemoveMarker(frame);
         }
 
         InvalidateStaticLayer();
@@ -1158,7 +1154,7 @@ internal sealed partial class WaveformView : Grid
 
     public void RestoreSelectedMarkers(IEnumerable<long> frames)
     {
-        _selectedMarkerFrames.Clear();
+        _timelineSelection.ClearMarkersOnly();
         if (_document is not null)
         {
             foreach (var frame in frames)
@@ -1167,7 +1163,7 @@ internal sealed partial class WaveformView : Grid
                     ? ScratchCues.HasMarkerAt(frame)
                     : _document.HasMarkerAt(frame))
                 {
-                    _selectedMarkerFrames.Add(frame);
+                    _timelineSelection.AddMarker(frame);
                 }
             }
         }
@@ -1175,7 +1171,7 @@ internal sealed partial class WaveformView : Grid
         InvalidateStaticLayer();
     }
 
-    public bool HasSelectedMarkers => _selectedMarkerFrames.Count > 0;
+    public bool HasSelectedMarkers => _timelineSelection.HasSelectedMarkers;
 
     public bool HasSelectedRegions => _selectedRegionEdges.Count > 0;
 
@@ -1211,10 +1207,10 @@ internal sealed partial class WaveformView : Grid
             return false;
         }
 
-        var markerOrigins = _selectedMarkerFrames.OrderBy(frame => frame).ToArray();
+        var markerOrigins = _timelineSelection.SelectedMarkerFrames.OrderBy(frame => frame).ToArray();
         var regionOrigins = _selectedRegionEdges.ToArray();
-        var loopStart = _loopStartSelected;
-        var loopEnd = _loopEndSelected;
+        var loopStart = _timelineSelection.LoopStartSelected;
+        var loopEnd = _timelineSelection.LoopEndSelected;
         var loopOrigin = _document.SampleLoop;
         var selectionBefore = _document.Selection;
         var follow = IsSelectedTimelineFrame(_playheadFrame);
@@ -1226,8 +1222,8 @@ internal sealed partial class WaveformView : Grid
 
         RemapSelectedMarkerFrames(markerOrigins, applied);
         RemapSelectedRegionEdges(regionOrigins, applied);
-        _loopStartSelected = loopStart;
-        _loopEndSelected = loopEnd;
+        _timelineSelection.LoopStartSelected = loopStart;
+        _timelineSelection.LoopEndSelected = loopEnd;
         if (follow)
         {
             var next = _playheadFrame + applied;
@@ -1260,11 +1256,9 @@ internal sealed partial class WaveformView : Grid
             return false;
         }
 
-        _selectedMarkerFrames.Clear();
+        _timelineSelection.ClearMarkersOnly();
         _selectedRegionEdges.Clear();
-        _loopStartSelected = true;
-        _loopEndSelected = true;
-        _markerSelectAnchor = _document.SampleLoop.StartFrame;
+        _timelineSelection.SetLoopEdges(true, true, _document.SampleLoop.StartFrame);
         InvalidateStaticLayer();
         MarkersChanged?.Invoke(this, EventArgs.Empty);
         return true;
@@ -2826,10 +2820,8 @@ internal sealed partial class WaveformView : Grid
     private bool ClearTimelineSelection(bool refresh)
     {
         var changed = HasTimelineDragSelection();
-        _selectedMarkerFrames.Clear();
+        _timelineSelection.Clear();
         _selectedRegionEdges.Clear();
-        _loopStartSelected = false;
-        _loopEndSelected = false;
         if (changed && refresh)
         {
             InvalidateStaticLayer();
@@ -2843,10 +2835,8 @@ internal sealed partial class WaveformView : Grid
     {
         if (!additive)
         {
-            _selectedMarkerFrames.Clear();
+            _timelineSelection.Clear();
             _selectedRegionEdges.Clear();
-            _loopStartSelected = false;
-            _loopEndSelected = false;
         }
 
         if (_document is not null)
@@ -2855,10 +2845,10 @@ internal sealed partial class WaveformView : Grid
             {
                 if (HasEffectiveMarkerAt(frame))
                 {
-                    _selectedMarkerFrames.Add(frame);
+                    _timelineSelection.AddMarker(frame);
                     if (!additive)
                     {
-                        _markerSelectAnchor = frame;
+                        _timelineSelection.SetAnchor(frame);
                     }
                 }
             }
@@ -2880,28 +2870,28 @@ internal sealed partial class WaveformView : Grid
             return;
         }
 
-        var changed = _selectedMarkerFrames.RemoveWhere(frame => !HasEffectiveMarkerAt(frame)) > 0;
-        if (_markerSelectAnchor is long anchor && !HasEffectiveMarkerAt(anchor)
+        var changed = _timelineSelection.RemoveWhere(frame => !HasEffectiveMarkerAt(frame)) > 0;
+        if (_timelineSelection.Anchor is long anchor && !HasEffectiveMarkerAt(anchor)
             && !IsSelectedRegionOrLoopFrame(anchor))
         {
-            _markerSelectAnchor = null;
+            _timelineSelection.SetAnchor(null);
         }
 
         if (!UsesPlayerScratch)
         {
             changed |= _selectedRegionEdges.RemoveWhere(edge => !_document.Regions.Contains(edge.Range)) > 0;
-            if ((_loopStartSelected || _loopEndSelected) && _document.SampleLoop.IsEmpty)
+            if ((_timelineSelection.LoopStartSelected || _timelineSelection.LoopEndSelected) && _document.SampleLoop.IsEmpty)
             {
-                _loopStartSelected = false;
-                _loopEndSelected = false;
+                _timelineSelection.LoopStartSelected = false;
+                _timelineSelection.LoopEndSelected = false;
                 changed = true;
             }
         }
-        else if (_selectedRegionEdges.Count > 0 || _loopStartSelected || _loopEndSelected)
+        else if (_selectedRegionEdges.Count > 0 || _timelineSelection.LoopStartSelected || _timelineSelection.LoopEndSelected)
         {
             _selectedRegionEdges.Clear();
-            _loopStartSelected = false;
-            _loopEndSelected = false;
+            _timelineSelection.LoopStartSelected = false;
+            _timelineSelection.LoopEndSelected = false;
             changed = true;
         }
 
@@ -2976,21 +2966,14 @@ internal sealed partial class WaveformView : Grid
             return false;
         }
 
-        _selectedMarkerFrames.Clear();
-        foreach (var frame in markers)
-        {
-            _selectedMarkerFrames.Add(frame);
-        }
-
+        _timelineSelection.ReplaceMarkers(markers);
         _selectedRegionEdges.Clear();
         foreach (var edge in regionEdges)
         {
             _selectedRegionEdges.Add(edge);
         }
 
-        _loopStartSelected = loopStart;
-        _loopEndSelected = loopEnd;
-        _markerSelectAnchor = playhead;
+        _timelineSelection.SetLoopEdges(loopStart, loopEnd, playhead);
         InvalidateStaticLayer();
         MarkersChanged?.Invoke(this, EventArgs.Empty);
         return true;
@@ -3506,8 +3489,8 @@ internal sealed partial class WaveformView : Grid
         IReadOnlyList<long> frames = [];
         if (hitMarker)
         {
-            frames = _selectedMarkerFrames.Contains(marker.Frame) && _selectedMarkerFrames.Count > 1
-                ? _selectedMarkerFrames.ToArray()
+            frames = _timelineSelection.ContainsMarker(marker.Frame) && _timelineSelection.SelectedMarkerFrames.Count > 1
+                ? _timelineSelection.SelectedMarkerFrames.ToArray()
                 : [marker.Frame];
         }
 
@@ -6666,7 +6649,7 @@ internal sealed partial class WaveformView : Grid
                 continue;
             }
 
-            var selected = _selectedMarkerFrames.Contains(marker.Frame);
+            var selected = _timelineSelection.ContainsMarker(marker.Frame);
             var idText = GetMarkerLabel(marker.Id.ToString(CultureInfo.InvariantCulture), pixelsPerDip);
             var padX = FlagPadX;
             var growLeft = MarkerFlagGrowsLeft(marker.Frame, _document.FrameCount);
@@ -6787,9 +6770,9 @@ internal sealed partial class WaveformView : Grid
         {
             frame = _playheadFrame;
         }
-        else if (_selectedMarkerFrames.Count == 1)
+        else if (_timelineSelection.SelectedMarkerFrames.Count == 1)
         {
-            foreach (var selected in _selectedMarkerFrames)
+            foreach (var selected in _timelineSelection.SelectedMarkerFrames)
             {
                 frame = selected;
                 break;
@@ -6958,26 +6941,26 @@ internal sealed partial class WaveformView : Grid
 
         if (control)
         {
-            if (!_selectedMarkerFrames.Add(marker.Frame))
+            if (!_timelineSelection.AddMarker(marker.Frame))
             {
-                _selectedMarkerFrames.Remove(marker.Frame);
+                _timelineSelection.RemoveMarker(marker.Frame);
             }
 
-            _markerSelectAnchor = marker.Frame;
+            _timelineSelection.SetAnchor(marker.Frame);
             InvalidateStaticLayer();
             MarkersChanged?.Invoke(this, EventArgs.Empty);
             return;
         }
 
-        if (!_selectedMarkerFrames.Contains(marker.Frame))
+        if (!_timelineSelection.ContainsMarker(marker.Frame))
         {
             ClearTimelineSelection(refresh: false);
-            _selectedMarkerFrames.Add(marker.Frame);
+            _timelineSelection.AddMarker(marker.Frame);
             InvalidateStaticLayer();
             MarkersChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        _markerSelectAnchor = marker.Frame;
+        _timelineSelection.SetAnchor(marker.Frame);
         if (_document is null || !HasTimelineDragSelection())
         {
             return;
@@ -7006,7 +6989,7 @@ internal sealed partial class WaveformView : Grid
         {
             if (item.Frame >= lo && item.Frame <= hi)
             {
-                _selectedMarkerFrames.Add(item.Frame);
+                _timelineSelection.AddMarker(item.Frame);
             }
         }
 
@@ -7030,12 +7013,12 @@ internal sealed partial class WaveformView : Grid
             {
                 if (loop.StartFrame >= lo && loop.StartFrame <= hi)
                 {
-                    _loopStartSelected = true;
+                    _timelineSelection.LoopStartSelected = true;
                 }
 
                 if (loop.EndFrame >= lo && loop.EndFrame <= hi)
                 {
-                    _loopEndSelected = true;
+                    _timelineSelection.LoopEndSelected = true;
                 }
             }
         }
@@ -7046,7 +7029,7 @@ internal sealed partial class WaveformView : Grid
 
     private long ResolveTimelineSelectAnchor(long fallback)
     {
-        if (_markerSelectAnchor is long stored)
+        if (_timelineSelection.Anchor is long stored)
         {
             return stored;
         }
@@ -7060,7 +7043,7 @@ internal sealed partial class WaveformView : Grid
             }
         }
 
-        foreach (var frame in _selectedMarkerFrames)
+        foreach (var frame in _timelineSelection.SelectedMarkerFrames)
         {
             Consider(frame);
         }
@@ -7072,12 +7055,12 @@ internal sealed partial class WaveformView : Grid
 
         if (_document is not null && !_document.SampleLoop.IsEmpty)
         {
-            if (_loopStartSelected)
+            if (_timelineSelection.LoopStartSelected)
             {
                 Consider(_document.SampleLoop.StartFrame);
             }
 
-            if (_loopEndSelected)
+            if (_timelineSelection.LoopEndSelected)
             {
                 Consider(_document.SampleLoop.EndFrame);
             }
@@ -7105,7 +7088,7 @@ internal sealed partial class WaveformView : Grid
                 _selectedRegionEdges.Remove(edge);
             }
 
-            _markerSelectAnchor = frame;
+            _timelineSelection.SetAnchor(frame);
             InvalidateStaticLayer();
             MarkersChanged?.Invoke(this, EventArgs.Empty);
             return;
@@ -7119,7 +7102,7 @@ internal sealed partial class WaveformView : Grid
             MarkersChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        _markerSelectAnchor = frame;
+        _timelineSelection.SetAnchor(frame);
         if (_document is null || !HasTimelineDragSelection())
         {
             return;
@@ -7150,8 +7133,8 @@ internal sealed partial class WaveformView : Grid
 
         var grip = WpfControlHelpers.FrozenBrush(Theme.Get("SampleLoopGripBrush"));
         var selected = WpfControlHelpers.FrozenBrush(Theme.Get("MarkerSelectedBorderBrush"));
-        dc.DrawRoundedRectangle(_loopStartSelected ? selected : grip, null, startHandle, radius, radius);
-        dc.DrawRoundedRectangle(_loopEndSelected ? selected : grip, null, endHandle, radius, radius);
+        dc.DrawRoundedRectangle(_timelineSelection.LoopStartSelected ? selected : grip, null, startHandle, radius, radius);
+        dc.DrawRoundedRectangle(_timelineSelection.LoopEndSelected ? selected : grip, null, endHandle, radius, radius);
     }
 
     private void BeginLoopBarInteraction(Point start)
@@ -7180,20 +7163,20 @@ internal sealed partial class WaveformView : Grid
         {
             if (isBody)
             {
-                var both = _loopStartSelected && _loopEndSelected;
-                _loopStartSelected = !both;
-                _loopEndSelected = !both;
+                var both = _timelineSelection.LoopStartSelected && _timelineSelection.LoopEndSelected;
+                _timelineSelection.LoopStartSelected = !both;
+                _timelineSelection.LoopEndSelected = !both;
             }
             else if (isStart)
             {
-                _loopStartSelected = !_loopStartSelected;
+                _timelineSelection.LoopStartSelected = !_timelineSelection.LoopStartSelected;
             }
             else
             {
-                _loopEndSelected = !_loopEndSelected;
+                _timelineSelection.LoopEndSelected = !_timelineSelection.LoopEndSelected;
             }
 
-            _markerSelectAnchor = frame;
+            _timelineSelection.SetAnchor(frame);
             InvalidateStaticLayer();
             MarkersChanged?.Invoke(this, EventArgs.Empty);
             return;
@@ -7201,19 +7184,19 @@ internal sealed partial class WaveformView : Grid
 
         // 中央＝両端、端ハンドル＝その端だけ。両方選択中に端を掴んだら片側に切り替える。
         LoopBarSelectionForPart(part, out var wantStart, out var wantEnd);
-        if (_loopStartSelected != wantStart
-            || _loopEndSelected != wantEnd
-            || _selectedMarkerFrames.Count > 0
+        if (_timelineSelection.LoopStartSelected != wantStart
+            || _timelineSelection.LoopEndSelected != wantEnd
+            || _timelineSelection.SelectedMarkerFrames.Count > 0
             || _selectedRegionEdges.Count > 0)
         {
             ClearTimelineSelection(refresh: false);
-            _loopStartSelected = wantStart;
-            _loopEndSelected = wantEnd;
+            _timelineSelection.LoopStartSelected = wantStart;
+            _timelineSelection.LoopEndSelected = wantEnd;
             InvalidateStaticLayer();
             MarkersChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        _markerSelectAnchor = frame;
+        _timelineSelection.SetAnchor(frame);
         if (!HasTimelineDragSelection())
         {
             return;
@@ -7223,19 +7206,19 @@ internal sealed partial class WaveformView : Grid
     }
 
     private bool HasTimelineDragSelection() =>
-        _selectedMarkerFrames.Count > 0
+        _timelineSelection.HasSelectedMarkers
         || _selectedRegionEdges.Count > 0
-        || _loopStartSelected
-        || _loopEndSelected;
+        || _timelineSelection.LoopStartSelected
+        || _timelineSelection.LoopEndSelected;
 
     private bool IsSelectedRegionOrLoopFrame(long frame)
     {
-        if (_loopStartSelected && _document?.SampleLoop.StartFrame == frame)
+        if (_timelineSelection.LoopStartSelected && _document?.SampleLoop.StartFrame == frame)
         {
             return true;
         }
 
-        if (_loopEndSelected && _document?.SampleLoop.EndFrame == frame)
+        if (_timelineSelection.LoopEndSelected && _document?.SampleLoop.EndFrame == frame)
         {
             return true;
         }
@@ -7265,15 +7248,15 @@ internal sealed partial class WaveformView : Grid
         _markerDragLastDelta = long.MinValue;
         _markerDragSnapHold = null;
         _markerDragPrimaryOrigin = primaryFrame;
-        _markerDragOrigins = _selectedMarkerFrames.OrderBy(frame => frame).ToArray();
+        _markerDragOrigins = _timelineSelection.SelectedMarkerFrames.OrderBy(frame => frame).ToArray();
         _scratchDragBefore = UsesPlayerScratch ? PlayerScratchSnapshot.Capture(ScratchCues) : null;
         _markerDragBefore = UsesPlayerScratch
             ? ScratchCues.SnapshotMarkers()
             : _document.SnapshotMarkers();
         _regionDragOrigins = UsesPlayerScratch ? [] : [.. _selectedRegionEdges];
         _regionsDragBefore = UsesPlayerScratch ? [] : _document.SnapshotRegions();
-        _loopDragStart = !UsesPlayerScratch && _loopStartSelected && !_document.SampleLoop.IsEmpty;
-        _loopDragEnd = !UsesPlayerScratch && _loopEndSelected && !_document.SampleLoop.IsEmpty;
+        _loopDragStart = !UsesPlayerScratch && _timelineSelection.LoopStartSelected && !_document.SampleLoop.IsEmpty;
+        _loopDragEnd = !UsesPlayerScratch && _timelineSelection.LoopEndSelected && !_document.SampleLoop.IsEmpty;
         _loopDragBefore = UsesPlayerScratch ? WaveSelection.Empty : _document.SampleLoop;
         _selectionDragBefore = _document.Selection;
         _markerDragFollowOrigin = IsSelectedTimelineFrame(_playheadFrame) ? _playheadFrame : null;
@@ -7283,7 +7266,7 @@ internal sealed partial class WaveformView : Grid
 
     private bool IsSelectedTimelineFrame(long frame)
     {
-        if (_selectedMarkerFrames.Contains(frame))
+        if (_timelineSelection.ContainsMarker(frame))
         {
             return true;
         }
@@ -7332,7 +7315,7 @@ internal sealed partial class WaveformView : Grid
             exclude.Add(frame);
         }
 
-        foreach (var frame in _selectedMarkerFrames)
+        foreach (var frame in _timelineSelection.SelectedMarkerFrames)
         {
             exclude.Add(frame);
         }
@@ -7376,8 +7359,8 @@ internal sealed partial class WaveformView : Grid
         _markerDragLastDelta = desiredDelta;
         RemapSelectedMarkerFrames(_markerDragOrigins, applied);
         RemapSelectedRegionEdges(_regionDragOrigins, applied);
-        _loopStartSelected = _loopDragStart;
-        _loopEndSelected = _loopDragEnd;
+        _timelineSelection.LoopStartSelected = _loopDragStart;
+        _timelineSelection.LoopEndSelected = _loopDragEnd;
         if (_markerDragFollowOrigin is long follow)
         {
             var next = follow + applied;
@@ -7813,8 +7796,8 @@ internal sealed partial class WaveformView : Grid
             RestoreTimelineDragOrigins();
             RemapSelectedMarkerFrames(_markerDragOrigins, 0);
             RemapSelectedRegionEdges(_regionDragOrigins, 0);
-            _loopStartSelected = _loopDragStart;
-            _loopEndSelected = _loopDragEnd;
+            _timelineSelection.LoopStartSelected = _loopDragStart;
+            _timelineSelection.LoopEndSelected = _loopDragEnd;
             if (_document.Selection != _selectionDragBefore)
             {
                 _document.Selection = _selectionDragBefore;
@@ -7875,26 +7858,8 @@ internal sealed partial class WaveformView : Grid
         }
     }
 
-    private void RemapSelectedMarkerFrames(IReadOnlyList<long> origins, long appliedDelta)
-    {
-        if (_markerSelectAnchor is long anchor)
-        {
-            foreach (var frame in origins)
-            {
-                if (frame == anchor)
-                {
-                    _markerSelectAnchor = anchor + appliedDelta;
-                    break;
-                }
-            }
-        }
-
-        _selectedMarkerFrames.Clear();
-        foreach (var frame in origins)
-        {
-            _selectedMarkerFrames.Add(frame + appliedDelta);
-        }
-    }
+    private void RemapSelectedMarkerFrames(IReadOnlyList<long> origins, long appliedDelta) =>
+        _timelineSelection.RemapMarkers(origins, appliedDelta);
 
     private void RemapSelectedRegionEdges(IReadOnlyList<RegionEdge> origins, long appliedDelta)
     {
@@ -7919,15 +7884,15 @@ internal sealed partial class WaveformView : Grid
                 _selectedRegionEdges.Add(new RegionEdge(next, false));
             }
 
-            if (_markerSelectAnchor is long anchor)
+            if (_timelineSelection.Anchor is long anchor)
             {
                 if (pair.Value.Start && pair.Key.StartFrame == anchor)
                 {
-                    _markerSelectAnchor = pair.Key.StartFrame + appliedDelta;
+                    _timelineSelection.SetAnchor(pair.Key.StartFrame + appliedDelta);
                 }
                 else if (pair.Value.End && pair.Key.EndFrame == anchor)
                 {
-                    _markerSelectAnchor = pair.Key.EndFrame + appliedDelta;
+                    _timelineSelection.SetAnchor(pair.Key.EndFrame + appliedDelta);
                 }
             }
         }
