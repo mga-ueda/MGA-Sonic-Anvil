@@ -1499,7 +1499,9 @@ public partial class MainWindow
             // 保存は各レーン文書へ。書き出し／フォーマット変換は無効。
             EnableLayerMusicTransport(TransportCommand.Save, hasTargets);
             EnableLayerMusicTransport(TransportCommand.SaveAs, hasTargets);
-            EnableLayerMusicTransport(TransportCommand.CloseTab, true);
+            EnableLayerMusicTransport(
+                TransportCommand.CloseTab,
+                _activeSession is { } closeTarget && CanCloseLayerMusicTab(closeTarget));
             EnableLayerMusicTransport(TransportCommand.CopyAllTabTimes, true);
             foreach (var blocked in EditorModeCapabilities.LayerMusicBlockedTransport)
             {

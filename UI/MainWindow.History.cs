@@ -1131,8 +1131,14 @@ public partial class MainWindow
     private void HeaderChunkStrip_DetailChanged(object sender, EventArgs e) =>
         SyncEditorHeaderDetailPlacement();
 
-    private void TransportChromeHost_SizeChanged(object sender, SizeChangedEventArgs e) =>
+    private void TransportChromeHost_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
         SyncEditorHeaderDetailPlacement();
+        if (IsLayerMusicCheckerActive)
+        {
+            LayerMusicChecker.FitLaneControlsToHost();
+        }
+    }
 
     /// <summary>
     /// ビッグタイムコード用の左枠 MinWidth（控えめな下限のみ）。

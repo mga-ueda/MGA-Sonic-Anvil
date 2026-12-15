@@ -192,6 +192,12 @@ public partial class MainWindow
     /// <summary>閉じたら true。保存確認でキャンセルされたら false（連続クローズを中断する）。</summary>
     private bool CloseSession(DocumentSession session, bool rememberClosed = true)
     {
+        if (!CanCloseLayerMusicTab(session))
+        {
+            ShowCenterStatusToast(UiStrings.ToastLayerMusicKeepTwo);
+            return false;
+        }
+
         if (_recordSession is not null && ReferenceEquals(session, _recordSession))
         {
             StopRecording();
@@ -246,6 +252,7 @@ public partial class MainWindow
         {
             BindWorkspace(null);
             ForgetClosedDocument();
+            SyncLayerMusicAfterSessionsClosed();
             return true;
         }
 
@@ -261,6 +268,7 @@ public partial class MainWindow
         }
 
         NotifyWaveformSessionsChanged();
+        SyncLayerMusicAfterSessionsClosed();
         return true;
     }
 
@@ -401,6 +409,13 @@ public partial class MainWindow
             return true;
         }
 
+        drop = CapLayerMusicClosures(drop).ToList();
+        if (drop.Count == 0)
+        {
+            ShowCenterStatusToast(UiStrings.ToastLayerMusicKeepTwo);
+            return false;
+        }
+
         if (drop.Count == 1)
         {
             return CloseSession(drop[0], rememberClosed);
@@ -453,6 +468,7 @@ public partial class MainWindow
             BindWorkspace(null);
             ForgetClosedDocument();
             NotifyWaveformSessionsChanged();
+            SyncLayerMusicAfterSessionsClosed();
             return true;
         }
 
@@ -468,6 +484,7 @@ public partial class MainWindow
 
         SyncPlaylistSelectionLoudness();
         NotifyWaveformSessionsChanged();
+        SyncLayerMusicAfterSessionsClosed();
         return true;
     }
 
@@ -727,6 +744,13 @@ public partial class MainWindow
             return;
         }
 
+        targets = CapLayerMusicClosures(targets);
+        if (targets.Count == 0)
+        {
+            ShowCenterStatusToast(UiStrings.ToastLayerMusicKeepTwo);
+            return;
+        }
+
         // 1件は従来どおり CloseSession（Ctrl+W／タブの×）。
         if (targets.Count == 1)
         {
@@ -746,12 +770,13 @@ public partial class MainWindow
         };
 
         var canMutate = !IsUiBusy && !IsRecording;
+        var canCloseThis = canMutate && CanCloseLayerMusicTab(session);
         var index = _sessions.IndexOf(session);
         menu.Items.Add(CreateTabMenuItem(
             UiStrings.TabMenuCloseThis,
             () => CloseSession(session),
             "Ctrl+W",
-            canMutate));
+            canCloseThis));
         menu.Items.Add(CreateTabMenuItem(
             UiStrings.TabMenuCloseOthers,
             () => CloseOtherTabs(session),
@@ -1185,12 +1210,13 @@ public partial class MainWindow
 
     /// <summary>
     /// 上部タブバーの出し分け。プレイヤー最大化・動画ミニ・タイル表示中は隠す
-    /// （タイルは各ペインのファイル名帯で足りる）。
+    /// （タイルは各ペインのファイル名帯で足りる）。F3 は常に出す。
     /// </summary>
     private void SyncDocumentTabHostVisibility()
     {
-        // F3 でもエディタ同様にファイルタブ／＋を出す（持ち込みレーンと併用）。
-        var hide = IsLibraryMaximized || _videoLaunchPlacement || _tileMode;
+        // F3 はエディタ同様にファイルタブ／＋を出す（持ち込みレーンと併用。タイル中でも隠さない）。
+        var hide = !IsLayerMusicCheckerActive
+            && (IsLibraryMaximized || _videoLaunchPlacement || _tileMode);
         var next = hide ? Visibility.Collapsed : Visibility.Visible;
         if (DocumentTabHost.Visibility != next)
         {
@@ -1463,6 +1489,7 @@ public partial class MainWindow
             }
         };
 
+        var canClose = CanCloseLayerMusicTab(session);
         var close = new TextBlock
         {
             Text = "×",
@@ -1471,7 +1498,9 @@ public partial class MainWindow
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
             Foreground = (Brush)FindResource("MutedForeBrush"),
-            Cursor = Cursors.Hand,
+            Cursor = canClose ? Cursors.Hand : Cursors.Arrow,
+            Opacity = canClose ? 1 : 0.35,
+            IsHitTestVisible = canClose,
         };
         close.MouseLeftButtonUp += (_, e) =>
         {
@@ -1498,7 +1527,14 @@ public partial class MainWindow
             if (e.ChangedButton == MouseButton.Middle)
             {
                 e.Handled = true;
-                CloseSession(session);
+                if (CanCloseLayerMusicTab(session))
+                {
+                    CloseSession(session);
+                }
+                else
+                {
+                    ShowCenterStatusToast(UiStrings.ToastLayerMusicKeepTwo);
+                }
             }
         };
         border.MouseRightButtonUp += (_, e) =>

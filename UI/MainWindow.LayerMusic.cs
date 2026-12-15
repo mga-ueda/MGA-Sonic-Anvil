@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using MgaSonicAnvil.Audio;
 using MgaSonicAnvil.Config;
@@ -47,7 +48,7 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// 選択順の音声を最大 4 本ステージする。0 本ならトーストして false。
+    /// 選択順の音声を最大 <see cref="LayerMusicMixer.MaxSlots"/> 本ステージする。0 本ならトーストして false。
     /// </summary>
     private bool TryStageLayerMusicSessions(out bool truncated)
     {
@@ -143,10 +144,10 @@ public partial class MainWindow
             return false;
         }
 
-        // 簡易表示スタブ（Deferred）も持ち込み可。ストリーム専用は不可。
-        if (session.Document.IsDeferredLoad)
+        // 簡易表示スタブ／ストリーム再生（MP3 等）は入場時にフル PCM 化して持ち込む。
+        if (session.Document.IsDeferredLoad || session.Document.IsStreamPlayback)
         {
-            return true;
+            return !string.IsNullOrWhiteSpace(session.Document.SourcePath);
         }
 
         return HasLayerMusicPcm(session.Document) || !session.Document.IsStreamPlayback;
@@ -266,6 +267,176 @@ public partial class MainWindow
         RefreshTabHeaders();
         RefreshStatus();
         RefreshHistoryStrip();
+        RefreshTransportCommandsEnabled();
+    }
+
+    /// <summary>
+    /// F3 持ち込みタブを閉じられるか。最低 2 本残すため、持ち込みが 3 本以上のときだけ可。
+    /// 持ち込み以外のタブは常に可。
+    /// </summary>
+    private bool CanCloseLayerMusicTab(DocumentSession session)
+    {
+        if (!IsLayerMusicCheckerActive || !IsLayerMusicEnterSession(session))
+        {
+            return true;
+        }
+
+        return CountLayerMusicEnterStillOpen() >= 3;
+    }
+
+    /// <summary>F3 で閉じてもよい最大本数（持ち込みを最低 2 本残す）。</summary>
+    private int MaxLayerMusicClosures()
+    {
+        if (!IsLayerMusicCheckerActive)
+        {
+            return int.MaxValue;
+        }
+
+        return Math.Max(0, CountLayerMusicEnterStillOpen() - 2);
+    }
+
+    private bool IsLayerMusicEnterSession(DocumentSession session)
+    {
+        foreach (var enter in _layerEnterSessions)
+        {
+            if (ReferenceEquals(enter, session))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private int CountLayerMusicEnterStillOpen()
+    {
+        var n = 0;
+        foreach (var enter in _layerEnterSessions)
+        {
+            if (_sessions.Contains(enter))
+            {
+                n++;
+            }
+        }
+
+        return n;
+    }
+
+    /// <summary>
+    /// 一括閉じの対象を、F3 持ち込みが 2 本未満にならないよう間引く。
+    /// 持ち込み以外はそのまま通す。
+    /// </summary>
+    private IReadOnlyList<DocumentSession> CapLayerMusicClosures(IReadOnlyList<DocumentSession> targets)
+    {
+        if (!IsLayerMusicCheckerActive || targets.Count == 0)
+        {
+            return targets;
+        }
+
+        var maxLayerClose = MaxLayerMusicClosures();
+        var layerClosed = 0;
+        List<DocumentSession>? filtered = null;
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var session = targets[i];
+            if (!IsLayerMusicEnterSession(session))
+            {
+                continue;
+            }
+
+            if (layerClosed < maxLayerClose)
+            {
+                layerClosed++;
+                continue;
+            }
+
+            filtered ??= targets.Take(i).ToList();
+        }
+
+        if (filtered is null)
+        {
+            return targets;
+        }
+
+        for (var i = filtered.Count; i < targets.Count; i++)
+        {
+            var session = targets[i];
+            if (!IsLayerMusicEnterSession(session))
+            {
+                filtered.Add(session);
+            }
+        }
+
+        return filtered;
+    }
+
+    /// <summary>タブ閉じ後、持ち込み配列とミキサー／レーンを開いているタブに合わせる。</summary>
+    private void SyncLayerMusicAfterSessionsClosed()
+    {
+        if (!IsLayerMusicCheckerActive)
+        {
+            return;
+        }
+
+        var remaining = _layerEnterSessions.Where(s => _sessions.Contains(s)).ToArray();
+        if (remaining.Length == _layerEnterSessions.Length)
+        {
+            return;
+        }
+
+        if (remaining.Length < 2)
+        {
+            // ガードをすり抜けた場合の退避。F3 を抜けて残りタブのエディタへ。
+            _layerEnterSessions = remaining;
+            ApplyLayoutPreset(
+                _layerMusicFromLibrary ? WindowLayoutSlot.F10 : WindowLayoutSlot.F12,
+                fromUserShortcut: false);
+            return;
+        }
+
+        _layerEnterSessions = remaining;
+        var docs = remaining.Select(s => s.Document).Where(HasLayerMusicPcm).ToArray();
+        if (docs.Length < 2)
+        {
+            ApplyLayoutPreset(
+                _layerMusicFromLibrary ? WindowLayoutSlot.F10 : WindowLayoutSlot.F12,
+                fromUserShortcut: false);
+            return;
+        }
+
+        var playing = _player.IsPlaying;
+        var frame = _player.CursorFrame;
+        try
+        {
+            _layerMixer.Bind(docs);
+        }
+        catch (Exception ex)
+        {
+            ShowCenterStatusToast(ex.Message);
+            ApplyLayoutPreset(
+                _layerMusicFromLibrary ? WindowLayoutSlot.F10 : WindowLayoutSlot.F12,
+                fromUserShortcut: false);
+            return;
+        }
+
+        LayerMusicChecker.BindMixer(
+            _layerMixer,
+            remaining.Select(s => s.DisplayName).ToArray());
+        BindLayerMusicOverview();
+        frame = Math.Clamp(frame, 0, Math.Max(0, _layerMixer.TimelineFrames - 1));
+        PrepareLayerMusicAt(frame);
+        if (playing)
+        {
+            _player.Play();
+            Transport.SetPlaying(true);
+        }
+
+        SyncLayerMusicTimecode(
+            frame,
+            _layerMixer.TimelineFrames,
+            Math.Max(1, _layerMixer.SampleRate));
+        SelectLayerMusicEnterTabs();
+        LayerMusicChecker.FitLaneControlsToHost();
         RefreshTransportCommandsEnabled();
     }
 
@@ -455,9 +626,20 @@ public partial class MainWindow
             return;
         }
 
-        // 既存のフルロード経路があればそれを使う。無ければ Codec で読む。
+        // ストリーム／遅延の MP3 等も Mixer 用にフル PCM へ昇格（タグ・アートは維持）。
+        var playhead = session.PlayheadFrame;
+        var tags = session.Document.Tags;
+        var previousArt = session.Document.Artwork;
         var loaded = AudioCodec.Load(session.Document.SourcePath);
+        loaded.CursorFrame = Math.Clamp(playhead, 0, loaded.FrameCount);
+        loaded.ApplyTags(tags);
+        if (!loaded.HasArtwork && previousArt is { Length: > 0 })
+        {
+            loaded.SetArtwork(previousArt);
+        }
+
         session.ReplaceDocument(loaded);
+        session.PlayheadFrame = Math.Clamp(playhead, 0, loaded.FrameCount);
     }
 
     private void BindLayerMusicFadeBox()
@@ -499,6 +681,7 @@ public partial class MainWindow
             LayerMusicLaneControlsHost.Opacity = 0;
             LayerMusicLaneControlsHost.IsHitTestVisible = false;
             LayerMusicLaneControlsHost.Visibility = Visibility.Collapsed;
+            LayerMusicLaneControlsHost.LayoutTransform = Transform.Identity;
             return;
         }
 
@@ -513,6 +696,10 @@ public partial class MainWindow
         LayerMusicLaneControlsHost.BeginAnimation(UIElement.OpacityProperty, null);
         LayerMusicLaneControlsHost.Opacity = 1;
         LayerMusicLaneControlsHost.IsHitTestVisible = true;
+        LayerMusicChecker.FitLaneControlsToHost();
+        Dispatcher.BeginInvoke(
+            LayerMusicChecker.FitLaneControlsToHost,
+            DispatcherPriority.Loaded);
     }
 
     /// <summary>

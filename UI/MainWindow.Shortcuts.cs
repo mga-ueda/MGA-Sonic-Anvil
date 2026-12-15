@@ -977,24 +977,9 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>F3 レーン波形上のホイール拡縮（Vol. スライダーは除外）。</summary>
-    private bool IsLayerMusicWaveWheelTarget(System.Windows.DependencyObject origin)
-    {
-        if (!IsDescendantOf(origin, LayerMusicChecker))
-        {
-            return false;
-        }
-
-        for (var current = origin; current is not null; current = NextAncestor(current))
-        {
-            if (current is Slider)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    /// <summary>F3 レーン波形上のホイール拡縮。</summary>
+    private bool IsLayerMusicWaveWheelTarget(System.Windows.DependencyObject origin) =>
+        IsDescendantOf(origin, LayerMusicChecker);
 
     private void ApplyLayerMusicWheelZoom(MouseWheelEventArgs e)
     {

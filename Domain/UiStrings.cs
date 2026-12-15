@@ -553,11 +553,14 @@ internal static partial class UiStrings
         "F12：エディタモード２",
         "F12: Editor mode 2");
     public static string ToastLayerMusicNeedSelection => Get(
-        "音声ファイルを選択してから F3 を押してください（最大 4 トラック）",
-        "Select audio files, then press F3 (up to 4 tracks)");
+        "音声ファイルを選択してから F3 を押してください（最大 8 トラック）",
+        "Select audio files, then press F3 (up to 8 tracks)");
     public static string ToastLayerMusicTruncated => Get(
-        "先頭の 4 トラックだけを持ち込みました",
-        "Only the first 4 tracks were loaded");
+        "先頭の 8 トラックだけを持ち込みました",
+        "Only the first 8 tracks were loaded");
+    public static string ToastLayerMusicKeepTwo => Get(
+        "Interactive Music Checker では最低 2 トラック必要です",
+        "Interactive Music Checker needs at least 2 tracks");
     public static string LabelLayoutFullscreen => Get("全画面", "Fullscreen");
     public static string LabelLayoutFullscreenOff => Get("オフ", "Off");
     public static string LabelLayoutFullscreenOn => Get("オン", "On");

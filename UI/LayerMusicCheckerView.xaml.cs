@@ -31,14 +31,12 @@ internal partial class LayerMusicCheckerView : UserControl
     private Grid? _laneHost;
     private Panel? _laneControlsHost;
     private LayerMusicMixer? _mixer;
-    private bool _suppressVol;
     private bool _laneSeeking;
     private bool _laneSelecting;
     private long _laneAnchorFrame;
     private double _laneDragStartX;
     private WaveSelection _pointerDownSelection = WaveSelection.Empty;
     private int _fadeSeconds = 10;
-    private int _volFocusSlot;
     private double _playRatio;
     private double _viewStart;
     private double _timeZoom = 1;
@@ -74,8 +72,102 @@ internal partial class LayerMusicCheckerView : UserControl
     public void AttachLaneControlsHost(Panel host)
     {
         ArgumentNullException.ThrowIfNull(host);
-        _laneControlsHost = host;
+        if (!ReferenceEquals(_laneControlsHost, host))
+        {
+            if (_laneControlsHost is not null)
+            {
+                _laneControlsHost.SizeChanged -= LaneControlsHost_SizeChanged;
+            }
+
+            _laneControlsHost = host;
+            host.SizeChanged += LaneControlsHost_SizeChanged;
+        }
+
         MountLaneControlsRows();
+        FitLaneControlsToHost();
+    }
+
+    private void LaneControlsHost_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.HeightChanged || e.WidthChanged)
+        {
+            FitLaneControlsToHost();
+        }
+    }
+
+    /// <summary>
+    /// タイムコード右のレーン操作がトランスポート帯に収まるよう、見切れ時だけ縮小する。
+    /// </summary>
+    public void FitLaneControlsToHost()
+    {
+        if (_laneControlsHost is null)
+        {
+            return;
+        }
+
+        var visible = 0;
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            if (_slots[i].ControlsRow.Visibility == Visibility.Visible)
+            {
+                visible++;
+            }
+        }
+
+        if (visible == 0 || _laneControlsHost.Visibility != Visibility.Visible)
+        {
+            if (!ReferenceEquals(_laneControlsHost.LayoutTransform, Transform.Identity))
+            {
+                _laneControlsHost.LayoutTransform = Transform.Identity;
+            }
+
+            return;
+        }
+
+        var available = 0.0;
+        if (_laneControlsHost.Parent is FrameworkElement parent && parent.ActualHeight > 1)
+        {
+            available = parent.ActualHeight;
+        }
+        else if (_laneControlsHost.ActualHeight > 1)
+        {
+            available = _laneControlsHost.ActualHeight;
+        }
+        else
+        {
+            available = DesignMetrics.TransportChromeHeight;
+        }
+
+        var previous = _laneControlsHost.LayoutTransform;
+        _laneControlsHost.LayoutTransform = Transform.Identity;
+        _laneControlsHost.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var natural = _laneControlsHost.DesiredSize.Height;
+        if (natural < 1)
+        {
+            natural = visible * (DesignMetrics.LayerMusicLaneButtonHeight + 2);
+        }
+
+        var scale = natural <= available + 0.5 ? 1.0 : available / natural;
+        scale = Math.Clamp(scale, 0.45, 1.0);
+        if (scale >= 0.999)
+        {
+            if (!ReferenceEquals(previous, Transform.Identity))
+            {
+                _laneControlsHost.LayoutTransform = Transform.Identity;
+            }
+
+            return;
+        }
+
+        if (previous is ScaleTransform existing
+            && Math.Abs(existing.ScaleX - scale) < 0.002
+            && Math.Abs(existing.ScaleY - scale) < 0.002)
+        {
+            _laneControlsHost.LayoutTransform = previous;
+            return;
+        }
+
+        _laneControlsHost.LayoutTransform = new ScaleTransform(scale, scale);
     }
 
     public event EventHandler<double>? SeekRatioChanged;
@@ -414,22 +506,19 @@ internal partial class LayerMusicCheckerView : UserControl
         _spanOverlay?.SetTimeline(timeline);
         _spanOverlay?.SetMarkers(markers);
         PaintSelectionVisual(_scratch.Selection);
-        _suppressVol = true;
         for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
         {
             _fadeActive[i] = false;
             _fadeEffectiveSec[i] = null;
             var chrome = _slots[i];
             HideFadeToast(i, instant: true);
-            if (mixer.TryGetSlot(i, out var doc, out var fader, out var balance, out var mute, out var solo))
+            if (mixer.TryGetSlot(i, out var doc, out var fader, out _, out var mute, out var solo))
             {
                 chrome.Root.Visibility = Visibility.Visible;
                 chrome.Root.Opacity = 1;
                 chrome.NameText.Text = i < names.Count && !string.IsNullOrWhiteSpace(names[i])
                     ? names[i]
                     : SlotLabel(doc, i);
-                chrome.VolFader.Value = balance;
-                chrome.VolLabel.Text = LayerMusicMixer.FormatBalanceDb(balance);
                 SetControlsEnabled(chrome, true);
                 PaintLaneButtons(chrome, mute, solo);
                 chrome.Wave.SetDocument(doc, timeline);
@@ -443,13 +532,11 @@ internal partial class LayerMusicCheckerView : UserControl
                 chrome.Wave.SetDocument(null, 0);
                 chrome.Wave.SetSharedCues([], WaveSelection.Empty);
                 chrome.Wave.SetSelection(WaveSelection.Empty);
-                chrome.VolLabel.Text = "";
             }
 
             UpdateFaderButtons(i);
         }
 
-        _suppressVol = false;
         RelayoutSlotRows();
         UpdateAllFaderButtons();
         PushViewToChildren();
@@ -842,8 +929,6 @@ internal partial class LayerMusicCheckerView : UserControl
             chrome.Divider.SetResourceReference(Border.BackgroundProperty, "WaveZeroLineBrush");
             chrome.IndexBadge.Background = ChannelSwatch.Brush(i);
             chrome.IndexText.Foreground = Brush("ChannelLabelOnTintForeBrush");
-            chrome.VolFader.SetResourceReference(StyleProperty, "SilenceDetectRiseSliderStyle");
-            StretchSlider(chrome.VolFader);
             if (_mixer is not null && _mixer.TryGetSlot(i, out _, out _, out _, out var mute, out var solo))
             {
                 PaintLaneButtons(chrome, mute, solo);
@@ -989,28 +1074,6 @@ internal partial class LayerMusicCheckerView : UserControl
             AppSettings.LayerMusicFadeSecondsMin,
             AppSettings.LayerMusicFadeSecondsMax);
         FadeSecondsChanged?.Invoke(this, FadeSeconds);
-    }
-
-    /// <summary>Vol. を dB 単位で上下。フォーカス・レーンまたは指定スロット。</summary>
-    public void NudgeVolumeDb(double deltaDb, int? slot = null)
-    {
-        var i = slot ?? _volFocusSlot;
-        if (_mixer is null || !_mixer.TryGetSlot(i, out _, out _, out var balance, out _, out _))
-        {
-            return;
-        }
-
-        var db = LayerMusicMixer.BalanceDb(balance);
-        if (float.IsNegativeInfinity(db))
-        {
-            db = -60f;
-        }
-
-        var nextDb = db + (float)deltaDb;
-        var linear = nextDb <= -60f
-            ? 0f
-            : Math.Clamp(MathF.Pow(10f, nextDb / 20f), 0f, LayerMusicMixer.BalanceMax);
-        ApplyVolume(i, linear);
     }
 
     private void BuildSlots()
@@ -1183,47 +1246,12 @@ internal partial class LayerMusicCheckerView : UserControl
             var solo = MakeLatch("S", "LoudnessCautionBrush", () => ToggleSolo(index));
             var mute = MakeLatch("M", "LoudnessDangerBrush", () => ToggleMute(index));
 
-            foreach (var button in new FrameworkElement[] { fadeIn, fadeOut, min, max, solo, mute })
+            // MAX を MIN の左へ（左右逆）。
+            foreach (var button in new FrameworkElement[] { fadeIn, fadeOut, max, min, solo, mute })
             {
                 button.Margin = new Thickness(0, 0, 4, 0);
                 controls.Children.Add(button);
             }
-
-            var volRow = MakeVolRow(
-                out var volFader,
-                out var volLabel);
-            volRow.Width = DesignMetrics.LayerMusicVolRowWidth;
-            volRow.VerticalAlignment = VerticalAlignment.Center;
-            volRow.MouseEnter += (_, _) => _volFocusSlot = index;
-            volFader.PreviewMouseLeftButtonDown += (_, e) =>
-            {
-                if ((Keyboard.Modifiers & ModifierKeys.Control) == 0)
-                {
-                    return;
-                }
-
-                _volFocusSlot = index;
-                ApplyVolume(index, LayerMusicMixer.BalanceUnity);
-                e.Handled = true;
-            };
-            volFader.PreviewMouseWheel += (_, e) =>
-            {
-                _volFocusSlot = index;
-                var step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 1.0 : 0.5;
-                NudgeVolumeDb(e.Delta > 0 ? step : -step, index);
-                e.Handled = true;
-            };
-            volFader.ValueChanged += (_, _) =>
-            {
-                if (_suppressVol || _mixer is null)
-                {
-                    return;
-                }
-
-                ApplyVolume(index, (float)volFader.Value);
-            };
-
-            controls.Children.Add(volRow);
 
             root.Children.Add(indexBadge);
             root.Children.Add(dbScale);
@@ -1239,8 +1267,6 @@ internal partial class LayerMusicCheckerView : UserControl
                 indexText,
                 dbScale,
                 name,
-                volFader,
-                volLabel,
                 wave,
                 waveHost,
                 fadeToast,
@@ -1286,69 +1312,6 @@ internal partial class LayerMusicCheckerView : UserControl
     private Grid LaneHost =>
         _laneHost ?? throw new InvalidOperationException("Lane host is not built.");
 
-    private static Grid MakeVolRow(out Slider slider, out TextBlock labelOut)
-    {
-        var row = new Grid
-        {
-            Margin = new Thickness(0, 0, 0, 2),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
-
-        var captionBlock = new TextBlock
-        {
-            Text = "Vol.",
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = Brush("MutedForeBrush"),
-            FontSize = 11,
-        };
-        Grid.SetColumn(captionBlock, 0);
-
-        slider = new Slider
-        {
-            Minimum = 0,
-            Maximum = LayerMusicMixer.BalanceMax,
-            Value = LayerMusicMixer.BalanceUnity,
-            IsMoveToPointEnabled = true,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            FocusVisualStyle = null,
-            Cursor = Cursors.Hand,
-        };
-        slider.SetResourceReference(StyleProperty, "SilenceDetectRiseSliderStyle");
-        StretchSlider(slider);
-        Grid.SetColumn(slider, 1);
-
-        labelOut = new TextBlock
-        {
-            Margin = new Thickness(6, 0, 0, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-            FontFamily = new FontFamily("Consolas"),
-            FontSize = 11,
-            Foreground = Brush("MutedForeBrush"),
-            Text = LayerMusicMixer.FormatBalanceDb(LayerMusicMixer.BalanceUnity),
-        };
-        Grid.SetColumn(labelOut, 2);
-
-        row.Children.Add(captionBlock);
-        row.Children.Add(slider);
-        row.Children.Add(labelOut);
-        return row;
-    }
-
-    private static void StretchSlider(Slider slider)
-    {
-        slider.ClearValue(WidthProperty);
-        slider.ClearValue(MinWidthProperty);
-        slider.ClearValue(MaxWidthProperty);
-        slider.Width = double.NaN;
-        slider.MinWidth = 0;
-        slider.HorizontalAlignment = HorizontalAlignment.Stretch;
-        slider.Margin = new Thickness(0);
-    }
-
     private void RelayoutSlotRows()
     {
         var lanes = LaneHost;
@@ -1381,6 +1344,8 @@ internal partial class LayerMusicCheckerView : UserControl
         {
             lanes.RowDefinitions[0].Height = new GridLength(1, GridUnitType.Star);
         }
+
+        FitLaneControlsToHost();
     }
 
     private void ShowLaneContextMenu(Grid host, MouseButtonEventArgs e)
@@ -1938,23 +1903,6 @@ internal partial class LayerMusicCheckerView : UserControl
         }
     }
 
-    private void ApplyVolume(int slot, float linear)
-    {
-        if (_mixer is null)
-        {
-            return;
-        }
-
-        linear = Math.Clamp(linear, 0f, LayerMusicMixer.BalanceMax);
-        _mixer.SetBalance(slot, linear);
-        _suppressVol = true;
-        _slots[slot].VolFader.Value = linear;
-        _suppressVol = false;
-        _slots[slot].VolLabel.Text = LayerMusicMixer.FormatBalanceDb(linear);
-        _volFocusSlot = slot;
-        SlotStateChanged?.Invoke(this, EventArgs.Empty);
-    }
-
     private static RoundedButton MakeActionButton(string content, Action click, bool accent)
     {
         var button = new RoundedButton
@@ -2015,7 +1963,6 @@ internal partial class LayerMusicCheckerView : UserControl
         chrome.FadeOutButton.IsEnabled = on;
         chrome.MaxButton.IsEnabled = on;
         chrome.MinButton.IsEnabled = on;
-        chrome.VolFader.IsEnabled = on;
     }
 
     private void UpdateAllFaderButtons()
@@ -2247,8 +2194,6 @@ internal partial class LayerMusicCheckerView : UserControl
         TextBlock indexText,
         LayerMusicDbScale dbScale,
         TextBlock nameText,
-        Slider volFader,
-        TextBlock volLabel,
         LayerMusicWaveStrip wave,
         Grid waveHost,
         AcrylicToastHost fadeToast,
@@ -2266,8 +2211,6 @@ internal partial class LayerMusicCheckerView : UserControl
         public TextBlock IndexText { get; } = indexText;
         public LayerMusicDbScale DbScale { get; } = dbScale;
         public TextBlock NameText { get; } = nameText;
-        public Slider VolFader { get; } = volFader;
-        public TextBlock VolLabel { get; } = volLabel;
         public LayerMusicWaveStrip Wave { get; } = wave;
         public Grid WaveHost { get; } = waveHost;
         public AcrylicToastHost FadeToast { get; } = fadeToast;

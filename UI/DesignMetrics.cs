@@ -544,13 +544,10 @@ internal static class DesignMetrics
     public static double LayerMusicOverviewLeftWidth =>
         LayerMusicLaneIndexColumnWidth + LayerMusicDbScaleColumnWidth;
 
-    /// <summary>F3 レーン Vol. 行の幅（ラベル＋フェーダー＋dB。旧 120 の 4 倍）。</summary>
-    public static double LayerMusicVolRowWidth => From96(480);
+    /// <summary>F3 レーン操作行の目安幅（タイムコード右帯・ボタン 6）。</summary>
+    public static double LayerMusicLaneControlsWidth => From96(388);
 
-    /// <summary>F3 レーン操作行の目安幅（タイムコード右帯・ボタン 6＋Vol）。</summary>
-    public static double LayerMusicLaneControlsWidth => From96(868);
-
-    /// <summary>F3 レーン操作ボタンの幅（IN/OUT/MIN/MAX/S/M 共通）。</summary>
+    /// <summary>F3 レーン操作ボタンの幅（IN/OUT/MAX/MIN/S/M 共通）。</summary>
     public static double LayerMusicLaneButtonWidth => From96(44);
 
     /// <summary>F3 レーン操作ボタンの高さ（共通）。</summary>
