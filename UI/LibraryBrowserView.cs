@@ -5600,6 +5600,65 @@ internal sealed partial class LibraryBrowserView : UserControl
         return false;
     }
 
+    /// <summary>
+    /// キャレット行と同じ拡張子の行だけを選ぶ（大文字小文字は区別しない）。
+    /// </summary>
+    public void SelectSameExtensionRows()
+    {
+        if (!CanSelectSameExtensionRows())
+        {
+            return;
+        }
+
+        var files = SnapshotPlaylistFiles();
+        var caret = ResolvePlaylistCaretRow() ?? files[0];
+        var extension = Path.GetExtension(caret.Name);
+
+        LibraryFileRow? last = null;
+        var firstIndex = -1;
+        _syncing = true;
+        SuspendPlaylistSelectionNotify();
+        try
+        {
+            ClearPlaylistRowSelectionFlags();
+            for (var i = 0; i < files.Count; i++)
+            {
+                var row = files[i];
+                if (!string.Equals(Path.GetExtension(row.Name), extension, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                SetPlaylistRowSelected(row, true);
+                last = row;
+                if (firstIndex < 0)
+                {
+                    firstIndex = i;
+                }
+            }
+
+            if (last is null || firstIndex < 0)
+            {
+                return;
+            }
+
+            _playlistRangeCaretIndex = -1;
+            SyncPlaylistCaretToGrid(last);
+            _anchorIndex = firstIndex;
+            PinSelectionCurrent();
+        }
+        finally
+        {
+            _syncing = false;
+            ResumePlaylistSelectionNotify();
+        }
+
+        FocusList();
+    }
+
+    /// <summary>プレイリストに行があるときだけ同拡張子選択できる。</summary>
+    public bool CanSelectSameExtensionRows() => SnapshotPlaylistFiles().Count > 0;
+
     public void ApplyLocalizedText()
     {
         _groupLabel.Text = UiStrings.LibraryGroupLabel;

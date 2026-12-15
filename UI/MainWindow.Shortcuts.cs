@@ -3054,6 +3054,20 @@ public partial class MainWindow
                 return true;
             }
 
+            // Alt＋テンキー +: キャレットと同じ拡張子を全選択。
+            if (LibraryPlayerMode.IsSelectSameExtension(key, modifiers)
+                && !IsLibraryExplorerFocused
+                && !IsLibraryFavoritesFocused)
+            {
+                if (BlocksPlaylistMutationWhileChromeHidden())
+                {
+                    return true;
+                }
+
+                LibraryBrowser.SelectSameExtensionRows();
+                return true;
+            }
+
             if (key == Key.C && modifiers == ModifierKeys.Control)
             {
                 LibraryBrowser.CopySelected();

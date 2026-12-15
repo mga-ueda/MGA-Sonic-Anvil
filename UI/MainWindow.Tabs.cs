@@ -1083,7 +1083,7 @@ public partial class MainWindow
     {
         var selected = HasTabSelection ? SelectedTabsInOrder() : null;
         // コピーはプレイヤー／エディタ共通の解決（プレイリスト複数選択を落とさない）。
-        var pathTargets = ResolvePathCopySessions();
+        var pathTargets = ResolveSelectedOrActiveSessions();
         if (pathTargets.Length == 0)
         {
             pathTargets = [session];

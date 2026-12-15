@@ -1193,6 +1193,9 @@ public partial class MainWindow
                 && (IsLibraryMaximized
                     ? LibraryBrowser.CanSelectSameColorRows()
                     : CanSelectSameColorTabs()),
+            CanSelectSameExtension = !layerMusic
+                && IsLibraryMaximized
+                && LibraryBrowser.CanSelectSameExtensionRows(),
             VideoMini = IsVideoMiniPlayerActive(),
             MinimalChrome = _activeLayoutSlot == WindowLayoutSlot.F9,
             CanToggleVideoMini = !browsePreview
@@ -1271,6 +1274,10 @@ public partial class MainWindow
                 && !layerMusic
                 && (!IsLibraryMaximized
                     || LibraryPlayerMode.HasMp3ExportCandidate(ResolvePlaylistLoudnessMatchTargets())),
+            CanConvertToWave = !browsePreview
+                && !layerMusic
+                && (!IsLibraryMaximized
+                    || LibraryPlayerMode.HasWaveConvertCandidate(ResolvePlaylistLoudnessMatchTargets())),
             CanLoopPlay = canNavigate
                 && (hasSelection
                     || (layerMusic
@@ -1348,12 +1355,13 @@ public partial class MainWindow
     }
 
     private void CopySessionPathTexts(bool fullPath) =>
-        CopySessionPathTexts(ResolvePathCopySessions(), fullPath);
+        CopySessionPathTexts(ResolveSelectedOrActiveSessions(), fullPath);
 
     /// <summary>
-    /// ファイル名／フルパスコピーの対象。プレイヤーはプレイリスト選択、エディタはタブ選択。
+    /// 保存・パスコピーなどの対象。プレイヤーはプレイリスト選択、エディタはタブ選択。
+    /// 無ければアクティブ 1 件（どれも無ければ空）。
     /// </summary>
-    private DocumentSession[] ResolvePathCopySessions()
+    private DocumentSession[] ResolveSelectedOrActiveSessions()
     {
         if (IsLayerMusicCheckerActive)
         {

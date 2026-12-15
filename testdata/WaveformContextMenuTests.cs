@@ -438,6 +438,29 @@ public sealed class WaveformContextMenuTests
     }
 
     [Fact]
+    public void Build_SelectSameExtension_LivesUnderPlaylistInPlayerOnly()
+    {
+        var editor = WaveformContextMenuBuilder.Build(new WaveformContextMenuModel
+        {
+            CanSelectSameExtension = true,
+            HasMultipleTabs = true,
+        });
+        Assert.DoesNotContain(WaveMenuCommand.SelectSameExtension, CommandsIn(editor, UiStrings.WaveMenuCatTabs));
+        Assert.DoesNotContain(WaveMenuCommand.SelectSameExtension, CommandsIn(editor, UiStrings.WaveMenuCatPlaylist));
+
+        var player = WaveformContextMenuBuilder.Build(new WaveformContextMenuModel
+        {
+            LibraryMaximized = true,
+            CanSelectSameExtension = true,
+            CanStepPlaylist = true,
+        });
+        Assert.Contains(WaveMenuCommand.SelectSameExtension, CommandsIn(player, UiStrings.WaveMenuCatPlaylist));
+        Assert.DoesNotContain(WaveMenuCommand.SelectSameExtension, CommandsIn(player, UiStrings.WaveMenuCatTabs));
+        Assert.True(Find(player, WaveMenuCommand.SelectSameExtension)?.Enabled);
+        Assert.Equal(MenuGestures.SelectSameExtension, Find(player, WaveMenuCommand.SelectSameExtension)?.Gesture);
+    }
+
+    [Fact]
     public void Build_WithoutDocument_KeepsFileAndHelp()
     {
         var tree = WaveformContextMenuBuilder.Build(new WaveformContextMenuModel());
@@ -637,7 +660,8 @@ public sealed class WaveformContextMenuTests
         Assert.True(Find(tree, WaveMenuCommand.TogglePlayback)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.SelectAll)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.Open)?.Enabled);
-        Assert.True(Find(tree, WaveMenuCommand.Save)?.Enabled);
+        Assert.False(Find(tree, WaveMenuCommand.Save)?.Enabled);
+        Assert.True(Find(tree, WaveMenuCommand.SaveAs)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.MaximizeLibrary)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.SilentSkip)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.HeaderStructure)?.Enabled);

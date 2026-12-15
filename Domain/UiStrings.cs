@@ -1038,6 +1038,11 @@ internal static partial class UiStrings
     public static string MenuExportMp3 => Get("MP3 で書き出す", "Export MP3");
     public static string ExportFolderTitle => Get("書き出し先フォルダ", "Export folder");
     public static string SaveFolderTitle => Get("保存先フォルダ", "Save folder");
+    public static string ConfirmMp3SaveDropsMeta => Get(
+        "この MP3 には、MP3 へ保存できない情報があります（マーカーなど）。\n\nWave で保存するか、情報を捨てて MP3 のまま保存するか選んでください。",
+        "This MP3 has information that cannot be stored in MP3 (such as markers).\n\nSave as Wave, or save as MP3 and discard that information?");
+    public static string ButtonSaveWave => Get("Wave で保存(_W)", "Save as _Wave");
+    public static string ButtonSaveMp3DiscardMeta => Get("MP3 のまま保存(_M)", "Save as _MP3");
     public static string ConfirmOverwriteFiles(int count, string list) => Format(
         "既にあるファイルが {0} 件あります。上書きしますか？{1}{1}{2}{1}{1}OK = 上書き、No = それらをスキップ、Cancel = 中止",
         "{0} existing file(s). Overwrite them?{1}{1}{2}{1}{1}OK = overwrite, No = skip them, Cancel = stop",
@@ -1615,6 +1620,18 @@ internal static partial class UiStrings
     public static string ErrorNoAudioForMp3Export => Get(
         "MP3 に変換できる音声ファイルがありません。",
         "No audio files are available to convert to MP3.");
+    public static string ConfirmConvertDestination => Get(
+        "書き出し先を選んでください。\n\n同じ場所＝各ファイルの隣に書きます。\nフォルダを選ぶ＝まとめて指定できます。",
+        "Choose where to write the converted files.\n\nSame location = next to each source file.\nChoose folder = write all into one folder.");
+    public static string ButtonConvertBesideSource => Get("同じ場所(_S)", "_Same location");
+    public static string ButtonConvertChooseFolder => Get("フォルダを選ぶ(_F)", "Choose _folder");
+    public static string ConvertFolderTitle => Get("変換の書き出し先フォルダ", "Convert destination folder");
+    public static string ErrorAllSelectedAlreadyWave => Get(
+        "選択中のファイルはすべて Wave です。",
+        "All selected files are already Wave.");
+    public static string ErrorNoAudioForWaveConvert => Get(
+        "Wave に変換できる音声ファイルがありません。",
+        "No audio files can be converted to Wave.");
     public static string ErrorAllSelectedAlreadyMp3 => Get(
         "選択中のファイルはすべて MP3 です。",
         "All selected files are already MP3.");

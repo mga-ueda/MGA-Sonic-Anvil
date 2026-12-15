@@ -82,6 +82,7 @@ internal enum WaveMenuCommand
     SelectByGroupUp,
     SelectByGroupDown,
     SelectSameColor,
+    SelectSameExtension,
     PreviousTrack,
     NextTrack,
     RestartTrack,
@@ -165,6 +166,8 @@ internal enum WaveMenuCommand
     Quit,
     ExportWave,
     ExportMp3,
+    ConvertToWave,
+    ConvertToMp3,
     ExportByMarkers,
     ExportByRegions,
     ExportByChannels,
@@ -249,6 +252,9 @@ internal sealed class WaveformContextMenuModel
 
     /// <summary>プレイヤーのプレイリスト、またはエディタのタブ／タイルに色付きファイルがあり、同色全選択できるか。</summary>
     public bool CanSelectSameColor { get; init; }
+
+    /// <summary>プレイヤーのプレイリストに行があり、同じ拡張子を全選択できるか。</summary>
+    public bool CanSelectSameExtension { get; init; }
     public bool VideoMini { get; init; }
     public bool MinimalChrome { get; init; }
     public bool CanToggleVideoMini { get; init; }
@@ -306,6 +312,7 @@ internal sealed class WaveformContextMenuModel
     public bool LibraryMaximized { get; init; }
     /// <summary>プレイヤーで選択に MP3 以外の書き出し候補があるか。無いときは MP3 変換をグレーアウト。</summary>
     public bool CanExportMp3 { get; init; } = true;
+    public bool CanConvertToWave { get; init; } = true;
     public bool CanLoopPlay { get; init; }
     public bool CanAddMarkerHere { get; init; }
     public WaveformAnalysisView AnalysisView { get; init; }
@@ -355,6 +362,7 @@ internal sealed class WaveformContextMenuModel
         CanStepPlaylist = true,
         CanRestartTrack = true,
         CanSelectSameColor = true,
+        CanSelectSameExtension = true,
         CanToggleVideoMini = true,
         CanToggleVideoFullscreen = true,
         CanScaleVideoMini = true,
@@ -518,6 +526,8 @@ internal static class WaveformContextMenuBuilder
             or WaveMenuCommand.DetectSilence
             or WaveMenuCommand.ExportMp3
             or WaveMenuCommand.ExportWave
+            or WaveMenuCommand.ConvertToMp3
+            or WaveMenuCommand.ConvertToWave
             or WaveMenuCommand.ExportByMarkers
             or WaveMenuCommand.ExportByRegions
             or WaveMenuCommand.ExportByChannels
@@ -1198,6 +1208,7 @@ internal static class WaveformContextMenuBuilder
             MenuGestures.SelectByGroupDown,
             m.LibraryMaximized && m.CanStepPlaylist && !m.IsBusy),
         ..SelectSameColorPlaylistItems(m),
+        ..SelectSameExtensionPlaylistItems(m),
     ];
 
     /// <summary>同色選択はプレイヤーではプレイリスト配下。エディタはタブ配下へ出す。</summary>
@@ -1210,6 +1221,19 @@ internal static class WaveformContextMenuBuilder
                     WaveMenuCommand.SelectSameColor,
                     MenuGestures.SelectSameColor,
                     m.CanSelectSameColor && !m.IsBusy),
+            ]
+            : [];
+
+    /// <summary>同拡張子選択はプレイヤーのプレイリスト専用。</summary>
+    private static IReadOnlyList<WaveMenuEntry> SelectSameExtensionPlaylistItems(WaveformContextMenuModel m) =>
+        m.LibraryMaximized
+            ?
+            [
+                Cmd(
+                    UiStrings.WaveMenuSelectSameExtension,
+                    WaveMenuCommand.SelectSameExtension,
+                    MenuGestures.SelectSameExtension,
+                    m.CanSelectSameExtension && !m.IsBusy),
             ]
             : [];
 
@@ -1331,7 +1355,7 @@ internal static class WaveformContextMenuBuilder
             "Ctrl+R",
             m.IsRecording,
             SingleFileOnly(m) && m.HasDocument && !m.IsBusy && !m.LibraryMaximized),
-        Cmd(m.HasSelectedTabs ? UiStrings.WaveMenuSaveSelected : UiStrings.WaveMenuSave, WaveMenuCommand.Save, "Ctrl+S", m.HasDocument && !m.IsBusy && !m.IsRecording),
+        Cmd(m.HasSelectedTabs ? UiStrings.WaveMenuSaveSelected : UiStrings.WaveMenuSave, WaveMenuCommand.Save, "Ctrl+S", m.HasDocument && !m.IsBusy && !m.IsRecording && !m.LibraryMaximized),
         Cmd(m.HasSelectedTabs ? UiStrings.WaveMenuSaveAsSelected : UiStrings.WaveMenuSaveAs, WaveMenuCommand.SaveAs, "Ctrl+Shift+S", m.HasDocument && !m.IsBusy && !m.IsRecording),
         WaveMenuSeparatorEntry.Instance,
         Cmd(
@@ -1419,6 +1443,14 @@ internal static class WaveformContextMenuBuilder
             WaveMenuCommand.ExportMp3,
             "Ctrl+Shift+M",
             m.HasDocument && !m.IsBusy && !m.IsRecording && (!m.LibraryMaximized || m.CanExportMp3)),
+        Cmd(
+            m.HasSelectedTabs ? UiStrings.WaveMenuConvertToWaveSelected : UiStrings.WaveMenuConvertToWave,
+            WaveMenuCommand.ConvertToWave,
+            enabled: m.HasDocument && !m.IsBusy && !m.IsRecording && (!m.LibraryMaximized || m.CanConvertToWave)),
+        Cmd(
+            m.HasSelectedTabs ? UiStrings.WaveMenuConvertToMp3Selected : UiStrings.WaveMenuConvertToMp3,
+            WaveMenuCommand.ConvertToMp3,
+            enabled: m.HasDocument && !m.IsBusy && !m.IsRecording && (!m.LibraryMaximized || m.CanExportMp3)),
         Cmd(UiStrings.WaveMenuMergeTabs, WaveMenuCommand.MergeTabs, "Ctrl+Shift+X", m.CanMergeTabs),
         Cmd(UiStrings.WaveMenuBounce, WaveMenuCommand.Bounce, "Ctrl+Shift+B", m.CanBounce),
         WaveMenuSeparatorEntry.Instance,

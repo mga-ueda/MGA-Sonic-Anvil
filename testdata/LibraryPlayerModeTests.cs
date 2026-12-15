@@ -59,7 +59,7 @@ public sealed class LibraryPlayerModeTests
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.SeekHere));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.Open));
         Assert.True(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.Save));
-        Assert.True(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.SaveAs));
+        Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.SaveAs));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.ExportMp3));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.Volume));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.Normalize));
@@ -312,7 +312,7 @@ public sealed class LibraryPlayerModeTests
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.ToggleLibraryMaximize));
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.ToggleAnalyzerMaximize));
         Assert.True(LibraryPlayerMode.BlocksTransport(TransportCommand.Save));
-        Assert.True(LibraryPlayerMode.BlocksTransport(TransportCommand.SaveAs));
+        Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.SaveAs));
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.SaveMp3));
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.ExportWave));
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.MergeTabs));
@@ -611,7 +611,7 @@ public sealed class LibraryPlayerModeTests
         Assert.True(LibraryPlayerMode.PrefersScratchMarkerDelete(playerMode: true, hasSelectedScratchMarkers: true));
         Assert.False(LibraryPlayerMode.PrefersScratchMarkerDelete(playerMode: true, hasSelectedScratchMarkers: false));
         Assert.False(LibraryPlayerMode.AllowsKey(Key.S, ModifierKeys.Control));
-        Assert.False(LibraryPlayerMode.AllowsKey(Key.S, ModifierKeys.Control | ModifierKeys.Shift));
+        Assert.True(LibraryPlayerMode.AllowsKey(Key.S, ModifierKeys.Control | ModifierKeys.Shift));
         Assert.True(LibraryPlayerMode.AllowsKey(Key.M, ModifierKeys.Control | ModifierKeys.Shift));
         Assert.False(LibraryPlayerMode.AllowsKey(Key.M, ModifierKeys.Control | ModifierKeys.Shift | ModifierKeys.Alt));
         Assert.False(LibraryPlayerMode.AllowsKey(Key.T, ModifierKeys.None));
@@ -639,6 +639,11 @@ public sealed class LibraryPlayerModeTests
         Assert.True(LibraryPlayerMode.AllowsKey(Key.C, ModifierKeys.Shift));
         Assert.True(LibraryPlayerMode.IsSelectSameColor(Key.C, ModifierKeys.Shift));
         Assert.False(LibraryPlayerMode.IsSelectSameColor(Key.C, ModifierKeys.Control));
+        Assert.True(LibraryPlayerMode.AllowsKey(Key.Add, ModifierKeys.Alt));
+        Assert.True(LibraryPlayerMode.IsSelectSameExtension(Key.Add, ModifierKeys.Alt));
+        Assert.False(LibraryPlayerMode.IsSelectSameExtension(Key.Add, ModifierKeys.None));
+        Assert.False(LibraryPlayerMode.IsSelectSameExtension(Key.OemPlus, ModifierKeys.Alt));
+        Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.SelectSameExtension));
         Assert.True(LibraryPlayerMode.AllowsKey(Key.Z, ModifierKeys.Control));
         Assert.True(LibraryPlayerMode.AllowsKey(Key.Z, ModifierKeys.Control | ModifierKeys.Shift));
         Assert.True(LibraryPlayerMode.AllowsKey(Key.Y, ModifierKeys.Control));
@@ -667,6 +672,30 @@ public sealed class LibraryPlayerModeTests
         Assert.True(LibraryPlayerMode.HasMp3ExportCandidate([wave, mp3]));
         Assert.False(LibraryPlayerMode.HasMp3ExportCandidate([mp3]));
         Assert.False(LibraryPlayerMode.HasMp3ExportCandidate([]));
+    }
+
+    [Fact]
+    public void FilterWaveConvertCandidates_SkipsExistingWaveKeepsOthers()
+    {
+        var wave = new DocumentSession(AudioDocument.CreateDeferred(@"C:\tmp\a.wav"));
+        var mp3 = new DocumentSession(AudioDocument.CreateDeferred(@"C:\tmp\b.mp3"));
+        var aiff = new DocumentSession(AudioDocument.CreateDeferred(@"C:\tmp\c.aiff"));
+        var filtered = LibraryPlayerMode.FilterWaveConvertCandidates([wave, mp3, aiff]);
+        Assert.Equal([mp3, aiff], filtered);
+        Assert.True(LibraryPlayerMode.AllSessionsAreWave([wave]));
+        Assert.False(LibraryPlayerMode.AllSessionsAreWave([wave, mp3]));
+        Assert.False(LibraryPlayerMode.IsWaveConvertCandidate(wave.Document));
+        Assert.True(LibraryPlayerMode.IsWaveConvertCandidate(mp3.Document));
+        Assert.True(LibraryPlayerMode.HasWaveConvertCandidate([wave, mp3]));
+        Assert.False(LibraryPlayerMode.HasWaveConvertCandidate([wave]));
+        Assert.False(LibraryPlayerMode.HasWaveConvertCandidate([]));
+    }
+
+    [Fact]
+    public void BlocksWaveMenu_AllowsConvertCommands()
+    {
+        Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.ConvertToWave));
+        Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.ConvertToMp3));
     }
 
     [Fact]

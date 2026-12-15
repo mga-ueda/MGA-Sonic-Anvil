@@ -1,5 +1,6 @@
 using System.IO;
 using MgaSonicAnvil.Audio;
+using MgaSonicAnvil.Domain;
 using Xunit;
 
 namespace MgaSonicAnvil.Tests;
@@ -19,6 +20,36 @@ public sealed class AudioSaveTests
     public void CanOverwrite_AllowsWaveAndMp3Only(string? path, bool expected)
     {
         Assert.Equal(expected, AudioSave.CanOverwrite(path));
+    }
+
+    [Fact]
+    public void Mp3SaveDropsTimelineMeta_DetectsMarkersRegionsAndLoop()
+    {
+        var mp3 = new AudioDocument(
+            new float[48000],
+            48000,
+            1,
+            16,
+            AudioFileKind.Mp3,
+            "tone.mp3",
+            buildPeaks: false);
+        Assert.False(AudioSave.Mp3SaveDropsTimelineMeta(mp3));
+        mp3.ReplaceMarkers([new MarkerSnapshot(100, "A")], markDirty: false);
+        Assert.True(AudioSave.Mp3SaveDropsTimelineMeta(mp3));
+        AudioSave.DiscardMp3IncompatibleTimelineMeta(mp3);
+        Assert.Empty(mp3.Markers);
+        Assert.False(AudioSave.Mp3SaveDropsTimelineMeta(mp3));
+
+        var wave = new AudioDocument(
+            new float[48000],
+            48000,
+            1,
+            16,
+            AudioFileKind.Wave,
+            "tone.wav",
+            buildPeaks: false);
+        wave.ReplaceMarkers([new MarkerSnapshot(100, "A")], markDirty: false);
+        Assert.False(AudioSave.Mp3SaveDropsTimelineMeta(wave));
     }
 
     [Fact]

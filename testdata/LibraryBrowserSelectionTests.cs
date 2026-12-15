@@ -2292,12 +2292,14 @@ public sealed class LibraryBrowserSelectionTests
             Assert.Equal(MenuGestures.NextTrack, ((MenuItem)listPlaylist.Items[1]).InputGestureText);
             Assert.Equal(MenuGestures.RestartTrack, ((MenuItem)listPlaylist.Items[2]).InputGestureText);
             Assert.Equal("Alt+Shift+P", ((MenuItem)listPlaylist.Items[4]).InputGestureText);
-            Assert.Equal(MenuGestures.SelectByGroupUp, ((MenuItem)listPlaylist.Items[^3]).InputGestureText);
-            Assert.Equal(MenuGestures.SelectByGroupDown, ((MenuItem)listPlaylist.Items[^2]).InputGestureText);
-            Assert.Equal(MenuGestures.SelectSameColor, ((MenuItem)listPlaylist.Items[^1]).InputGestureText);
-            Assert.Equal(UiStrings.WaveMenuSelectByGroupUp, (string)((MenuItem)listPlaylist.Items[^3]).Header);
-            Assert.Equal(UiStrings.WaveMenuSelectByGroupDown, (string)((MenuItem)listPlaylist.Items[^2]).Header);
-            Assert.Equal(UiStrings.WaveMenuSelectSameColor, (string)((MenuItem)listPlaylist.Items[^1]).Header);
+            Assert.Equal(MenuGestures.SelectByGroupUp, ((MenuItem)listPlaylist.Items[^4]).InputGestureText);
+            Assert.Equal(MenuGestures.SelectByGroupDown, ((MenuItem)listPlaylist.Items[^3]).InputGestureText);
+            Assert.Equal(MenuGestures.SelectSameColor, ((MenuItem)listPlaylist.Items[^2]).InputGestureText);
+            Assert.Equal(MenuGestures.SelectSameExtension, ((MenuItem)listPlaylist.Items[^1]).InputGestureText);
+            Assert.Equal(UiStrings.WaveMenuSelectByGroupUp, (string)((MenuItem)listPlaylist.Items[^4]).Header);
+            Assert.Equal(UiStrings.WaveMenuSelectByGroupDown, (string)((MenuItem)listPlaylist.Items[^3]).Header);
+            Assert.Equal(UiStrings.WaveMenuSelectSameColor, (string)((MenuItem)listPlaylist.Items[^2]).Header);
+            Assert.Equal(UiStrings.WaveMenuSelectSameExtension, (string)((MenuItem)listPlaylist.Items[^1]).Header);
             Assert.Equal(MenuGestures.PitchUp, listPlayback.Items.OfType<MenuItem>()
                 .First(item => item.InputGestureText == MenuGestures.PitchUp).InputGestureText);
             // 編集末尾はシェル操作＋プレイリストからクリア。
@@ -3634,6 +3636,57 @@ public sealed class LibraryBrowserSelectionTests
             {
                 AppStorage.Settings.FileNameColorAssignments = previous;
                 AppStorage.Save();
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void Playlist_SelectSameExtensionRows_SelectsMatchingExtensionOnly()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var wavA = Session("a.wav");
+            var wavB = Session("b.WAV");
+            var mp3 = Session("c.mp3");
+            var m4a = Session("d.m4a");
+            var view = new LibraryBrowserView();
+            var window = new Window
+            {
+                Content = view,
+                Width = 900,
+                Height = 480,
+                ShowInTaskbar = false,
+                WindowStyle = WindowStyle.ToolWindow,
+            };
+            window.Show();
+            try
+            {
+                view.SetGroup(LibraryFileGroup.None);
+                view.SetSessions([wavA, wavB, mp3, m4a], wavA, [wavA]);
+                Flush();
+                view.UpdateLayout();
+                Flush();
+
+                Assert.True(view.CanSelectSameExtensionRows());
+                view.SelectSameExtensionRows();
+                Flush();
+                Assert.Equal(2, view.SelectedSessions.Length);
+                Assert.Contains(wavA, view.SelectedSessions);
+                Assert.Contains(wavB, view.SelectedSessions);
+                Assert.DoesNotContain(mp3, view.SelectedSessions);
+                Assert.DoesNotContain(m4a, view.SelectedSessions);
+
+                view.SelectSessionQuiet(mp3);
+                Flush();
+                view.SelectSameExtensionRows();
+                Flush();
+                Assert.Single(view.SelectedSessions);
+                Assert.Same(mp3, view.SelectedSessions[0]);
+            }
+            finally
+            {
                 window.Close();
             }
         });

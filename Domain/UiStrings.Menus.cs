@@ -129,13 +129,15 @@ internal static partial class UiStrings
     public static string WaveMenuAutoPlay => Get("追加時に自動再生(_I)", "Auto Play on Add (_I)");
     /// <summary>プレイリストメニュー。録音(C) と階層が違うので C。ショートカット表示は Shift+Space。</summary>
     public static string WaveMenuCheckSelectMode => Get("チェックボックス表示(_C)", "Show _Checkboxes");
-    /// <summary>プレイリストメニュー。選択反転。チェック(C)・グループ(G/W)・同色(Y)と重ならない V。ショートカットは Ctrl+Shift+Space。</summary>
+    /// <summary>プレイリストメニュー。選択反転。チェック(C)・グループ(G/W)・同色(Y)・同拡張子(E)と重ならない V。ショートカットは Ctrl+Shift+Space。</summary>
     public static string WaveMenuInvertPlaylistSelection => Get("選択を反転(_V)", "In_vert Selection");
     /// <summary>プレイリストメニュー。グループ単位の範囲選択。ショートカットは Ctrl+Shift+↑↓（エディタの振幅ズームとは別）。頭出し(D) と重ならないよう下は W。</summary>
     public static string WaveMenuSelectByGroupUp => Get("グループごとに選択（上）(_G)", "Select by _Group Up");
     public static string WaveMenuSelectByGroupDown => Get("グループごとに選択（下）(_W)", "Select by Group Do_wn");
-    /// <summary>プレイリスト／タブ。キャレットと同じ色のファイルを全選択。閉じる(S)・コピー名(E)・チェック(C)と重ならないよう Y。ショートカットは Shift+C。</summary>
+    /// <summary>プレイリスト／タブ。キャレットと同じ色のファイルを全選択。閉じる(S)・コピー名(Eはタブ側)・チェック(C)・同拡張子(E)と重ならないよう Y。ショートカットは Shift+C。</summary>
     public static string WaveMenuSelectSameColor => Get("同じ色のファイルをすべて選択(_Y)", "Select All Same Color (_Y)");
+    /// <summary>プレイリスト。キャレットと同じ拡張子のファイルを全選択。同色(Y)・反転(V)・チェック(C)と重ならないよう E。ショートカットは Alt+テンキー+。</summary>
+    public static string WaveMenuSelectSameExtension => Get("同じ拡張子のファイルをすべて選択(_E)", "Select All Same _Extension");
     /// <summary>再生カテゴリ内。P／N／R はプレイリストの前後曲と頭出し。アクセスキーは再生(P) などと重ならない。</summary>
     public static string WaveMenuPreviousTrack => Get("前の曲(_K)", "Previous Track (_K)");
     public static string WaveMenuNextTrack => Get("次の曲(_J)", "Next Track (_J)");
@@ -239,6 +241,10 @@ internal static partial class UiStrings
     public static string WaveMenuExportWaveSelected => Get("選択したファイルを Wave で書き出す(_W)", "Export Selected Files as _Wave");
     public static string WaveMenuExportMp3 => Get("MP3 で書き出す(_M)", "Export _MP3");
     public static string WaveMenuExportMp3Selected => Get("選択したファイルを MP3 で書き出す(_M)", "Export Selected Files as _MP3");
+    public static string WaveMenuConvertToWave => Get("Wave へ変換(_A)", "Convert to _Wave");
+    public static string WaveMenuConvertToWaveSelected => Get("選択ファイルを Wave へ変換(_A)", "Convert Selected Files to _Wave");
+    public static string WaveMenuConvertToMp3 => Get("MP3 へ変換(_P)", "Convert to M_P3");
+    public static string WaveMenuConvertToMp3Selected => Get("選択ファイルを MP3 へ変換(_P)", "Convert Selected Files to M_P3");
     /// <summary>タブ右クリックはフラットのため、選択時間コピー(_K) と重ならないよう H。</summary>
     public static string WaveMenuExportByMarkers => Get("マーカーでセパレート(_H)", "Separate by Markers (_H)");
     public static string WaveMenuExportByMarkersSelected => Get("選択したファイルをマーカーでセパレート(_H)", "Separate Selected Files by Markers (_H)");

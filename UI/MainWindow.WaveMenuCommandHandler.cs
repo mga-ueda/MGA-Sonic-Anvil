@@ -306,6 +306,13 @@ public partial class MainWindow
                 }
 
                 break;
+            case WaveMenuCommand.SelectSameExtension:
+                if (IsLibraryMaximized && !BlocksPlaylistMutationWhileChromeHidden())
+                {
+                    LibraryBrowser.SelectSameExtensionRows();
+                }
+
+                break;
             case WaveMenuCommand.AutoPlay:
                 LibraryBrowser.ToggleAutoPlay();
                 break;
@@ -722,6 +729,12 @@ public partial class MainWindow
                 break;
             case WaveMenuCommand.ExportMp3:
                 ExportMp3FromUi();
+                break;
+            case WaveMenuCommand.ConvertToWave:
+                ConvertSelectedFiles(AudioFileKind.Wave);
+                break;
+            case WaveMenuCommand.ConvertToMp3:
+                ConvertSelectedFiles(AudioFileKind.Mp3);
                 break;
             case WaveMenuCommand.ExportByMarkers:
                 if (HasBatchEditTargets)

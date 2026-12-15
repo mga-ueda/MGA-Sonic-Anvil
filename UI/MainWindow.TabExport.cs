@@ -82,6 +82,192 @@ public partial class MainWindow
     private void ExportTabsSeparated(IReadOnlyList<DocumentSession> sessions, TabExportSplit split) =>
         _ = ExportTabsAsync(sessions, AudioFileKind.Wave, split);
 
+    /// <summary>選択ファイルを Wave／MP3 へ変換（同じ場所 or 任意フォルダ）。</summary>
+    private void ConvertSelectedFiles(AudioFileKind kind) =>
+        _ = ConvertSelectedFilesAsync(kind);
+
+    private async Task ConvertSelectedFilesAsync(AudioFileKind kind)
+    {
+        if (IsUiBusy)
+        {
+            return;
+        }
+
+        var targets = ResolveBatchEditTargets();
+        if (targets.Length == 0 && _activeSession is not null)
+        {
+            targets = [_activeSession];
+        }
+
+        if (targets.Length == 0)
+        {
+            OwnerCenteredMessageBox.Show(
+                this,
+                UiStrings.ErrorNoDocument,
+                UiStrings.AppName,
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        DocumentSession[] candidates;
+        if (kind == AudioFileKind.Mp3)
+        {
+            candidates = LibraryPlayerMode.FilterMp3ExportCandidates(targets);
+            if (candidates.Length == 0)
+            {
+                OwnerCenteredMessageBox.Show(
+                    this,
+                    LibraryPlayerMode.AllSessionsAreMp3(targets)
+                        ? UiStrings.ErrorAllSelectedAlreadyMp3
+                        : UiStrings.ErrorNoAudioForMp3Export,
+                    UiStrings.AppName,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+        }
+        else
+        {
+            candidates = LibraryPlayerMode.FilterWaveConvertCandidates(targets);
+            if (candidates.Length == 0)
+            {
+                OwnerCenteredMessageBox.Show(
+                    this,
+                    LibraryPlayerMode.AllSessionsAreWave(targets)
+                        ? UiStrings.ErrorAllSelectedAlreadyWave
+                        : UiStrings.ErrorNoAudioForWaveConvert,
+                    UiStrings.AppName,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+        }
+
+        if (IsLibraryMaximized)
+        {
+            var ready = await EnsureBatchExportSessionsAsync(candidates).ConfigureAwait(true);
+            if (ready.Length == 0)
+            {
+                return;
+            }
+
+            candidates = ready;
+        }
+
+        if (!TryPlanConvertJobs(candidates, kind, out var jobs) || jobs.Count == 0)
+        {
+            return;
+        }
+
+        await RunPlannedExportAsync(jobs, kind).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// 変換の書き出し先。Yes＝各ソースの隣、No＝フォルダ選択、Cancel＝中止。
+    /// パスが無いファイルがあるときはフォルダ選択へ。
+    /// </summary>
+    private bool TryPlanConvertJobs(
+        IReadOnlyList<DocumentSession> sessions,
+        AudioFileKind kind,
+        out List<ExportJob> jobs)
+    {
+        jobs = [];
+        var extension = kind == AudioFileKind.Mp3 ? ".mp3" : ".wav";
+        var canBeside = sessions.All(session =>
+            ExportFolderMemory.TryNormalize(Path.GetDirectoryName(session.Document.SourcePath), out _));
+
+        string? sharedFolder = null;
+        if (canBeside)
+        {
+            var choice = ConfirmChoiceWindow.Show(
+                this,
+                UiStrings.ConfirmConvertDestination,
+                UiStrings.AppName,
+                MessageBoxButton.YesNoCancel,
+                MessageBoxResult.Yes,
+                UiStrings.ButtonConvertBesideSource,
+                UiStrings.ButtonConvertChooseFolder,
+                UiStrings.ButtonCancelMnemonic);
+            if (choice == MessageBoxResult.Cancel)
+            {
+                return false;
+            }
+
+            if (choice == MessageBoxResult.No)
+            {
+                if (!TryPickConvertFolder(sessions, out sharedFolder))
+                {
+                    return false;
+                }
+            }
+        }
+        else if (!TryPickConvertFolder(sessions, out sharedFolder))
+        {
+            return false;
+        }
+
+        var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var session in sessions)
+        {
+            string folder;
+            if (sharedFolder is not null)
+            {
+                folder = sharedFolder;
+            }
+            else if (!ExportFolderMemory.TryNormalize(
+                         Path.GetDirectoryName(session.Document.SourcePath),
+                         out folder))
+            {
+                continue;
+            }
+
+            var dest = AudioExport.UniqueInDirectory(
+                folder,
+                AudioExport.SuggestBaseName(session.Document.SourcePath, session.DisplayName),
+                extension,
+                reserved);
+            jobs.Add(new ExportJob(session.DisplayName, dest, session.Document));
+        }
+
+        return jobs.Count > 0;
+    }
+
+    private bool TryPickConvertFolder(IReadOnlyList<DocumentSession> sessions, out string folder)
+    {
+        // 既定はソースと同じ場所。前回の書き出し先よりソース側を優先する。
+        folder = string.Empty;
+        var initial = string.Empty;
+        foreach (var session in sessions)
+        {
+            if (ExportFolderMemory.TryNormalize(Path.GetDirectoryName(session.Document.SourcePath), out initial))
+            {
+                break;
+            }
+        }
+
+        if (string.IsNullOrEmpty(initial))
+        {
+            initial = ResolveExportInitialDirectory(sessions[0]);
+        }
+
+        var folderDialog = new OpenFolderDialog
+        {
+            Title = UiStrings.ConvertFolderTitle,
+            InitialDirectory = initial,
+        };
+        if (folderDialog.ShowDialog(this) != true)
+        {
+            RestoreDefaultContentFocusAfterOverlay();
+            return false;
+        }
+
+        folder = folderDialog.FolderName;
+        RememberExportFolder(folder);
+        RestoreDefaultContentFocusAfterOverlay();
+        return true;
+    }
+
     /// <summary>タブ／プレイリスト選択を Wave 一括書き出し。プレイヤーでは PCM を載せてから実行。</summary>
     private void ExportBatchWave() => _ = ExportBatchWaveAsync();
 
@@ -187,17 +373,29 @@ public partial class MainWindow
             return;
         }
 
-        var overwrite = ConfirmExportOverwrites(jobs);
+        await RunPlannedExportAsync(jobs, kind).ConfigureAwait(true);
+    }
+
+    private async Task RunPlannedExportAsync(IReadOnlyList<ExportJob> jobs, AudioFileKind kind)
+    {
+        if (jobs.Count == 0)
+        {
+            OwnerCenteredMessageBox.Show(this, UiStrings.ExportNone, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var overwrite = ConfirmExportOverwrites(jobs.ToList());
         if (overwrite == MessageBoxResult.Cancel)
         {
             return;
         }
 
+        var work = jobs.ToList();
         var skipped = 0;
         if (overwrite == MessageBoxResult.No)
         {
-            skipped = jobs.RemoveAll(job => File.Exists(job.Path));
-            if (jobs.Count == 0)
+            skipped = work.RemoveAll(job => File.Exists(job.Path));
+            if (work.Count == 0)
             {
                 OwnerCenteredMessageBox.Show(this, UiStrings.ExportNone, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
@@ -206,13 +404,13 @@ public partial class MainWindow
 
         StopPlaybackForExport();
         var options = AppStorage.Settings.ToMp3EncodeOptions();
-        var outcomes = new ExportOutcome[jobs.Count];
+        var outcomes = new ExportOutcome[work.Count];
         var parallelism = kind == AudioFileKind.Mp3 && !Mp3Encode.UsesLame(options.LameExePath)
             ? 1
-            : AudioExport.WorkerCount(jobs.Count, AppStorage.Settings.ExportParallelism);
+            : AudioExport.WorkerCount(work.Count, AppStorage.Settings.ExportParallelism);
         var tracker = new ExportProgressTracker(
-            jobs.Select(job => job.Name).ToArray(),
-            jobs.Select(job => job.ExportFrameCount).ToArray(),
+            work.Select(job => job.Name).ToArray(),
+            work.Select(job => job.ExportFrameCount).ToArray(),
             new Progress<ExportProgressSnapshot>(ApplyExportProgress));
 
         _tabExportBusy = true;
@@ -220,7 +418,7 @@ public partial class MainWindow
         {
             ShowExportBusyGlass(kind);
             ApplyExportProgress(tracker.Capture());
-            await Task.Run(() => RunExportJobs(jobs, kind, options, parallelism, tracker, outcomes))
+            await Task.Run(() => RunExportJobs(work, kind, options, parallelism, tracker, outcomes))
                 .ConfigureAwait(true);
         }
         finally
@@ -244,7 +442,7 @@ public partial class MainWindow
                     errors.AppendLine();
                 }
 
-                errors.Append(jobs[i].Name).Append(": ").Append(ex.Message);
+                errors.Append(work[i].Name).Append(": ").Append(ex.Message);
                 continue;
             }
 

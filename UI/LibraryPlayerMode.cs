@@ -73,6 +73,7 @@ internal static class LibraryPlayerMode
             or WaveMenuCommand.SelectByGroupUp
             or WaveMenuCommand.SelectByGroupDown
             or WaveMenuCommand.SelectSameColor
+            or WaveMenuCommand.SelectSameExtension
             or WaveMenuCommand.PreviousTrack
             or WaveMenuCommand.NextTrack
             or WaveMenuCommand.RestartTrack
@@ -102,6 +103,8 @@ internal static class LibraryPlayerMode
             or WaveMenuCommand.HeaderStructure
             or WaveMenuCommand.AlwaysOnTop
             or WaveMenuCommand.Open
+            // MP3→Wave など別名保存用（上書き保存は無効のまま）。
+            or WaveMenuCommand.SaveAs
             or WaveMenuCommand.Settings
             or WaveMenuCommand.ColorPanel
             or WaveMenuCommand.Quit
@@ -144,6 +147,8 @@ internal static class LibraryPlayerMode
             or WaveMenuCommand.ExportByChannels
             or WaveMenuCommand.ExportMp3
             or WaveMenuCommand.ExportWave
+            or WaveMenuCommand.ConvertToMp3
+            or WaveMenuCommand.ConvertToWave
             or WaveMenuCommand.ExportByMarkers
             or WaveMenuCommand.ExportByRegions
             or WaveMenuCommand.PlaybackPitchUp
@@ -283,12 +288,16 @@ internal static class LibraryPlayerMode
             (Key.A, ModifierKeys.Control) => true,
             // 同じ色のファイルをすべて選択（プレイリスト）。
             (Key.C, ModifierKeys.Shift) => true,
+            // 同じ拡張子のファイルをすべて選択（プレイリスト。Alt＋テンキー +）。
+            (Key.Add, ModifierKeys.Alt) => true,
             (Key.F, ModifierKeys.Control) => true,
             (Key.S, ModifierKeys.Alt | ModifierKeys.Shift) => true,
             (Key.T, ModifierKeys.Alt | ModifierKeys.Shift) => true,
             (Key.A, ModifierKeys.Alt | ModifierKeys.Shift) => true,
             (Key.O, ModifierKeys.Control) => true,
             (Key.O, ModifierKeys.Control | ModifierKeys.Shift) => true,
+            // 名前を付けて保存（MP3→Wave など）。上書き Ctrl+S は通さない。
+            (Key.S, ModifierKeys.Control | ModifierKeys.Shift) => true,
             (Key.Q, ModifierKeys.Control) => true,
             // プレイリストを空にして最小化（終了しない）。
             (Key.Q, ModifierKeys.Control | ModifierKeys.Shift) => true,
@@ -727,6 +736,10 @@ internal static class LibraryPlayerMode
     public static bool IsSelectSameColor(Key key, ModifierKeys modifiers) =>
         key == Key.C && modifiers == ModifierKeys.Shift;
 
+    /// <summary>Alt＋テンキー +。プレイリストでキャレットと同じ拡張子のファイルを全選択。</summary>
+    public static bool IsSelectSameExtension(Key key, ModifierKeys modifiers) =>
+        key == Key.Add && modifiers == ModifierKeys.Alt;
+
     /// <summary>Ctrl+Space のプリロールは波形フォーカス時だけ。</summary>
     public static bool PrefersPrerollOnCtrlSpace(bool waveformFocused) => waveformFocused;
 
@@ -1108,6 +1121,48 @@ internal static class LibraryPlayerMode
     /// <summary>選択に MP3 以外の書き出し候補があるか。単体／全部が既存 MP3 なら false（メニューをグレーアウト）。</summary>
     public static bool HasMp3ExportCandidate(IReadOnlyList<DocumentSession> sessions) =>
         FilterMp3ExportCandidates(sessions).Length > 0;
+
+    /// <summary>Wave へ変換する対象。既存 Wave／PDF／動画は除く（AIFF／MP3 など）。</summary>
+    public static bool IsWaveConvertCandidate(AudioDocument document) =>
+        document.SourceKind != AudioFileKind.Wave
+        && !LibraryPlaylistDocuments.IsPdf(document)
+        && !LibraryPlaylistDocuments.IsVideo(document)
+        && (document.SourcePath is { Length: > 0 } || document.FrameCount > 0);
+
+    public static DocumentSession[] FilterWaveConvertCandidates(IReadOnlyList<DocumentSession> sessions)
+    {
+        var list = new List<DocumentSession>(sessions.Count);
+        foreach (var session in sessions)
+        {
+            if (IsWaveConvertCandidate(session.Document))
+            {
+                list.Add(session);
+            }
+        }
+
+        return list.ToArray();
+    }
+
+    public static bool HasWaveConvertCandidate(IReadOnlyList<DocumentSession> sessions) =>
+        FilterWaveConvertCandidates(sessions).Length > 0;
+
+    public static bool AllSessionsAreWave(IReadOnlyList<DocumentSession> sessions)
+    {
+        if (sessions.Count == 0)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < sessions.Count; i++)
+        {
+            if (sessions[i].Document.SourceKind != AudioFileKind.Wave)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     public static bool AllSessionsAreMp3(IReadOnlyList<DocumentSession> sessions)
     {

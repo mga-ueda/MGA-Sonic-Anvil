@@ -667,9 +667,8 @@ public partial class MainWindow
             return SaveDocument(saveAs, target);
         }
 
-        var sessions = HasTabSelection
-            ? SelectedTabsInOrder()
-            : _activeSession is null ? [] : [_activeSession];
+        // プレイヤーはプレイリスト選択、エディタはタブ選択（パスコピーと同じ解決）。
+        var sessions = ResolveSelectedOrActiveSessions();
         if (sessions.Length >= 2)
         {
             _ = SaveSessionsAsync(sessions, saveAs);
@@ -679,7 +678,7 @@ public partial class MainWindow
         return SaveDocument(saveAs, sessions.Length == 1 ? sessions[0].Document : _document);
     }
 
-    private bool SaveDocument(bool saveAs, AudioDocument? document)
+    private bool SaveDocument(bool saveAs, AudioDocument? document, bool forceWave = false)
     {
         if (document is null)
         {
@@ -688,26 +687,44 @@ public partial class MainWindow
         }
 
         var path = document.SourcePath;
-        if (saveAs || !AudioSave.CanOverwrite(path))
+        var discardMp3Meta = false;
+        if (!saveAs
+            && !forceWave
+            && !string.IsNullOrEmpty(path)
+            && AudioCodec.DetectKind(path) == AudioFileKind.Mp3
+            && AudioSave.Mp3SaveDropsTimelineMeta(document))
         {
-            var dialog = new SaveFileDialog
+            var choice = PromptMp3SaveDropsMeta();
+            if (choice == MessageBoxResult.Cancel)
             {
-                Filter = UiStrings.FilterSaveAudio,
-                Title = UiStrings.MenuSaveAs,
-                FileName = string.IsNullOrEmpty(path)
-                    ? "untitled.wav"
-                    : Path.GetFileNameWithoutExtension(path) + ".wav",
-                InitialDirectory = ResolveExportInitialDirectory(path),
-            };
-            if (dialog.ShowDialog(this) != true)
-            {
-                RestoreDefaultContentFocusAfterOverlay();
                 return false;
             }
 
-            path = dialog.FileName;
-            RememberExportFolder(Path.GetDirectoryName(path));
-            RestoreDefaultContentFocusAfterOverlay();
+            if (choice == MessageBoxResult.Yes)
+            {
+                // Wave で保存（名前を付けて保存ダイアログ）。
+                return SaveDocument(saveAs: true, document, forceWave: true);
+            }
+
+            // MP3 のまま。書き込み後に捨てるメタを落とす。
+            discardMp3Meta = true;
+        }
+
+        if (saveAs || forceWave || !AudioSave.CanOverwrite(path))
+        {
+            if (!TryPickSaveAsPath(
+                    document.SourcePath,
+                    displayName: null,
+                    forceWave,
+                    sessionsCount: 1,
+                    index: 0,
+                    reserved: null,
+                    lastDirectory: null,
+                    out path,
+                    out _))
+            {
+                return false;
+            }
         }
 
         if (string.IsNullOrEmpty(path))
@@ -724,19 +741,33 @@ public partial class MainWindow
             }
 
             var previousPath = document.SourcePath;
+            var keepSource = KeepsSourceAfterPlayerSaveAs(saveAs || forceWave, previousPath, path);
             var encoder = AudioCodec.Save(
                 document,
                 path,
                 AppStorage.Settings.ToMp3EncodeOptions(),
                 AppStorage.Settings.ToMp3SpeakerMix());
-            document.MarkSaved(path, AudioCodec.DetectKind(path));
             ApplyFileNameColorEdit(FollowFileNameColor(previousPath, path));
-            var history = _sessions.FirstOrDefault(item => ReferenceEquals(item.Document, document))?.History
-                ?? (ReferenceEquals(document, _document) ? _history : null);
-            history?.MarkClean();
-            if (ReferenceEquals(document, _document))
+            if (keepSource)
             {
-                RememberOpenedPath(path);
+                // 元の行（例: MP3）は残し、書き出し先だけプレイリストへ足す。
+                _ = RegisterLibraryPathsAsync([path], play: false);
+            }
+            else
+            {
+                if (discardMp3Meta)
+                {
+                    AudioSave.DiscardMp3IncompatibleTimelineMeta(document);
+                }
+
+                document.MarkSaved(path, AudioCodec.DetectKind(path));
+                var history = _sessions.FirstOrDefault(item => ReferenceEquals(item.Document, document))?.History
+                    ?? (ReferenceEquals(document, _document) ? _history : null);
+                history?.MarkClean();
+                if (ReferenceEquals(document, _document))
+                {
+                    RememberOpenedPath(path);
+                }
             }
 
             RefreshTitle();
@@ -761,6 +792,18 @@ public partial class MainWindow
         return false;
     }
 
+    /// <summary>MP3 保存で失われるメタがあるときの選択。Yes=Wave、No=MP3 のまま、Cancel=中止。</summary>
+    private MessageBoxResult PromptMp3SaveDropsMeta() =>
+        ConfirmChoiceWindow.Show(
+            this,
+            UiStrings.ConfirmMp3SaveDropsMeta,
+            UiStrings.AppName,
+            MessageBoxButton.YesNoCancel,
+            MessageBoxResult.Yes,
+            UiStrings.ButtonSaveWave,
+            UiStrings.ButtonSaveMp3DiscardMeta,
+            UiStrings.ButtonCancelMnemonic);
+
     private async Task SaveSessionsAsync(IReadOnlyList<DocumentSession> sessions, bool saveAs)
     {
         if (IsUiBusy)
@@ -774,7 +817,17 @@ public partial class MainWindow
             return;
         }
 
-        if (!TryPlanSaveJobs(sessions, saveAs, out var jobs) || jobs.Count == 0)
+        // プレイヤーは遅延／ストリームのままなので、書き出し前に PCM を載せる。
+        if (IsLibraryMaximized)
+        {
+            sessions = await EnsureBatchExportSessionsAsync(sessions).ConfigureAwait(true);
+            if (sessions.Count == 0)
+            {
+                return;
+            }
+        }
+
+        if (!TryPlanSaveJobs(sessions, saveAs, out var jobs, out var discardMp3Meta) || jobs.Count == 0)
         {
             return;
         }
@@ -799,6 +852,7 @@ public partial class MainWindow
         var failed = 0;
         var errors = new StringBuilder();
         Mp3EncoderKind? encoder = null;
+        var keepSourcePaths = new List<string>();
         for (var i = 0; i < outcomes.Length; i++)
         {
             var outcome = outcomes[i];
@@ -816,16 +870,29 @@ public partial class MainWindow
 
             var job = jobs[i];
             var destKind = AudioCodec.DetectKind(job.Path);
-            if (destKind == AudioFileKind.Mp3 && !SameDocumentPath(job.Document.SourcePath, job.Path))
+            var previousPath = job.Document.SourcePath;
+            if (destKind == AudioFileKind.Mp3 && !SameDocumentPath(previousPath, job.Path))
             {
-                ApplyFileNameColorEdit(FollowFileNameColor(job.Document.SourcePath, job.Path));
+                ApplyFileNameColorEdit(FollowFileNameColor(previousPath, job.Path));
                 encoder ??= outcome.Encoder;
                 continue;
             }
 
-            var previousPath = job.Document.SourcePath;
-            job.Document.MarkSaved(job.Path, destKind);
             ApplyFileNameColorEdit(FollowFileNameColor(previousPath, job.Path));
+            if (KeepsSourceAfterPlayerSaveAs(saveAs, previousPath, job.Path))
+            {
+                // 元の行を残し、書き出し先をあとでプレイリストへ足す。
+                keepSourcePaths.Add(job.Path);
+                encoder ??= outcome.Encoder;
+                continue;
+            }
+
+            if (discardMp3Meta is not null && discardMp3Meta.Contains(job.Document))
+            {
+                AudioSave.DiscardMp3IncompatibleTimelineMeta(job.Document);
+            }
+
+            job.Document.MarkSaved(job.Path, destKind);
             var session = _sessions.FirstOrDefault(item => ReferenceEquals(item.Document, job.Document));
             session?.History.MarkClean();
             if (ReferenceEquals(job.Document, _document))
@@ -834,6 +901,11 @@ public partial class MainWindow
             }
 
             encoder ??= outcome.Encoder;
+        }
+
+        if (keepSourcePaths.Count > 0)
+        {
+            await RegisterLibraryPathsAsync(keepSourcePaths, play: false).ConfigureAwait(true);
         }
 
         RebuildTabBar();
@@ -860,6 +932,14 @@ public partial class MainWindow
             ShowMp3EncoderResult(used);
         }
     }
+
+    /// <summary>
+    /// プレイヤーの名前を付けて保存は元行を残す（MP3→Wave で元が見えなくなるのを防ぐ）。
+    /// </summary>
+    private bool KeepsSourceAfterPlayerSaveAs(bool saveAs, string? sourcePath, string destPath) =>
+        saveAs
+        && IsLibraryMaximized
+        && !SameDocumentPath(sourcePath, destPath);
 
     /// <summary>
     /// 既存パスへ確認なし上書き。Wave / MP3 のみ。AIFF など不可のものはスキップして件数を返す。
@@ -1031,39 +1111,95 @@ public partial class MainWindow
         return outcomes;
     }
 
-    private bool TryPlanSaveJobs(IReadOnlyList<DocumentSession> sessions, bool saveAs, out List<ExportJob> jobs)
+    private bool TryPlanSaveJobs(
+        IReadOnlyList<DocumentSession> sessions,
+        bool saveAs,
+        out List<ExportJob> jobs,
+        out HashSet<AudioDocument>? discardMp3Meta)
     {
         jobs = [];
+        discardMp3Meta = null;
         if (saveAs)
         {
-            if (!TryPickExportFolder(sessions, out var folder, UiStrings.SaveFolderTitle))
-            {
-                return false;
-            }
-
-            var paths = AudioSave.PlanFolderWavePaths(
-                sessions.Select(session => (session.Document.SourcePath, session.DisplayName)).ToArray(),
-                folder);
+            // 名前を付けて保存はファイルごとにダイアログで名前・場所を選ぶ。
+            var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string? lastDirectory = null;
             for (var i = 0; i < sessions.Count; i++)
             {
-                jobs.Add(new ExportJob(sessions[i].DisplayName, paths[i], sessions[i].Document));
+                var session = sessions[i];
+                if (!TryPickSaveAsPath(
+                        session.Document.SourcePath,
+                        session.DisplayName,
+                        forceWave: false,
+                        sessions.Count,
+                        i,
+                        reserved,
+                        lastDirectory,
+                        out var path,
+                        out lastDirectory))
+                {
+                    jobs = [];
+                    return false;
+                }
+
+                jobs.Add(new ExportJob(session.DisplayName, path, session.Document));
             }
 
             return true;
         }
 
         var needFolder = new List<DocumentSession>();
+        HashSet<AudioDocument>? discardMetaDocs = null;
         foreach (var session in sessions)
         {
-            if (AudioSave.CanOverwrite(session.Document.SourcePath))
+            var sourcePath = session.Document.SourcePath;
+            if (!string.IsNullOrEmpty(sourcePath)
+                && AudioCodec.DetectKind(sourcePath) == AudioFileKind.Mp3
+                && AudioSave.Mp3SaveDropsTimelineMeta(session.Document))
             {
-                jobs.Add(new ExportJob(session.DisplayName, session.Document.SourcePath!, session.Document));
+                var choice = PromptMp3SaveDropsMeta();
+                if (choice == MessageBoxResult.Cancel)
+                {
+                    jobs = [];
+                    return false;
+                }
+
+                if (choice == MessageBoxResult.Yes)
+                {
+                    if (!TryPickSaveAsPath(
+                            sourcePath,
+                            session.DisplayName,
+                            forceWave: true,
+                            sessionsCount: 1,
+                            index: 0,
+                            reserved: null,
+                            lastDirectory: null,
+                            out var wavePath,
+                            out _))
+                    {
+                        jobs = [];
+                        return false;
+                    }
+
+                    jobs.Add(new ExportJob(session.DisplayName, wavePath, session.Document));
+                    continue;
+                }
+
+                discardMetaDocs ??= new HashSet<AudioDocument>();
+                discardMetaDocs.Add(session.Document);
+            }
+
+            if (AudioSave.CanOverwrite(sourcePath))
+            {
+                jobs.Add(new ExportJob(session.DisplayName, sourcePath!, session.Document));
             }
             else
             {
                 needFolder.Add(session);
             }
         }
+
+        discardMp3Meta = discardMetaDocs;
 
         if (needFolder.Count == 0)
         {
@@ -1072,24 +1208,102 @@ public partial class MainWindow
 
         if (!TryPickExportFolder(needFolder, out var destFolder, UiStrings.SaveFolderTitle))
         {
+            jobs = [];
+            discardMp3Meta = null;
             return false;
         }
 
-        var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var reservedInPlace = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var job in jobs)
         {
-            reserved.Add(Path.GetFullPath(job.Path));
+            reservedInPlace.Add(Path.GetFullPath(job.Path));
         }
 
         var planned = AudioSave.PlanFolderWavePaths(
             needFolder.Select(session => (session.Document.SourcePath, session.DisplayName)).ToArray(),
             destFolder,
-            reserved);
+            reservedInPlace);
         for (var i = 0; i < needFolder.Count; i++)
         {
             jobs.Add(new ExportJob(needFolder[i].DisplayName, planned[i], needFolder[i].Document));
         }
 
+        return true;
+    }
+
+    /// <summary>
+    /// 名前を付けて保存ダイアログ。ユーザーがファイル名を変えられる。
+    /// <paramref name="forceWave"/> 時は Wave のみ。
+    /// </summary>
+    private bool TryPickSaveAsPath(
+        string? sourcePath,
+        string? displayName,
+        bool forceWave,
+        int sessionsCount,
+        int index,
+        ISet<string>? reserved,
+        string? lastDirectory,
+        out string path,
+        out string? directory)
+    {
+        path = string.Empty;
+        directory = lastDirectory;
+        var suggestedDisplay = displayName
+            ?? Path.GetFileName(sourcePath)
+            ?? "untitled";
+        var baseName = AudioExport.SuggestBaseName(sourcePath, suggestedDisplay);
+        if (string.IsNullOrWhiteSpace(baseName))
+        {
+            baseName = "untitled";
+        }
+
+        var title = sessionsCount > 1
+            ? $"{UiStrings.MenuSaveAs} ({index + 1}/{sessionsCount})"
+            : UiStrings.MenuSaveAs;
+        var dialog = new SaveFileDialog
+        {
+            Filter = forceWave ? UiStrings.FilterSaveWave : UiStrings.FilterSaveAudio,
+            Title = title,
+            FileName = baseName + ".wav",
+            OverwritePrompt = true,
+            InitialDirectory = lastDirectory ?? ResolveExportInitialDirectory(sourcePath),
+        };
+        if (dialog.ShowDialog(this) != true)
+        {
+            RestoreDefaultContentFocusAfterOverlay();
+            return false;
+        }
+
+        path = dialog.FileName;
+        if (forceWave && AudioCodec.DetectKind(path) != AudioFileKind.Wave)
+        {
+            path = Path.ChangeExtension(path, ".wav");
+        }
+
+        try
+        {
+            var full = Path.GetFullPath(path);
+            if (reserved is not null && !reserved.Add(full))
+            {
+                OwnerCenteredMessageBox.Show(
+                    this,
+                    UiStrings.ConfirmOverwriteFiles(1, Path.GetFileName(path)),
+                    UiStrings.AppName,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                RestoreDefaultContentFocusAfterOverlay();
+                return false;
+            }
+        }
+        catch
+        {
+            RestoreDefaultContentFocusAfterOverlay();
+            return false;
+        }
+
+        directory = Path.GetDirectoryName(path);
+        RememberExportFolder(directory);
+        RestoreDefaultContentFocusAfterOverlay();
         return true;
     }
 

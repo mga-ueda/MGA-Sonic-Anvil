@@ -731,6 +731,8 @@ public sealed class TransportToolbarSettingsTests
         Assert.False(cut);
         Assert.True(TransportBar.TryMenuEnabled(player, TransportCommand.Save, playerMode: true, out var save));
         Assert.False(save);
+        Assert.True(TransportBar.TryMenuEnabled(player, TransportCommand.SaveAs, playerMode: true, out var saveAs));
+        Assert.True(saveAs);
         Assert.True(TransportBar.TryMenuEnabled(player, TransportCommand.CenterLock, playerMode: true, out var centerLock));
         Assert.False(centerLock);
         Assert.True(TransportBar.TryMenuEnabled(player, TransportCommand.JumpToTime, playerMode: true, out var jump));
