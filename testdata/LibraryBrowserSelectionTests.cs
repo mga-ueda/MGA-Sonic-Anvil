@@ -2310,6 +2310,7 @@ public sealed class LibraryBrowserSelectionTests
             Assert.True(string.IsNullOrEmpty(((MenuItem)listFormat.Items[0]).InputGestureText));
             Assert.True(string.IsNullOrEmpty(((MenuItem)listFormat.Items[1]).InputGestureText));
             Assert.True(string.IsNullOrEmpty(((MenuItem)listFormat.Items[2]).InputGestureText));
+            Assert.Equal("Ctrl+Shift+N", ((MenuItem)listExport.Items[0]).InputGestureText);
             Assert.Equal("Ctrl+Shift+M", ((MenuItem)listExport.Items[1]).InputGestureText);
             Assert.Equal("Ctrl+Shift+X", ((MenuItem)listExport.Items[2]).InputGestureText);
             // コピー／エクスプローラーは例外でその他の先頭。

@@ -502,18 +502,10 @@ public partial class MainWindow
                 Save(saveAs: true);
                 break;
             case TransportCommand.SaveMp3:
-                ExportMp3FromUi();
+                ConvertSelectedFiles(AudioFileKind.Mp3);
                 break;
             case TransportCommand.ExportWave:
-                if (HasBatchEditTargets)
-                {
-                    ExportBatchWave();
-                }
-                else
-                {
-                    ExportActiveTab(AudioFileKind.Wave);
-                }
-
+                ConvertSelectedFiles(AudioFileKind.Wave);
                 break;
             case TransportCommand.ExportByMarkers:
                 if (HasBatchEditTargets)

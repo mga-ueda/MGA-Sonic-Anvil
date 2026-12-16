@@ -166,8 +166,6 @@ internal enum WaveMenuCommand
     Quit,
     ExportWave,
     ExportMp3,
-    ConvertToWave,
-    ConvertToMp3,
     ExportByMarkers,
     ExportByRegions,
     ExportByChannels,
@@ -526,8 +524,6 @@ internal static class WaveformContextMenuBuilder
             or WaveMenuCommand.DetectSilence
             or WaveMenuCommand.ExportMp3
             or WaveMenuCommand.ExportWave
-            or WaveMenuCommand.ConvertToMp3
-            or WaveMenuCommand.ConvertToWave
             or WaveMenuCommand.ExportByMarkers
             or WaveMenuCommand.ExportByRegions
             or WaveMenuCommand.ExportByChannels
@@ -1435,22 +1431,13 @@ internal static class WaveformContextMenuBuilder
         Cmd(
             m.HasSelectedTabs ? UiStrings.WaveMenuExportWaveSelected : UiStrings.WaveMenuExportWave,
             WaveMenuCommand.ExportWave,
-            enabled: m.HasDocument && !m.IsBusy && !m.IsRecording),
+            "Ctrl+Shift+N",
+            m.HasDocument && !m.IsBusy && !m.IsRecording && m.CanConvertToWave),
         Cmd(
-            m.LibraryMaximized
-                ? UiStrings.LibraryMenuSaveMp3
-                : (m.HasSelectedTabs ? UiStrings.WaveMenuExportMp3Selected : UiStrings.WaveMenuExportMp3),
+            m.HasSelectedTabs ? UiStrings.WaveMenuExportMp3Selected : UiStrings.WaveMenuExportMp3,
             WaveMenuCommand.ExportMp3,
             "Ctrl+Shift+M",
-            m.HasDocument && !m.IsBusy && !m.IsRecording && (!m.LibraryMaximized || m.CanExportMp3)),
-        Cmd(
-            m.HasSelectedTabs ? UiStrings.WaveMenuConvertToWaveSelected : UiStrings.WaveMenuConvertToWave,
-            WaveMenuCommand.ConvertToWave,
-            enabled: m.HasDocument && !m.IsBusy && !m.IsRecording && (!m.LibraryMaximized || m.CanConvertToWave)),
-        Cmd(
-            m.HasSelectedTabs ? UiStrings.WaveMenuConvertToMp3Selected : UiStrings.WaveMenuConvertToMp3,
-            WaveMenuCommand.ConvertToMp3,
-            enabled: m.HasDocument && !m.IsBusy && !m.IsRecording && (!m.LibraryMaximized || m.CanExportMp3)),
+            m.HasDocument && !m.IsBusy && !m.IsRecording && m.CanExportMp3),
         Cmd(UiStrings.WaveMenuMergeTabs, WaveMenuCommand.MergeTabs, "Ctrl+Shift+X", m.CanMergeTabs),
         Cmd(UiStrings.WaveMenuBounce, WaveMenuCommand.Bounce, "Ctrl+Shift+B", m.CanBounce),
         WaveMenuSeparatorEntry.Instance,

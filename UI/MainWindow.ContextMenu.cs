@@ -1272,12 +1272,10 @@ public partial class MainWindow
             LibraryMaximized = _activeLayoutSlot == WindowLayoutSlot.F10,
             CanExportMp3 = !browsePreview
                 && !layerMusic
-                && (!IsLibraryMaximized
-                    || LibraryPlayerMode.HasMp3ExportCandidate(ResolvePlaylistLoudnessMatchTargets())),
+                && LibraryPlayerMode.HasMp3ExportCandidate(ResolveFormatSaveCandidates(selectedTabs)),
             CanConvertToWave = !browsePreview
                 && !layerMusic
-                && (!IsLibraryMaximized
-                    || LibraryPlayerMode.HasWaveConvertCandidate(ResolvePlaylistLoudnessMatchTargets())),
+                && LibraryPlayerMode.HasWaveConvertCandidate(ResolveFormatSaveCandidates(selectedTabs)),
             CanLoopPlay = canNavigate
                 && (hasSelection
                     || (layerMusic
@@ -1465,31 +1463,20 @@ public partial class MainWindow
         ApplyChannelSolo();
     }
 
-    /// <summary>メニュー／ショートカット／トランスポート共通。選択があれば選択、なければアクティブ（プレイヤーはプレイリスト選択）。</summary>
-    private void ExportMp3FromUi()
+    /// <summary>Wave／MP3 として保存の候補。選択があれば選択、なければアクティブ（プレイヤーはプレイリスト）。</summary>
+    private DocumentSession[] ResolveFormatSaveCandidates(DocumentSession[] selectedTabs)
     {
         if (IsLibraryMaximized)
         {
-            ExportPlaylistSelectionMp3();
-        }
-        else if (HasTabSelection)
-        {
-            ExportTabs(SelectedTabsInOrder(), AudioFileKind.Mp3);
-        }
-        else
-        {
-            ExportActiveTab(AudioFileKind.Mp3);
-        }
-    }
-
-    private void ExportActiveTab(AudioFileKind kind)
-    {
-        if (_activeSession is null)
-        {
-            return;
+            return ResolvePlaylistLoudnessMatchTargets();
         }
 
-        ExportTabs([_activeSession], kind);
+        if (selectedTabs.Length > 0)
+        {
+            return selectedTabs;
+        }
+
+        return _activeSession is not null ? [_activeSession] : [];
     }
 
     private void ExportActiveTabSeparated(TabExportSplit split)

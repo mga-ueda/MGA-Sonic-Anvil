@@ -716,24 +716,9 @@ public partial class MainWindow
                 Close();
                 break;
             case WaveMenuCommand.ExportWave:
-                // タブ／プレイリスト選択中は一括書き出し。
-                if (HasBatchEditTargets)
-                {
-                    ExportBatchWave();
-                }
-                else
-                {
-                    ExportActiveTab(AudioFileKind.Wave);
-                }
-
-                break;
-            case WaveMenuCommand.ExportMp3:
-                ExportMp3FromUi();
-                break;
-            case WaveMenuCommand.ConvertToWave:
                 ConvertSelectedFiles(AudioFileKind.Wave);
                 break;
-            case WaveMenuCommand.ConvertToMp3:
+            case WaveMenuCommand.ExportMp3:
                 ConvertSelectedFiles(AudioFileKind.Mp3);
                 break;
             case WaveMenuCommand.ExportByMarkers:

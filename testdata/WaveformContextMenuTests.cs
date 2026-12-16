@@ -258,6 +258,7 @@ public sealed class WaveformContextMenuTests
             Assert.Equal(MenuGestures.Volume, volume?.Gesture);
             Assert.Equal("Ctrl+L", loudness?.Gesture);
             Assert.Contains(WaveMenuCommand.ExportWave, commands);
+            Assert.Equal("Ctrl+Shift+N", Find(tree, WaveMenuCommand.ExportWave)?.Gesture);
             Assert.Contains(WaveMenuCommand.ExportByChannels, CommandsIn(tree, UiStrings.WaveMenuCatExport));
             Assert.Contains(WaveMenuCommand.Channels, CommandsIn(tree, UiStrings.WaveMenuCatFormat));
             Assert.DoesNotContain(WaveMenuCommand.ExportMp3, CommandsIn(tree, UiStrings.WaveMenuCatFile));
@@ -622,6 +623,7 @@ public sealed class WaveformContextMenuTests
         Assert.False(Find(tree, WaveMenuCommand.TileGrid)?.Enabled);
         Assert.False(Find(tree, WaveMenuCommand.SoloNext)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.ExportWave)?.Enabled);
+        Assert.Equal("Ctrl+Shift+N", Find(tree, WaveMenuCommand.ExportWave)?.Gesture);
         Assert.True(Find(tree, WaveMenuCommand.Volume)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.Normalize)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.Pitch)?.Enabled);
@@ -654,8 +656,10 @@ public sealed class WaveformContextMenuTests
             HasDocument = true,
             LibraryMaximized = true,
             CanExportMp3 = false,
+            CanConvertToWave = false,
         });
         Assert.False(Find(mp3Only, WaveMenuCommand.ExportMp3)?.Enabled);
+        Assert.False(Find(mp3Only, WaveMenuCommand.ExportWave)?.Enabled);
         Assert.False(Find(tree, WaveMenuCommand.FocusTime)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.TogglePlayback)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.SelectAll)?.Enabled);
@@ -863,7 +867,7 @@ public sealed class WaveformContextMenuTests
     public void MenuAccessKeys_ReadsPrefixAndSuffix()
     {
         Assert.Equal('E', MenuAccessKeys.Read("編集(_E)"));
-        Assert.Equal('W', MenuAccessKeys.Read("Export _Wave"));
+        Assert.Equal('W', MenuAccessKeys.Read("Save as _Wave"));
         Assert.Equal('P', MenuAccessKeys.Read("Stop to Start (_P)"));
         Assert.Null(MenuAccessKeys.Read("No key"));
     }

@@ -1040,8 +1040,8 @@ internal static partial class UiStrings
     public static string FilterSaveWave => Get("Wave|*.wav", "Wave|*.wav");
     public static string FilterTabTimeCsv => Get("CSV|*.csv|すべて|*.*", "CSV|*.csv|All|*.*");
     public static string FilterTabTimePdf => Get("PDF|*.pdf|すべて|*.*", "PDF|*.pdf|All|*.*");
-    public static string MenuExportWave => Get("Wave で書き出す", "Export Wave");
-    public static string MenuExportMp3 => Get("MP3 で書き出す", "Export MP3");
+    public static string MenuExportWave => Get("Wave として保存", "Save as Wave");
+    public static string MenuExportMp3 => Get("MP3 として保存", "Save as MP3");
     public static string ExportFolderTitle => Get("書き出し先フォルダ", "Export folder");
     public static string SaveFolderTitle => Get("保存先フォルダ", "Save folder");
     public static string ConfirmMp3SaveDropsMeta => Get(
@@ -1626,21 +1626,31 @@ internal static partial class UiStrings
     public static string ErrorNoAudioForMp3Export => Get(
         "MP3 に変換できる音声ファイルがありません。",
         "No audio files are available to convert to MP3.");
-    public static string ConfirmConvertDestination => Get(
-        "書き出し先を選んでください。\n\n同じ場所＝各ファイルの隣に書きます。\nフォルダを選ぶ＝まとめて指定できます。",
-        "Choose where to write the converted files.\n\nSame location = next to each source file.\nChoose folder = write all into one folder.");
+    public static string ConfirmConvertDestination(bool mp3) => Format(
+        "{0} として保存します。\n\n書き出し先を選んでください。\n\n同じ場所＝各ファイルの隣に書きます。\nフォルダを選ぶ＝まとめて指定できます。",
+        "Save as {0}.\n\nChoose where to write the files.\n\nSame location = next to each source file.\nChoose folder = write all into one folder.",
+        mp3 ? "MP3" : "Wave");
     public static string ButtonConvertBesideSource => Get("同じ場所(_S)", "_Same location");
     public static string ButtonConvertChooseFolder => Get("フォルダを選ぶ(_F)", "Choose _folder");
-    public static string ConvertFolderTitle => Get("変換の書き出し先フォルダ", "Convert destination folder");
+    public static string ConvertFolderTitle(bool mp3) => Format(
+        "{0} の書き出し先フォルダ",
+        "Save {0} destination folder",
+        mp3 ? "MP3" : "Wave");
     public static string ErrorAllSelectedAlreadyWave => Get(
-        "選択中のファイルはすべて Wave です。",
-        "All selected files are already Wave.");
+        "選択中のファイルはすべて Wave です。Wave を Wave としては書き出しません。",
+        "All selected files are already Wave. Wave files are not saved as Wave again.");
     public static string ErrorNoAudioForWaveConvert => Get(
         "Wave に変換できる音声ファイルがありません。",
         "No audio files can be converted to Wave.");
     public static string ErrorAllSelectedAlreadyMp3 => Get(
-        "選択中のファイルはすべて MP3 です。",
-        "All selected files are already MP3.");
+        "選択中のファイルはすべて MP3 です。MP3 を MP3 としては書き出しません。",
+        "All selected files are already MP3. MP3 files are not saved as MP3 again.");
+    public static string ConfirmFormatSaveSkipsIneligible(int skipped, int eligible, bool mp3) => Format(
+        "{1} を {1} としては書き出しません。すでに {1} のものなど {0} 件を除き、残りの {2} 件を {1} として保存します。",
+        "{1} files are not saved as {1} again. {0} file(s) are left out, including files already in {1}. The remaining {2} file(s) will be saved as {1}.",
+        skipped,
+        mp3 ? "MP3" : "Wave",
+        eligible);
     public static string OverlaySampleRateConvert => Get("サンプリングレート変換", "Sample rate conversion");
     public static string OverlayPitchShift => Get("ピッチシフト", "Pitch shift");
     public static string OverlayVstScan => Get("VST プラグインをスキャンしています", "Scanning VST plug-ins");
@@ -1756,7 +1766,7 @@ internal static partial class UiStrings
     public static string TooltipTrim => Get("トリム — 選択範囲外を削除 (Ctrl+T)", "Trim — delete outside selection (Ctrl+T)");
     public static string TooltipSave => Get("保存 (Ctrl+S)  複数選択時は選択ファイル全部", "Save (Ctrl+S)  all selected files when several tabs are selected");
     public static string TooltipSaveMp3 => Get("MP3 として保存 (Ctrl+Shift+M)", "Save as MP3 (Ctrl+Shift+M)");
-    public static string TooltipExportWave => Get("Wave で書き出す", "Export as Wave");
+    public static string TooltipExportWave => Get("Wave として保存 (Ctrl+Shift+N)", "Save as Wave (Ctrl+Shift+N)");
     public static string TooltipExportByMarkers => Get("マーカーでセパレート書き出し", "Export split by markers");
     public static string TooltipExportByRegions => Get("リージョンでセパレート書き出し", "Export split by regions");
     public static string TooltipCopyFilePath => Get("フルパスをコピー", "Copy full path");
@@ -2391,7 +2401,6 @@ internal static partial class UiStrings
     public static string LibraryMenuMatchLoudnessSelected => Get(
         "選択したファイルのラウドネスを揃える",
         "Match Loudness of Selected Files");
-    public static string LibraryMenuSaveMp3 => Get("MP3 として保存", "Save as MP3");
     public static string LibraryMenuCopy => Get("コピー", "Copy");
     public static string LibraryMenuCut => Get("切り取り", "Cut");
     public static string LibraryMenuPaste => Get("貼り付け", "Paste");
@@ -2503,12 +2512,12 @@ internal static partial class UiStrings
     /// <summary>アクセスキーは B が「タブのまま(B)」と重なるため J のまま。</summary>
     public static string TabMenuMergeSelected => WaveMenuMergeTabs;
     /// <summary>波形メニューの Wave 書き出し(_W) に合わせる。ファイル名コピー(_E) と重ならない。</summary>
-    public static string TabMenuExportWave => Get("Wave で書き出す(_W)", "Export _Wave");
-    public static string TabMenuExportMp3 => Get("MP3 で書き出す(_M)", "Export _MP3");
-    public static string TabMenuExportWaveSelected => Get("選択したタブを Wave で書き出す(_W)", "Export Selected Tabs as _Wave");
+    public static string TabMenuExportWave => Get("Wave として保存(_W)", "Save as _Wave");
+    public static string TabMenuExportMp3 => Get("MP3 として保存(_M)", "Save as _MP3");
+    public static string TabMenuExportWaveSelected => Get("選択したタブを Wave として保存(_W)", "Save Selected Tabs as _Wave");
     public static string TabMenuExportMp3Selected => WaveMenuExportMp3Selected;
-    public static string TabMenuExportWaveAll => Get("選択ファイルを Wave で書き出す(_W)", "Export Selected Files as _Wave");
-    public static string TabMenuExportMp3All => Get("選択ファイルを MP3 で書き出す(_M)", "Export Selected Files as _MP3");
+    public static string TabMenuExportWaveAll => Get("選択したファイルを Wave として保存(_W)", "Save Selected Files as _Wave");
+    public static string TabMenuExportMp3All => Get("選択したファイルを MP3 として保存(_M)", "Save Selected Files as _MP3");
     /// <summary>選択時間コピー(_K) と重ならないよう H（波形メニューのマーカーセパレートと同じ）。</summary>
     public static string TabMenuExportWaveByMarkers => Get(
         "マーカーでセパレートして書き出す(_H)",

@@ -3641,11 +3641,21 @@ public partial class MainWindow
             return true;
         }
 
+        if (key == Key.N && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            if (!IsLayerMusicCheckerActive)
+            {
+                ConvertSelectedFiles(AudioFileKind.Wave);
+            }
+
+            return true;
+        }
+
         if (key == Key.M && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
             if (!IsLayerMusicCheckerActive)
             {
-                ExportMp3FromUi();
+                ConvertSelectedFiles(AudioFileKind.Mp3);
             }
 
             return true;

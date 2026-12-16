@@ -22,6 +22,7 @@ public sealed class TransportToolTipTests
         Assert.Contains("Ctrl+S", UiStrings.TooltipSave);
         Assert.Contains("Ctrl+Shift+S", UiStrings.TooltipSaveAs);
         Assert.Contains("Ctrl+Shift+M", UiStrings.TooltipSaveMp3);
+        Assert.Contains("Ctrl+Shift+N", UiStrings.TooltipExportWave);
         Assert.Contains("Ctrl+R", UiStrings.TooltipRecord);
         Assert.Contains("(X)", UiStrings.TooltipFadeAround);
         Assert.Contains("(Ctrl+L / Ctrl+Shift+V)", UiStrings.TooltipVolume);

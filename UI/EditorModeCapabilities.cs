@@ -129,6 +129,11 @@ internal static class EditorModeCapabilities
             return BlocksLayerMusicTransport(TransportCommand.SaveMp3);
         }
 
+        if (key == Key.N && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            return BlocksLayerMusicTransport(TransportCommand.ExportWave);
+        }
+
         if (key == Key.E && modifiers == ModifierKeys.None)
         {
             // Loudness pen。Transport に無いが解析系として拒否。

@@ -839,13 +839,14 @@ public partial class MainWindow
             menu.Items.Add(new Separator());
             menu.Items.Add(CreateTabMenuItem(
                 AllTabsSelected ? UiStrings.TabMenuExportWaveAll : UiStrings.TabMenuExportWaveSelected,
-                () => ExportTabs(targets, AudioFileKind.Wave),
-                enabled: !IsUiBusy));
+                () => ConvertSessions(targets, AudioFileKind.Wave),
+                "Ctrl+Shift+N",
+                enabled: !IsUiBusy && LibraryPlayerMode.HasWaveConvertCandidate(targets)));
             menu.Items.Add(CreateTabMenuItem(
                 AllTabsSelected ? UiStrings.TabMenuExportMp3All : UiStrings.TabMenuExportMp3Selected,
-                () => ExportTabs(targets, AudioFileKind.Mp3),
+                () => ConvertSessions(targets, AudioFileKind.Mp3),
                 "Ctrl+Shift+M",
-                enabled: !IsUiBusy));
+                enabled: !IsUiBusy && LibraryPlayerMode.HasMp3ExportCandidate(targets)));
             menu.Items.Add(new Separator());
             menu.Items.Add(CreateTabMenuItem(
                 AllTabsSelected ? UiStrings.TabMenuExportWaveByMarkersAll : UiStrings.TabMenuExportWaveByMarkersSelected,
@@ -894,12 +895,14 @@ public partial class MainWindow
             menu.Items.Add(new Separator());
             menu.Items.Add(CreateTabMenuItem(
                 UiStrings.TabMenuExportWave,
-                () => ExportTabs([session], AudioFileKind.Wave),
-                enabled: !IsUiBusy));
+                () => ConvertSessions([session], AudioFileKind.Wave),
+                "Ctrl+Shift+N",
+                enabled: !IsUiBusy && LibraryPlayerMode.HasWaveConvertCandidate([session])));
             menu.Items.Add(CreateTabMenuItem(
                 UiStrings.TabMenuExportMp3,
-                () => ExportTabs([session], AudioFileKind.Mp3),
-                enabled: !IsUiBusy));
+                () => ConvertSessions([session], AudioFileKind.Mp3),
+                "Ctrl+Shift+M",
+                enabled: !IsUiBusy && LibraryPlayerMode.HasMp3ExportCandidate([session])));
             menu.Items.Add(new Separator());
             menu.Items.Add(CreateTabMenuItem(
                 UiStrings.TabMenuExportWaveByMarkers,

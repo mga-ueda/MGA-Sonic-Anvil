@@ -692,10 +692,16 @@ public sealed class LibraryPlayerModeTests
     }
 
     [Fact]
-    public void BlocksWaveMenu_AllowsConvertCommands()
+    public void BlocksWaveMenu_AllowsFormatSaveCommands()
     {
-        Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.ConvertToWave));
-        Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.ConvertToMp3));
+        Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.ExportWave));
+        Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.ExportMp3));
+    }
+
+    [Fact]
+    public void AllowsKey_CtrlShiftN_SaveAsWave()
+    {
+        Assert.True(LibraryPlayerMode.AllowsKey(Key.N, ModifierKeys.Control | ModifierKeys.Shift));
     }
 
     [Fact]

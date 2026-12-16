@@ -237,14 +237,10 @@ internal static partial class UiStrings
     public static string WaveMenuOutputFolder => Get("書き出し先フォルダ(_F)", "Output Folder (_F)");
     public static string WaveMenuQuit => Get("終了(_Q)", "_Quit");
 
-    public static string WaveMenuExportWave => Get("Wave で書き出す(_W)", "Export _Wave");
-    public static string WaveMenuExportWaveSelected => Get("選択したファイルを Wave で書き出す(_W)", "Export Selected Files as _Wave");
-    public static string WaveMenuExportMp3 => Get("MP3 で書き出す(_M)", "Export _MP3");
-    public static string WaveMenuExportMp3Selected => Get("選択したファイルを MP3 で書き出す(_M)", "Export Selected Files as _MP3");
-    public static string WaveMenuConvertToWave => Get("Wave へ変換(_A)", "Convert to _Wave");
-    public static string WaveMenuConvertToWaveSelected => Get("選択ファイルを Wave へ変換(_A)", "Convert Selected Files to _Wave");
-    public static string WaveMenuConvertToMp3 => Get("MP3 へ変換(_P)", "Convert to M_P3");
-    public static string WaveMenuConvertToMp3Selected => Get("選択ファイルを MP3 へ変換(_P)", "Convert Selected Files to M_P3");
+    public static string WaveMenuExportWave => Get("Wave として保存(_W)", "Save as _Wave");
+    public static string WaveMenuExportWaveSelected => Get("選択したファイルを Wave として保存(_W)", "Save Selected Files as _Wave");
+    public static string WaveMenuExportMp3 => Get("MP3 として保存(_M)", "Save as _MP3");
+    public static string WaveMenuExportMp3Selected => Get("選択したファイルを MP3 として保存(_M)", "Save Selected Files as _MP3");
     /// <summary>タブ右クリックはフラットのため、選択時間コピー(_K) と重ならないよう H。</summary>
     public static string WaveMenuExportByMarkers => Get("マーカーでセパレート(_H)", "Separate by Markers (_H)");
     public static string WaveMenuExportByMarkersSelected => Get("選択したファイルをマーカーでセパレート(_H)", "Separate Selected Files by Markers (_H)");

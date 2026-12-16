@@ -12,17 +12,26 @@ namespace MgaSonicAnvil.UI;
 
 public partial class MainWindow
 {
-    private void ExportTabs(IReadOnlyList<DocumentSession> sessions, AudioFileKind kind) =>
-        _ = ExportTabsAsync(sessions, kind);
+    private void ExportTabsSeparated(IReadOnlyList<DocumentSession> sessions, TabExportSplit split) =>
+        _ = ExportTabsAsync(sessions, AudioFileKind.Wave, split);
 
-    /// <summary>プレイヤー：選択（なければアクティブ）を MP3 へ。Ctrl+Shift+M と同じ。</summary>
-    private void ExportPlaylistSelectionMp3() =>
-        ExportPlaylistSessionsMp3(ResolvePlaylistLoudnessMatchTargets());
+    /// <summary>選択（無ければアクティブ）を Wave／MP3 として保存（隣 or 任意フォルダ。タブは付け替えない）。</summary>
+    private void ConvertSelectedFiles(AudioFileKind kind)
+    {
+        var targets = ResolveBatchEditTargets();
+        if (targets.Length == 0 && _activeSession is not null)
+        {
+            targets = [_activeSession];
+        }
 
-    private void ExportPlaylistSessionsMp3(IReadOnlyList<DocumentSession> sessions) =>
-        _ = ExportPlaylistSessionsMp3Async(sessions);
+        ConvertSessions(targets, kind);
+    }
 
-    private async Task ExportPlaylistSessionsMp3Async(IReadOnlyList<DocumentSession> sessions)
+    /// <summary>指定セッションを Wave／MP3 として保存（隣 or 任意フォルダ。タブは付け替えない）。</summary>
+    private void ConvertSessions(IReadOnlyList<DocumentSession> sessions, AudioFileKind kind) =>
+        _ = ConvertSessionsAsync(sessions, kind);
+
+    private async Task ConvertSessionsAsync(IReadOnlyList<DocumentSession> sessions, AudioFileKind kind)
     {
         if (IsUiBusy)
         {
@@ -40,85 +49,15 @@ public partial class MainWindow
             return;
         }
 
-        var candidates = LibraryPlayerMode.FilterMp3ExportCandidates(sessions);
-        if (candidates.Length == 0)
-        {
-            OwnerCenteredMessageBox.Show(
-                this,
-                LibraryPlayerMode.AllSessionsAreMp3(sessions)
-                    ? UiStrings.ErrorAllSelectedAlreadyMp3
-                    : UiStrings.ErrorNoAudioForMp3Export,
-                UiStrings.AppName,
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            return;
-        }
-
-        var ready = new List<DocumentSession>(candidates.Length);
-        foreach (var session in candidates)
-        {
-            if (!await EnsureSessionLoadedForExportAsync(session).ConfigureAwait(true))
-            {
-                continue;
-            }
-
-            ready.Add(session);
-        }
-
-        if (ready.Count == 0)
-        {
-            OwnerCenteredMessageBox.Show(
-                this,
-                UiStrings.ErrorNoAudioForMp3Export,
-                UiStrings.AppName,
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            return;
-        }
-
-        await ExportTabsAsync(ready, AudioFileKind.Mp3).ConfigureAwait(true);
-    }
-
-    private void ExportTabsSeparated(IReadOnlyList<DocumentSession> sessions, TabExportSplit split) =>
-        _ = ExportTabsAsync(sessions, AudioFileKind.Wave, split);
-
-    /// <summary>選択ファイルを Wave／MP3 へ変換（同じ場所 or 任意フォルダ）。</summary>
-    private void ConvertSelectedFiles(AudioFileKind kind) =>
-        _ = ConvertSelectedFilesAsync(kind);
-
-    private async Task ConvertSelectedFilesAsync(AudioFileKind kind)
-    {
-        if (IsUiBusy)
-        {
-            return;
-        }
-
-        var targets = ResolveBatchEditTargets();
-        if (targets.Length == 0 && _activeSession is not null)
-        {
-            targets = [_activeSession];
-        }
-
-        if (targets.Length == 0)
-        {
-            OwnerCenteredMessageBox.Show(
-                this,
-                UiStrings.ErrorNoDocument,
-                UiStrings.AppName,
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            return;
-        }
-
         DocumentSession[] candidates;
         if (kind == AudioFileKind.Mp3)
         {
-            candidates = LibraryPlayerMode.FilterMp3ExportCandidates(targets);
+            candidates = LibraryPlayerMode.FilterMp3ExportCandidates(sessions);
             if (candidates.Length == 0)
             {
                 OwnerCenteredMessageBox.Show(
                     this,
-                    LibraryPlayerMode.AllSessionsAreMp3(targets)
+                    LibraryPlayerMode.AllSessionsAreMp3(sessions)
                         ? UiStrings.ErrorAllSelectedAlreadyMp3
                         : UiStrings.ErrorNoAudioForMp3Export,
                     UiStrings.AppName,
@@ -129,12 +68,12 @@ public partial class MainWindow
         }
         else
         {
-            candidates = LibraryPlayerMode.FilterWaveConvertCandidates(targets);
+            candidates = LibraryPlayerMode.FilterWaveConvertCandidates(sessions);
             if (candidates.Length == 0)
             {
                 OwnerCenteredMessageBox.Show(
                     this,
-                    LibraryPlayerMode.AllSessionsAreWave(targets)
+                    LibraryPlayerMode.AllSessionsAreWave(sessions)
                         ? UiStrings.ErrorAllSelectedAlreadyWave
                         : UiStrings.ErrorNoAudioForWaveConvert,
                     UiStrings.AppName,
@@ -142,6 +81,17 @@ public partial class MainWindow
                     MessageBoxImage.Information);
                 return;
             }
+        }
+
+        var skipped = sessions.Count - candidates.Length;
+        if (skipped > 0)
+        {
+            OwnerCenteredMessageBox.Show(
+                this,
+                UiStrings.ConfirmFormatSaveSkipsIneligible(skipped, candidates.Length, kind == AudioFileKind.Mp3),
+                UiStrings.AppName,
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
         }
 
         if (IsLibraryMaximized)
@@ -155,12 +105,17 @@ public partial class MainWindow
             candidates = ready;
         }
 
-        if (!TryPlanConvertJobs(candidates, kind, out var jobs) || jobs.Count == 0)
+        if (!TryPlanConvertJobs(candidates, kind, out var jobs, out var wroteBeside) || jobs.Count == 0)
         {
             return;
         }
 
-        await RunPlannedExportAsync(jobs, kind).ConfigureAwait(true);
+        var written = await RunPlannedExportAsync(jobs, kind).ConfigureAwait(true);
+        if (IsLibraryMaximized && wroteBeside && written.Count > 0)
+        {
+            // 隣へ書いたファイルをプレイリストへ足す（名前を付けて保存と同じ。自動再生しない）。
+            await RegisterLibraryPathsAsync(written, play: false).ConfigureAwait(true);
+        }
     }
 
     /// <summary>
@@ -170,9 +125,11 @@ public partial class MainWindow
     private bool TryPlanConvertJobs(
         IReadOnlyList<DocumentSession> sessions,
         AudioFileKind kind,
-        out List<ExportJob> jobs)
+        out List<ExportJob> jobs,
+        out bool wroteBeside)
     {
         jobs = [];
+        wroteBeside = false;
         var extension = kind == AudioFileKind.Mp3 ? ".mp3" : ".wav";
         var canBeside = sessions.All(session =>
             ExportFolderMemory.TryNormalize(Path.GetDirectoryName(session.Document.SourcePath), out _));
@@ -182,7 +139,7 @@ public partial class MainWindow
         {
             var choice = ConfirmChoiceWindow.Show(
                 this,
-                UiStrings.ConfirmConvertDestination,
+                UiStrings.ConfirmConvertDestination(kind == AudioFileKind.Mp3),
                 UiStrings.AppName,
                 MessageBoxButton.YesNoCancel,
                 MessageBoxResult.Yes,
@@ -196,13 +153,17 @@ public partial class MainWindow
 
             if (choice == MessageBoxResult.No)
             {
-                if (!TryPickConvertFolder(sessions, out sharedFolder))
+                if (!TryPickConvertFolder(sessions, kind, out sharedFolder))
                 {
                     return false;
                 }
             }
+            else
+            {
+                wroteBeside = true;
+            }
         }
-        else if (!TryPickConvertFolder(sessions, out sharedFolder))
+        else if (!TryPickConvertFolder(sessions, kind, out sharedFolder))
         {
             return false;
         }
@@ -226,14 +187,15 @@ public partial class MainWindow
                 folder,
                 AudioExport.SuggestBaseName(session.Document.SourcePath, session.DisplayName),
                 extension,
-                reserved);
+                reserved,
+                skipExistingFiles: true);
             jobs.Add(new ExportJob(session.DisplayName, dest, session.Document));
         }
 
         return jobs.Count > 0;
     }
 
-    private bool TryPickConvertFolder(IReadOnlyList<DocumentSession> sessions, out string folder)
+    private bool TryPickConvertFolder(IReadOnlyList<DocumentSession> sessions, AudioFileKind kind, out string folder)
     {
         // 既定はソースと同じ場所。前回の書き出し先よりソース側を優先する。
         folder = string.Empty;
@@ -253,7 +215,7 @@ public partial class MainWindow
 
         var folderDialog = new OpenFolderDialog
         {
-            Title = UiStrings.ConvertFolderTitle,
+            Title = UiStrings.ConvertFolderTitle(kind == AudioFileKind.Mp3),
             InitialDirectory = initial,
         };
         if (folderDialog.ShowDialog(this) != true)
@@ -266,32 +228,6 @@ public partial class MainWindow
         RememberExportFolder(folder);
         RestoreDefaultContentFocusAfterOverlay();
         return true;
-    }
-
-    /// <summary>タブ／プレイリスト選択を Wave 一括書き出し。プレイヤーでは PCM を載せてから実行。</summary>
-    private void ExportBatchWave() => _ = ExportBatchWaveAsync();
-
-    private async Task ExportBatchWaveAsync()
-    {
-        var targets = ResolveBatchEditTargets();
-        if (targets.Length == 0)
-        {
-            return;
-        }
-
-        if (IsLibraryMaximized)
-        {
-            var ready = await EnsureBatchExportSessionsAsync(targets).ConfigureAwait(true);
-            if (ready.Length == 0)
-            {
-                return;
-            }
-
-            ExportTabs(ready, AudioFileKind.Wave);
-            return;
-        }
-
-        ExportTabs(targets, AudioFileKind.Wave);
     }
 
     /// <summary>タブ／プレイリスト選択をセパレート書き出し。プレイヤーでは PCM を載せてから実行。</summary>
@@ -376,18 +312,18 @@ public partial class MainWindow
         await RunPlannedExportAsync(jobs, kind).ConfigureAwait(true);
     }
 
-    private async Task RunPlannedExportAsync(IReadOnlyList<ExportJob> jobs, AudioFileKind kind)
+    private async Task<IReadOnlyList<string>> RunPlannedExportAsync(IReadOnlyList<ExportJob> jobs, AudioFileKind kind)
     {
         if (jobs.Count == 0)
         {
             OwnerCenteredMessageBox.Show(this, UiStrings.ExportNone, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
+            return [];
         }
 
         var overwrite = ConfirmExportOverwrites(jobs.ToList());
         if (overwrite == MessageBoxResult.Cancel)
         {
-            return;
+            return [];
         }
 
         var work = jobs.ToList();
@@ -398,7 +334,7 @@ public partial class MainWindow
             if (work.Count == 0)
             {
                 OwnerCenteredMessageBox.Show(this, UiStrings.ExportNone, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
+                return [];
             }
         }
 
@@ -431,6 +367,7 @@ public partial class MainWindow
         var failed = 0;
         var errors = new StringBuilder();
         Mp3EncoderKind? encoder = null;
+        var written = new List<string>();
         for (var i = 0; i < outcomes.Length; i++)
         {
             var outcome = outcomes[i];
@@ -447,10 +384,12 @@ public partial class MainWindow
             }
 
             ok++;
+            written.Add(work[i].Path);
             encoder ??= outcome.Encoder;
         }
 
         ShowExportSummary(kind, ok, skipped, failed, encoder, errors.ToString());
+        return written;
     }
 
     private static void RunExportJobs(

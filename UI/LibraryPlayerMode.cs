@@ -147,8 +147,6 @@ internal static class LibraryPlayerMode
             or WaveMenuCommand.ExportByChannels
             or WaveMenuCommand.ExportMp3
             or WaveMenuCommand.ExportWave
-            or WaveMenuCommand.ConvertToMp3
-            or WaveMenuCommand.ConvertToWave
             or WaveMenuCommand.ExportByMarkers
             or WaveMenuCommand.ExportByRegions
             or WaveMenuCommand.PlaybackPitchUp
@@ -308,6 +306,8 @@ internal static class LibraryPlayerMode
             (Key.Y, ModifierKeys.Control) => true,
             (Key.T, ModifierKeys.Control | ModifierKeys.Shift) => true,
             (Key.M, ModifierKeys.Control | ModifierKeys.Shift) => true,
+            // Wave として保存（フォーマット変換。タブは付け替えない）。
+            (Key.N, ModifierKeys.Control | ModifierKeys.Shift) => true,
             // ミックスダウン（選択ファイルを重ねて合成）。
             (Key.X, ModifierKeys.Control | ModifierKeys.Shift) => true,
             // 音量／ラウドネス揃え（Ctrl+L はエディタのみ。プレイヤーは Ctrl+Shift+V）。
@@ -1122,7 +1122,7 @@ internal static class LibraryPlayerMode
     public static bool HasMp3ExportCandidate(IReadOnlyList<DocumentSession> sessions) =>
         FilterMp3ExportCandidates(sessions).Length > 0;
 
-    /// <summary>Wave へ変換する対象。既存 Wave／PDF／動画は除く（AIFF／MP3 など）。</summary>
+    /// <summary>Wave として保存の対象。既存 Wave／PDF／動画は除く（AIFF／MP3 など）。</summary>
     public static bool IsWaveConvertCandidate(AudioDocument document) =>
         document.SourceKind != AudioFileKind.Wave
         && !LibraryPlaylistDocuments.IsPdf(document)
