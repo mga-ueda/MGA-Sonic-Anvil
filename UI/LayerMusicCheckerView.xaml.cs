@@ -1225,7 +1225,7 @@ internal partial class LayerMusicCheckerView : UserControl
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Background = ChannelSwatch.Brush(i),
-                Margin = new Thickness(0, 0, 6, 0),
+                Margin = new Thickness(0, 0, DesignMetrics.LayerMusicLaneIndexGap, 0),
                 IsHitTestVisible = false,
                 Child = new TextBlock
                 {
@@ -1252,12 +1252,15 @@ internal partial class LayerMusicCheckerView : UserControl
             // MAX を MIN の左へ（左右逆）。
             foreach (var button in new FrameworkElement[] { fadeIn, fadeOut, max, min, solo, mute })
             {
-                button.Margin = new Thickness(0, 0, 4, 0);
+                // OUT|MAX、MIN|S、M|Vol. はまとまり境界なので、同じ組のボタン間より少し空ける。
+                var gap = ReferenceEquals(button, fadeOut) || ReferenceEquals(button, min) || ReferenceEquals(button, mute)
+                    ? DesignMetrics.LayerMusicLaneGroupGap
+                    : DesignMetrics.LayerMusicLaneButtonGap;
+                button.Margin = new Thickness(0, 0, gap, 0);
                 controls.Children.Add(button);
             }
 
             var volRow = MakeVolRow(out var volBox);
-            volRow.Width = DesignMetrics.LayerMusicVolRowWidth;
             volRow.VerticalAlignment = VerticalAlignment.Center;
             volRow.MouseEnter += (_, _) => _volFocusSlot = index;
             volBox.GotKeyboardFocus += (_, _) => _volFocusSlot = index;

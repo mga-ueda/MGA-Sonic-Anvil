@@ -553,8 +553,14 @@ internal static class DesignMetrics
     /// <summary>F3 レーン操作ボタンの高さ（共通）。</summary>
     public static double LayerMusicLaneButtonHeight => OptionLatchButtonHeight;
 
-    /// <summary>F3 レーン Vol. 行の幅（ラベル＋dB ボックス＋単位）。</summary>
-    public static double LayerMusicVolRowWidth => From96(112);
+    /// <summary>F3 レーン操作の、同じまとまりのボタン間。</summary>
+    public static double LayerMusicLaneButtonGap => From96(4);
+
+    /// <summary>F3 レーン操作のまとまり境界。ボタン間より少し空ける。</summary>
+    public static double LayerMusicLaneGroupGap => From96(8);
+
+    /// <summary>F3 の番号と IN のあいだ。番号側の既存余白に少し足す。</summary>
+    public static double LayerMusicLaneIndexGap => From96(10);
 
     /// <summary>F3 レーン Vol. dB 入力の幅。</summary>
     public static double LayerMusicVolBoxWidth => From96(48);

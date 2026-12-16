@@ -888,6 +888,7 @@ public partial class MainWindow
 
     private void BindLayerMusicFadeBox()
     {
+        ImeComposition.Disable(LayerMusicFadeBox);
         LayerMusicFadeBox.LostKeyboardFocus += (_, _) => CommitLayerMusicFadeBox();
         LayerMusicFadeBox.KeyDown += (_, e) =>
         {
