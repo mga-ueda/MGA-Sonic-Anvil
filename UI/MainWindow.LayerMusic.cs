@@ -15,6 +15,10 @@ public partial class MainWindow
 {
     private readonly LayerMusicMixer _layerMixer = new();
     private DocumentSession[] _layerEnterSessions = [];
+    /// <summary>F3 入場時にタブから外した持ち込み外セッション（エディタ起点の復帰用）。</summary>
+    private DocumentSession[]? _layerMusicParkedSessions;
+    /// <summary>エディタ起点 F3 入場直前のタブ順（復帰時に並べ直す）。</summary>
+    private DocumentSession[]? _layerMusicSessionOrder;
     private bool _layerMusicLoop = true;
     /// <summary>L／再生中ダブルクリックのループ確認。選択一通より優先。</summary>
     private bool _layerMusicLoopConfirm;
@@ -206,8 +210,9 @@ public partial class MainWindow
         SyncVstInsertEngine();
         SyncEditorChromeFade();
         SyncEditorOnlyStatusLatches();
-        // プレイヤー中はタブ DOM が空のまま残ることがある。持ち込みを載せてバーを組み直す。
+        // プレイヤー中はタブ DOM が空のまま残ることがある。持ち込みだけを載せてバーを組み直す。
         EnsureHandoffSessionsPresent(_layerEnterSessions);
+        ParkSessionsOutsideLayerMusicEnter();
         RebuildTabBar();
         // 同時再生中の持ち込みはすべて選択ハイライト（一括編集対象と同じ集合）。
         SelectLayerMusicEnterTabs();
@@ -271,8 +276,112 @@ public partial class MainWindow
     }
 
     /// <summary>
+    /// 持ち込み以外のセッションをタブから外す。プレイヤー起点はプレイリスト退避、
+    /// エディタ起点は F3 終了時に戻す一時退避。
+    /// </summary>
+    private void ParkSessionsOutsideLayerMusicEnter()
+    {
+        var drop = LibraryPlayerMode.SessionsToDrop(_sessions, _layerEnterSessions);
+        if (drop.Length == 0)
+        {
+            return;
+        }
+
+        if (_layerMusicFromLibrary)
+        {
+            // F10 復帰用。入場時点の会員を覚える（退出→エディタでも壊さない）。
+            _playlistParked ??= [.. _sessions];
+            DetachSessionsForPlaylistPark(drop);
+            return;
+        }
+
+        _layerMusicSessionOrder = [.. _sessions];
+        _layerMusicParkedSessions = drop;
+        SoftDetachSessions(drop);
+    }
+
+    /// <summary>PCM を落とさず _sessions から外す（エディタ起点の F3 用）。</summary>
+    private void SoftDetachSessions(IReadOnlyList<DocumentSession> drop)
+    {
+        if (drop.Count == 0)
+        {
+            return;
+        }
+
+        var dropSet = drop as HashSet<DocumentSession> ?? [.. drop];
+        var kept = new List<DocumentSession>(Math.Max(0, _sessions.Count - dropSet.Count));
+        foreach (var session in _sessions)
+        {
+            if (dropSet.Contains(session))
+            {
+                _selectedTabs.Remove(session);
+                if (ReferenceEquals(_tabSelectionAnchor, session))
+                {
+                    _tabSelectionAnchor = null;
+                }
+
+                continue;
+            }
+
+            kept.Add(session);
+        }
+
+        _sessions.Clear();
+        _sessions.AddRange(kept);
+    }
+
+    private void RestoreLayerMusicParkedSessions()
+    {
+        var parked = _layerMusicParkedSessions;
+        var order = _layerMusicSessionOrder;
+        _layerMusicParkedSessions = null;
+        _layerMusicSessionOrder = null;
+        if (parked is null || parked.Length == 0)
+        {
+            return;
+        }
+
+        var open = new HashSet<DocumentSession>(_sessions);
+        var parkSet = new HashSet<DocumentSession>(parked);
+        if (order is { Length: > 0 })
+        {
+            var result = new List<DocumentSession>(order.Length + _sessions.Count);
+            foreach (var session in order)
+            {
+                if (open.Remove(session) || parkSet.Remove(session))
+                {
+                    result.Add(session);
+                }
+            }
+
+            foreach (var session in _sessions)
+            {
+                if (open.Remove(session))
+                {
+                    result.Add(session);
+                }
+            }
+
+            foreach (var session in parked)
+            {
+                if (parkSet.Remove(session))
+                {
+                    result.Add(session);
+                }
+            }
+
+            _sessions.Clear();
+            _sessions.AddRange(result);
+            return;
+        }
+
+        var merged = LibraryPlayerMode.MergeParkedPlaylist(parked, _sessions);
+        _sessions.Clear();
+        _sessions.AddRange(merged);
+    }
+
+    /// <summary>
     /// F3 持ち込みタブを閉じられるか。最低 2 本残すため、持ち込みが 3 本以上のときだけ可。
-    /// 持ち込み以外のタブは常に可。
     /// </summary>
     private bool CanCloseLayerMusicTab(DocumentSession session)
     {
@@ -324,7 +433,6 @@ public partial class MainWindow
 
     /// <summary>
     /// 一括閉じの対象を、F3 持ち込みが 2 本未満にならないよう間引く。
-    /// 持ち込み以外はそのまま通す。
     /// </summary>
     private IReadOnlyList<DocumentSession> CapLayerMusicClosures(IReadOnlyList<DocumentSession> targets)
     {
@@ -370,6 +478,128 @@ public partial class MainWindow
         return filtered;
     }
 
+    /// <summary>
+    /// F3 中の閉じたタブ再開。レーン／持ち込みへ戻し、タブバーも組み直す。
+    /// </summary>
+    private void ReopenClosedTabIntoLayerMusic(ClosedTab closed)
+    {
+        var session = closed.Session;
+        if (IsLayerMusicEnterSession(session) && _sessions.Contains(session))
+        {
+            SelectLayerMusicEnterTabs(session);
+            RebuildTabBar();
+            return;
+        }
+
+        if (session.Document.SourcePath is { } path
+            && FindSessionByPath(path) is { } existing
+            && !ReferenceEquals(existing, session))
+        {
+            if (IsLayerMusicEnterSession(existing))
+            {
+                SelectLayerMusicEnterTabs(existing);
+                RebuildTabBar();
+                return;
+            }
+
+            session = existing;
+        }
+
+        if (_layerEnterSessions.Length >= LayerMusicMixer.MaxSlots)
+        {
+            RememberClosedTab(session, closed.Index);
+            ShowCenterStatusToast(UiStrings.ToastLayerMusicSlotsFull);
+            return;
+        }
+
+        if (!IsLayerMusicAudioCandidate(session))
+        {
+            RememberClosedTab(session, closed.Index);
+            ShowCenterStatusToast(UiStrings.ToastLayerMusicReopenRejected);
+            return;
+        }
+
+        try
+        {
+            EnsureSessionPcmForLayer(session);
+        }
+        catch (Exception ex)
+        {
+            RememberClosedTab(session, closed.Index);
+            ShowCenterStatusToast(ex.Message);
+            return;
+        }
+
+        if (!HasLayerMusicPcm(session.Document))
+        {
+            RememberClosedTab(session, closed.Index);
+            ShowCenterStatusToast(UiStrings.ToastLayerMusicReopenRejected);
+            return;
+        }
+
+        var probeDocs = _layerEnterSessions
+            .Select(s => s.Document)
+            .Where(HasLayerMusicPcm)
+            .Append(session.Document)
+            .ToArray();
+        var probeNames = _layerEnterSessions
+            .Select(s => s.DisplayName)
+            .Append(session.DisplayName)
+            .ToArray();
+        try
+        {
+            TabMerge.EnsureSameFormat(probeDocs, probeNames);
+        }
+        catch (Exception ex)
+        {
+            RememberClosedTab(session, closed.Index);
+            ShowCenterStatusToast(ex.Message);
+            return;
+        }
+
+        if (!_sessions.Contains(session))
+        {
+            if (!DocumentSessionStore.ChainHasAnyPlugin(session.VstInserts))
+            {
+                ApplyDefaultVstInserts(session);
+            }
+
+            var index = Math.Clamp(closed.Index, 0, _sessions.Count);
+            _sessions.Insert(index, session);
+            InsertLayerMusicEnterSession(session, index);
+        }
+        else if (!IsLayerMusicEnterSession(session))
+        {
+            InsertLayerMusicEnterSession(session, _sessions.IndexOf(session));
+        }
+
+        RebuildTabBar();
+        RebindLayerMusicMixer(preferredCaret: session);
+    }
+
+    private void InsertLayerMusicEnterSession(DocumentSession session, int sessionIndex)
+    {
+        if (IsLayerMusicEnterSession(session))
+        {
+            return;
+        }
+
+        var insertAt = 0;
+        var limit = Math.Clamp(sessionIndex, 0, _sessions.Count);
+        for (var i = 0; i < limit; i++)
+        {
+            if (IsLayerMusicEnterSession(_sessions[i]))
+            {
+                insertAt++;
+            }
+        }
+
+        var enter = _layerEnterSessions.ToList();
+        insertAt = Math.Clamp(insertAt, 0, enter.Count);
+        enter.Insert(insertAt, session);
+        _layerEnterSessions = [.. enter];
+    }
+
     /// <summary>タブ閉じ後、持ち込み配列とミキサー／レーンを開いているタブに合わせる。</summary>
     private void SyncLayerMusicAfterSessionsClosed()
     {
@@ -395,7 +625,20 @@ public partial class MainWindow
         }
 
         _layerEnterSessions = remaining;
-        var docs = remaining.Select(s => s.Document).Where(HasLayerMusicPcm).ToArray();
+        RebindLayerMusicMixer();
+    }
+
+    /// <summary>持ち込み配列に合わせてミキサー／レーン／タブ選択を載せ直す。</summary>
+    private void RebindLayerMusicMixer(DocumentSession? preferredCaret = null)
+    {
+        if (!IsLayerMusicCheckerActive)
+        {
+            return;
+        }
+
+        var enter = _layerEnterSessions.Where(s => _sessions.Contains(s)).ToArray();
+        _layerEnterSessions = enter;
+        var docs = enter.Select(s => s.Document).Where(HasLayerMusicPcm).ToArray();
         if (docs.Length < 2)
         {
             ApplyLayoutPreset(
@@ -421,7 +664,7 @@ public partial class MainWindow
 
         LayerMusicChecker.BindMixer(
             _layerMixer,
-            remaining.Select(s => s.DisplayName).ToArray());
+            enter.Select(s => s.DisplayName).ToArray());
         BindLayerMusicOverview();
         frame = Math.Clamp(frame, 0, Math.Max(0, _layerMixer.TimelineFrames - 1));
         PrepareLayerMusicAt(frame);
@@ -435,7 +678,7 @@ public partial class MainWindow
             frame,
             _layerMixer.TimelineFrames,
             Math.Max(1, _layerMixer.SampleRate));
-        SelectLayerMusicEnterTabs();
+        SelectLayerMusicEnterTabs(preferredCaret);
         LayerMusicChecker.FitLaneControlsToHost();
         RefreshTransportCommandsEnabled();
     }
@@ -483,6 +726,7 @@ public partial class MainWindow
         ClearLayerMusicOverview();
         SyncEditorOnlyStatusLatches();
         SyncDocumentTabHostVisibility();
+        RestoreLayerMusicParkedSessions();
         _layerEnterSessions = [];
         _layerMusicMarkerDivide = null;
         SyncVstInsertEngine();

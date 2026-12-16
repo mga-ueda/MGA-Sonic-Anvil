@@ -3519,11 +3519,12 @@ public partial class MainWindow
             var fromLibrary = _layerMusicFromLibrary;
             LeaveLayerMusicChrome();
             // プレイヤーから F3 経由でエディタへ戻すときは、選択音声だけ残す。
+            // F3 入場時に既にプレイリスト退避済みなら、その会員を壊さない。
             if (fromLibrary && mode != WaveformMaximizeMode.Library)
             {
                 LibraryBrowser.CancelPlaylistBackgroundWork();
                 CancelSelectionLoudness();
-                var parked = _sessions.ToArray();
+                var parked = _playlistParked ?? _sessions.ToArray();
                 if (!KeepOnlyLibrarySelectedSessions())
                 {
                     return;
@@ -3552,7 +3553,7 @@ public partial class MainWindow
                 return;
             }
 
-            // F3 チェッカーへはプレイリストを畳まずに移る（選択はステージ済み）。
+            // F3 チェッカーへは選択ステージ済み。タブ畳みは EnterLayerMusicChrome 側。
             if (mode == WaveformMaximizeMode.LayerMusic)
             {
                 SetPlaylistVideoFullscreen(false);

@@ -420,7 +420,7 @@
             <ui:EditorPositionTimecodeView x:Name="EditorPositionTimecode" />
           </Viewbox>
         </Grid>
-        <!-- F3: レーン操作（IN/OUT/MAX/MIN/S/M）。大きなタイムコードの右。 -->
+        <!-- F3: レーン操作（IN/OUT/MAX/MIN/S/M/Vol.）。大きなタイムコードの右。 -->
         <StackPanel x:Name="LayerMusicLaneControlsHost"
                     Grid.Column="1"
                     Orientation="Vertical"

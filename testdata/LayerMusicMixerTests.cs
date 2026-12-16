@@ -117,6 +117,16 @@ public sealed class LayerMusicMixerTests
         Assert.Contains("−∞", LayerMusicMixer.FormatMasterVolDisplay(0f));
     }
 
+    [Fact]
+    public void FormatBalanceBox_AndBalanceFromDb_RoundTripUnity()
+    {
+        Assert.Equal("0.0", LayerMusicMixer.FormatBalanceBox(LayerMusicMixer.BalanceUnity));
+        Assert.Equal("−∞", LayerMusicMixer.FormatBalanceBox(0f));
+        Assert.Equal(LayerMusicMixer.BalanceUnity, LayerMusicMixer.BalanceFromDb(0f), 5);
+        Assert.Equal(0f, LayerMusicMixer.BalanceFromDb(float.NegativeInfinity));
+        Assert.Equal(LayerMusicMixer.BalanceMax, LayerMusicMixer.BalanceFromDb(6.0206f), 3);
+    }
+
     private static AudioDocument MakeDoc(int frames, float fill)
     {
         var interleaved = new float[frames * 2];

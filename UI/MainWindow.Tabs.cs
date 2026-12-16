@@ -282,6 +282,12 @@ public partial class MainWindow
             return;
         }
 
+        if (IsLayerMusicCheckerActive)
+        {
+            ReopenClosedTabIntoLayerMusic(closed);
+            return;
+        }
+
         var session = closed.Session;
         if (_sessions.Contains(session))
         {

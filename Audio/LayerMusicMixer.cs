@@ -1,3 +1,4 @@
+using System.Globalization;
 using MgaSonicAnvil.Domain;
 
 namespace MgaSonicAnvil.Audio;
@@ -140,6 +141,33 @@ internal sealed class LayerMusicMixer
         return db > 0
             ? $"+{db:0.0} dB"
             : $"{db:0.0} dB";
+    }
+
+    /// <summary>Vol. 入力ボックス用（単位なし）。</summary>
+    public static string FormatBalanceBox(float linear)
+    {
+        if (linear <= 1e-6f)
+        {
+            return "−∞";
+        }
+
+        var db = BalanceDb(linear);
+        if (Math.Abs(db) < 0.05f)
+        {
+            return "0.0";
+        }
+
+        return db.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture);
+    }
+
+    public static float BalanceFromDb(float db)
+    {
+        if (float.IsNegativeInfinity(db) || db <= -60f)
+        {
+            return 0f;
+        }
+
+        return Math.Clamp(MathF.Pow(10f, db / 20f), 0f, BalanceMax);
     }
 
     public static string FormatMasterVolDisplay(float linearGain)
