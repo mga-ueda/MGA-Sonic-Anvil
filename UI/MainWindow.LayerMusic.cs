@@ -196,6 +196,7 @@ public partial class MainWindow
         // 編集チャンネルソロはミックスを潰す。メーターは出力（ミックス）を見る。
         _player.SetSoloMask(0);
         PrepareLayerMusicAt(0);
+        _player.Pause();
         LoudnessMeter.Document = null;
         LoudnessMeter.ResetLive();
         ShowLayerMusicFade(true);
@@ -219,9 +220,8 @@ public partial class MainWindow
         SyncDocumentTabHostVisibility();
         RefreshTransportCommandsEnabled();
         StartLayerMusicUiTimer();
-        _player.Play();
-        Transport.SetPlaying(true);
-        StartMeterRendering();
+        Transport.SetPlaying(false);
+        StopMeterRendering();
         SyncLayerMusicTimecode(0, _layerMixer.TimelineFrames, Math.Max(1, _layerMixer.SampleRate));
         HookLayerMusicCheckerEvents(true);
         RefreshHistoryStrip();
