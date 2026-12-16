@@ -1850,6 +1850,29 @@ public partial class MainWindow
             return;
         }
 
+        var documents = sources.Select(session => session.Document).ToArray();
+        if (TabMerge.ContainsMp3(documents))
+        {
+            OwnerCenteredMessageBox.Show(
+                this,
+                UiStrings.ErrorMergeContainsMp3,
+                UiStrings.TitleMergeTabs,
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        if (!TabMerge.AllSourcesAreWaveOrAiff(documents))
+        {
+            OwnerCenteredMessageBox.Show(
+                this,
+                UiStrings.ErrorMergeWaveAiffOnly,
+                UiStrings.TitleMergeTabs,
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
         if (IsLibraryMaximized)
         {
             var ready = new List<DocumentSession>(sources.Length);
@@ -1866,15 +1889,15 @@ public partial class MainWindow
             {
                 OwnerCenteredMessageBox.Show(
                     this,
-                    UiStrings.ErrorNoWaveAiffForLoudnessMatch,
-                    UiStrings.AppName,
+                    UiStrings.ErrorMergeNeedPcm,
+                    UiStrings.TitleMergeTabs,
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
                 return;
             }
         }
 
-        var documents = sources.Select(session => session.Document).ToArray();
+        documents = sources.Select(session => session.Document).ToArray();
         var names = sources.Select(session => session.DisplayName).ToArray();
         try
         {

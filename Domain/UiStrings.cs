@@ -1503,6 +1503,17 @@ internal static partial class UiStrings
     public static string ErrorMergeNeedMultiple => Get(
         "ミックスダウンには2つ以上のファイルが必要です。",
         "Mixdown needs two or more files.");
+    /// <summary>ミックスダウン対象に MP3 が 1 本でもあるとき。</summary>
+    public static string ErrorMergeContainsMp3 => Get(
+        "MP3 が含まれているため、ミックスダウンを中止しました。",
+        "Mixdown was cancelled because the selection includes MP3.");
+    /// <summary>ミックスダウンは Wave / AIFF のみ（M4A・動画・PDF など）。</summary>
+    public static string ErrorMergeWaveAiffOnly => Get(
+        "ミックスダウンは Wave / AIFF のみ対応です。",
+        "Mixdown is only available for Wave / AIFF.");
+    public static string ErrorMergeNeedPcm => Get(
+        "ミックスダウン用の波形を読み込めませんでした。",
+        "Could not load the waveforms needed for mixdown.");
     public static string ErrorMergeFormatMismatch(string firstFile, string mismatches) => Format(
         "フォーマットが違うファイルがあるため、ミックスダウンを中止しました。サンプルレート、チャンネル数、ビット深度は変換しません。\n先頭: {0}\n一致しないファイル:\n{1}",
         "Mixdown was cancelled because some files do not match the first file. Sample rate, channel count, and bit depth were not converted.\nFirst file: {0}\nFiles that do not match:\n{1}",

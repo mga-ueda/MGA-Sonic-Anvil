@@ -89,6 +89,38 @@ public sealed class TabMergeTests
     }
 
     [Fact]
+    public void ContainsMp3_TrueWhenAnySourceIsMp3()
+    {
+        var wave = Document([0.1f, -0.1f], channels: 2);
+        var mp3 = new AudioDocument([0.2f, -0.2f], 48000, 2, 16, AudioFileKind.Mp3, @"C:\music\clip.mp3");
+
+        Assert.False(TabMerge.ContainsMp3([wave, Document([0.3f, -0.3f], channels: 2)]));
+        Assert.True(TabMerge.ContainsMp3([wave, mp3]));
+        Assert.True(TabMerge.ContainsMp3([mp3, mp3]));
+    }
+
+    [Fact]
+    public void ContainsMp3_TrueWhenPathIsMp3EvenIfKindLooksLikeWave()
+    {
+        var disguised = new AudioDocument([0.1f, -0.1f], 48000, 2, 16, AudioFileKind.Wave, @"C:\music\clip.mp3");
+
+        Assert.True(TabMerge.ContainsMp3([disguised]));
+    }
+
+    [Fact]
+    public void AllSourcesAreWaveOrAiff_FalseForMp3OrM4a()
+    {
+        var wave = Document([0.1f, -0.1f], channels: 2);
+        var aiff = new AudioDocument([0.2f, -0.2f], 48000, 2, 24, AudioFileKind.Aiff, @"C:\music\clip.aiff");
+        var mp3 = new AudioDocument([0.3f, -0.3f], 48000, 2, 16, AudioFileKind.Mp3, @"C:\music\clip.mp3");
+        var m4a = new AudioDocument([0.4f, -0.4f], 48000, 2, 16, AudioFileKind.M4a, @"C:\music\clip.m4a");
+
+        Assert.True(TabMerge.AllSourcesAreWaveOrAiff([wave, aiff]));
+        Assert.False(TabMerge.AllSourcesAreWaveOrAiff([wave, mp3]));
+        Assert.False(TabMerge.AllSourcesAreWaveOrAiff([wave, m4a]));
+    }
+
+    [Fact]
     public void Mix_RejectsDifferentSampleRateAndNamesTheFile()
     {
         var first = new AudioDocument(new float[8], 48000, 2, 24, AudioFileKind.Wave, null);

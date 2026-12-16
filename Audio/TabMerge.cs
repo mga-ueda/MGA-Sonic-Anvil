@@ -78,6 +78,58 @@ internal static class TabMerge
         return merged;
     }
 
+    /// <summary>選択に MP3 が 1 本でもあるか。種別とパスの両方を見る。</summary>
+    public static bool ContainsMp3(IReadOnlyList<AudioDocument> sources)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+        for (var i = 0; i < sources.Count; i++)
+        {
+            if (IsMp3(sources[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>ミックスダウンできるのは Wave / AIFF だけ。</summary>
+    public static bool AllSourcesAreWaveOrAiff(IReadOnlyList<AudioDocument> sources)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+        for (var i = 0; i < sources.Count; i++)
+        {
+            if (!IsWaveOrAiff(sources[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsMp3(AudioDocument document)
+    {
+        if (document.SourceKind == AudioFileKind.Mp3)
+        {
+            return true;
+        }
+
+        return document.SourcePath is { Length: > 0 } path
+            && AudioCodec.DetectKind(path) == AudioFileKind.Mp3;
+    }
+
+    private static bool IsWaveOrAiff(AudioDocument document)
+    {
+        if (AudioCodec.IsUncompressedPcm(document.SourceKind))
+        {
+            return true;
+        }
+
+        return document.SourcePath is { Length: > 0 } path
+            && AudioCodec.IsUncompressedPcm(path);
+    }
+
     /// <summary>先頭タブとサンプルレート・チャンネル数・ビット深度が違うファイルがあれば、名前を挙げて中止する。</summary>
     public static void EnsureSameFormat(
         IReadOnlyList<AudioDocument> sources,
