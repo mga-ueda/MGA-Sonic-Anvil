@@ -8,7 +8,7 @@ namespace MgaSonicAnvil.Audio;
 /// </summary>
 internal static class TabMerge
 {
-    /// <summary>バウンス結果のファイル名の元。重複時は "Bounce 2" のように振る。</summary>
+    /// <summary>バウンス結果のファイル名の元。重複時は "Bounce (2)" のように振る。</summary>
     public const string MergedBaseName = "Bounce";
 
     public readonly struct BounceClipInfo

@@ -1722,7 +1722,7 @@ public partial class MainWindow
     private string UniqueCopyPath(string sourcePath)
     {
         var dir = Path.GetDirectoryName(sourcePath);
-        // 複製は "name_copy"（衝突時は name_copy 2 …）。既に _copy 付きなら重ねない。
+        // 複製は "name_copy"（衝突時は name_copy (2) …）。既に _copy 付きなら重ねない。
         var stem = LibraryFileTransfer.CopyStem(Path.GetFileNameWithoutExtension(sourcePath));
         return UniquePathInDirectory(
             dir,

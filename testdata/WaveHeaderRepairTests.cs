@@ -285,7 +285,7 @@ public sealed class WaveHeaderRepairTests
             File.WriteAllBytes(first, [1]);
             var second = WaveHeaderRepair.SuggestRepairedPath(source);
             Assert.Equal(
-                Path.Combine(dir, "sample" + UiStrings.WaveHeaderRepairFileSuffix + " 2.wav"),
+                Path.Combine(dir, "sample" + UiStrings.WaveHeaderRepairFileSuffix + " (2).wav"),
                 second);
         }
         finally

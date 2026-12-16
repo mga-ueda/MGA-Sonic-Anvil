@@ -135,7 +135,7 @@ public sealed class AudioExportTests
         var a = AudioExport.UniqueInDirectory(dir, "untitled", ".wav", reserved);
         var b = AudioExport.UniqueInDirectory(dir, "untitled", ".wav", reserved);
         Assert.Equal("untitled.wav", Path.GetFileName(a));
-        Assert.Equal("untitled 2.wav", Path.GetFileName(b));
+        Assert.Equal("untitled (2).wav", Path.GetFileName(b));
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class AudioExportTests
             File.WriteAllBytes(existing, [1]);
             var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var dest = AudioExport.UniqueInDirectory(dir, "tone", ".wav", reserved, skipExistingFiles: true);
-            Assert.Equal("tone 2.wav", Path.GetFileName(dest));
+            Assert.Equal("tone (2).wav", Path.GetFileName(dest));
             Assert.False(File.Exists(dest));
         }
         finally

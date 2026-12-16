@@ -68,7 +68,7 @@ public sealed class AudioSaveTests
                 dir);
             Assert.Equal(3, paths.Length);
             Assert.Equal(Path.Combine(dir, "kick.wav"), paths[0], StringComparer.OrdinalIgnoreCase);
-            Assert.Equal(Path.Combine(dir, "kick 2.wav"), paths[1], StringComparer.OrdinalIgnoreCase);
+            Assert.Equal(Path.Combine(dir, "kick (2).wav"), paths[1], StringComparer.OrdinalIgnoreCase);
             Assert.Equal(Path.Combine(dir, "untitled.wav"), paths[2], StringComparer.OrdinalIgnoreCase);
         }
         finally
@@ -96,7 +96,7 @@ public sealed class AudioSaveTests
                 dir,
                 reserved);
             Assert.Equal(
-                Path.GetFullPath(Path.Combine(dir, "kick 2.wav")),
+                Path.GetFullPath(Path.Combine(dir, "kick (2).wav")),
                 paths[0],
                 StringComparer.OrdinalIgnoreCase);
         }

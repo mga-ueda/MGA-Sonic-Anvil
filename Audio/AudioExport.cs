@@ -31,7 +31,7 @@ internal static class AudioExport
         var n = 1;
         while (true)
         {
-            var name = n == 1 ? safe + ext : $"{safe} {n}{ext}";
+            var name = CollisionFileName(safe, ext, n);
             var path = Path.GetFullPath(Path.Combine(directory, name));
             if (skipExistingFiles && File.Exists(path))
             {
@@ -47,6 +47,13 @@ internal static class AudioExport
 
             n++;
         }
+    }
+
+    /// <summary>衝突番号。1 は元のまま、2 以降は「名前 (2)」。</summary>
+    public static string CollisionFileName(string stem, string extension, int index)
+    {
+        var name = index <= 1 ? stem : $"{stem} ({index})";
+        return name + extension;
     }
 
     public static string SanitizeBaseName(string name)

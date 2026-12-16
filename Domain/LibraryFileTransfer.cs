@@ -1,3 +1,5 @@
+using MgaSonicAnvil.Audio;
+
 namespace MgaSonicAnvil.Domain;
 
 internal enum LibraryIoFailureKind
@@ -98,7 +100,7 @@ internal static class LibraryFileTransfer
         return true;
     }
 
-    /// <summary>複製・衝突リネームは「名前_copy」、衝突時は「名前_copy 2」…。既に _copy 付きなら重ねない。</summary>
+    /// <summary>複製・衝突リネームは「名前_copy」、衝突時は「名前_copy (2)」…。既に _copy 付きなら重ねない。</summary>
     public static string UniquePath(string directory, string fileName, bool directoryName)
     {
         var stem = directoryName ? fileName : Path.GetFileNameWithoutExtension(fileName);
@@ -112,9 +114,7 @@ internal static class LibraryFileTransfer
         stem = CopyStem(stem);
         for (var n = 1; n < 10000; n++)
         {
-            var candidate = Path.Combine(
-                directory,
-                n == 1 ? stem + ext : stem + " " + n + ext);
+            var candidate = Path.Combine(directory, AudioExport.CollisionFileName(stem, ext, n));
             if (!File.Exists(candidate) && !Directory.Exists(candidate))
             {
                 return candidate;
@@ -124,7 +124,7 @@ internal static class LibraryFileTransfer
         throw new IOException();
     }
 
-    /// <summary>末尾の <c>_copy</c> / <c>_copy N</c> を除き、複製用の <c>名前_copy</c> を返す。</summary>
+    /// <summary>末尾の <c>_copy</c> / <c>_copy (N)</c> を除き、複製用の <c>名前_copy</c> を返す。</summary>
     public static string CopyStem(string stem)
     {
         var baseStem = StripTrailingCopySuffix(stem);
@@ -143,20 +143,48 @@ internal static class LibraryFileTransfer
                 continue;
             }
 
-            var marker = "_copy ";
-            var index = current.LastIndexOf(marker, StringComparison.Ordinal);
-            if (index > 0)
+            if (TryStripCopyNumberSuffix(current, out var withoutNumber))
             {
-                var number = current[(index + marker.Length)..];
-                if (number.Length > 0 && IsAsciiDigits(number))
-                {
-                    current = current[..index];
-                    continue;
-                }
+                current = withoutNumber;
+                continue;
             }
 
             return current;
         }
+    }
+
+    /// <summary>末尾の <c>_copy (N)</c>、および旧規則の <c>_copy N</c>。</summary>
+    private static bool TryStripCopyNumberSuffix(string stem, out string stripped)
+    {
+        stripped = stem;
+        if (stem.EndsWith(')'))
+        {
+            const string marker = "_copy (";
+            var index = stem.LastIndexOf(marker, StringComparison.Ordinal);
+            if (index > 0)
+            {
+                var number = stem[(index + marker.Length)..^1];
+                if (number.Length > 0 && IsAsciiDigits(number))
+                {
+                    stripped = stem[..index];
+                    return true;
+                }
+            }
+        }
+
+        const string legacy = "_copy ";
+        var legacyIndex = stem.LastIndexOf(legacy, StringComparison.Ordinal);
+        if (legacyIndex > 0)
+        {
+            var number = stem[(legacyIndex + legacy.Length)..];
+            if (number.Length > 0 && IsAsciiDigits(number))
+            {
+                stripped = stem[..legacyIndex];
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsAsciiDigits(string value)

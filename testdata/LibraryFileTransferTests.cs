@@ -46,7 +46,7 @@ public sealed class LibraryFileTransferTests
             Assert.Equal(Path.Combine(dir, "Album_copy"), next);
             Directory.CreateDirectory(next);
             var third = LibraryFileTransfer.UniquePath(dir, "Album", directoryName: true);
-            Assert.Equal(Path.Combine(dir, "Album_copy 2"), third);
+            Assert.Equal(Path.Combine(dir, "Album_copy (2)"), third);
 
             var file = Path.Combine(dir, "song.wav");
             File.WriteAllBytes(file, [0]);
@@ -56,15 +56,19 @@ public sealed class LibraryFileTransferTests
 
             File.WriteAllBytes(Path.Combine(dir, "song_copy.wav"), [0]);
             Assert.Equal(
-                Path.Combine(dir, "song_copy 2.wav"),
+                Path.Combine(dir, "song_copy (2).wav"),
                 LibraryFileTransfer.UniquePath(dir, "song_copy.wav", directoryName: false));
-            File.WriteAllBytes(Path.Combine(dir, "song_copy 2.wav"), [0]);
+            File.WriteAllBytes(Path.Combine(dir, "song_copy (2).wav"), [0]);
             Assert.Equal(
-                Path.Combine(dir, "song_copy 3.wav"),
-                LibraryFileTransfer.UniquePath(dir, "song_copy 2.wav", directoryName: false));
+                Path.Combine(dir, "song_copy (3).wav"),
+                LibraryFileTransfer.UniquePath(dir, "song_copy (2).wav", directoryName: false));
             Assert.Equal(
-                Path.Combine(dir, "song_copy 3.wav"),
+                Path.Combine(dir, "song_copy (3).wav"),
                 LibraryFileTransfer.UniquePath(dir, "song_copy_copy.wav", directoryName: false));
+            File.WriteAllBytes(Path.Combine(dir, "song_copy (3).wav"), [0]);
+            Assert.Equal(
+                Path.Combine(dir, "song_copy (4).wav"),
+                LibraryFileTransfer.UniquePath(dir, "song_copy 2.wav", directoryName: false));
         }
         finally
         {
@@ -75,6 +79,7 @@ public sealed class LibraryFileTransferTests
     [Theory]
     [InlineData("song", "song")]
     [InlineData("song_copy", "song")]
+    [InlineData("song_copy (2)", "song")]
     [InlineData("song_copy 2", "song")]
     [InlineData("song_copy_copy", "song")]
     [InlineData("my_copy_notes", "my_copy_notes")]
