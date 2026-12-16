@@ -943,10 +943,8 @@ internal partial class LayerMusicCheckerView : UserControl
                 ActionButtonLooks.ApplyClear(chrome.FadeOutButton);
                 ActionButtonLooks.ApplyClear(chrome.MinButton);
                 ActionButtonLooks.ApplyAccent(chrome.MaxButton);
-                chrome.SoloButton.LatchColor = Theme.Get("LoudnessCautionBrush");
-                chrome.MuteButton.LatchColor = Theme.Get("LoudnessDangerBrush");
-                chrome.SoloButton.RefreshAppearance();
-                chrome.MuteButton.RefreshAppearance();
+                ActionButtonLooks.ApplyOrange(chrome.SoloButton);
+                ActionButtonLooks.ApplyClear(chrome.MuteButton);
             }
         }
     }
@@ -1247,8 +1245,9 @@ internal partial class LayerMusicCheckerView : UserControl
             var fadeOut = MakeActionButton("OUT", () => FadeTo(index, 0f), accent: false);
             var min = MakeActionButton("MIN", () => JumpTo(index, 0f), accent: false);
             var max = MakeActionButton("MAX", () => JumpTo(index, 1f), accent: true);
-            var solo = MakeLatch("S", "LoudnessCautionBrush", () => ToggleSolo(index));
-            var mute = MakeLatch("M", "LoudnessDangerBrush", () => ToggleMute(index));
+            var solo = MakeActionButton("S", () => ToggleSolo(index), accent: false);
+            ActionButtonLooks.ApplyOrange(solo);
+            var mute = MakeActionButton("M", () => ToggleMute(index), accent: false);
 
             // MAX を MIN の左へ（左右逆）。
             foreach (var button in new FrameworkElement[] { fadeIn, fadeOut, max, min, solo, mute })
@@ -1276,7 +1275,7 @@ internal partial class LayerMusicCheckerView : UserControl
             volBox.PreviewMouseWheel += (_, e) =>
             {
                 _volFocusSlot = index;
-                var step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 1.0 : 0.5;
+                var step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 1.0 : 0.1;
                 NudgeVolumeDb(e.Delta > 0 ? step : -step, index);
                 e.Handled = true;
             };
@@ -2134,30 +2133,6 @@ internal partial class LayerMusicCheckerView : UserControl
         return button;
     }
 
-    private static MonitorLatchButton MakeLatch(string label, string latchBrushKey, Action click)
-    {
-        var button = new MonitorLatchButton
-        {
-            LatchLabel = label,
-            LatchColor = Theme.Get(latchBrushKey),
-            UseLatchToggleTheme = false,
-            UseBrightFore = true,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0),
-        };
-        button.ApplyOptionSize();
-        // IN/OUT 等の RoundedButton と同様、スロット縁取りを出さない。
-        button.ApplyFlushFace();
-        button.Width = DesignMetrics.LayerMusicLaneButtonWidth;
-        button.MinWidth = DesignMetrics.LayerMusicLaneButtonWidth;
-        button.Height = DesignMetrics.LayerMusicLaneButtonHeight;
-        button.MinHeight = DesignMetrics.LayerMusicLaneButtonHeight;
-        button.MaxHeight = DesignMetrics.LayerMusicLaneButtonHeight;
-        button.Click += (_, _) => click();
-        return button;
-    }
-
     private static void SetControlsEnabled(SlotChrome chrome, bool on)
     {
         chrome.MuteButton.IsEnabled = on;
@@ -2370,12 +2345,23 @@ internal partial class LayerMusicCheckerView : UserControl
         ActionButtonLooks.ApplyClear(chrome.FadeOutButton);
         ActionButtonLooks.ApplyClear(chrome.MinButton);
         ActionButtonLooks.ApplyAccent(chrome.MaxButton);
-        chrome.SoloButton.LatchColor = Theme.Get("LoudnessCautionBrush");
-        chrome.MuteButton.LatchColor = Theme.Get("LoudnessDangerBrush");
-        chrome.SoloButton.IsLatched = solo;
-        chrome.MuteButton.IsLatched = mute;
-        chrome.SoloButton.RefreshAppearance();
-        chrome.MuteButton.RefreshAppearance();
+        if (solo)
+        {
+            ActionButtonLooks.ApplyOrangeOn(chrome.SoloButton);
+        }
+        else
+        {
+            ActionButtonLooks.ApplyOrange(chrome.SoloButton);
+        }
+
+        if (mute)
+        {
+            ActionButtonLooks.ApplyRedOn(chrome.MuteButton);
+        }
+        else
+        {
+            ActionButtonLooks.ApplyClear(chrome.MuteButton);
+        }
         chrome.FadeToast.FontSize = DesignMetrics.LayerMusicFadeToastFontSize;
     }
 
@@ -2407,8 +2393,8 @@ internal partial class LayerMusicCheckerView : UserControl
         RoundedButton fadeOutButton,
         RoundedButton minButton,
         RoundedButton maxButton,
-        MonitorLatchButton soloButton,
-        MonitorLatchButton muteButton)
+        RoundedButton soloButton,
+        RoundedButton muteButton)
     {
         public FrameworkElement Root { get; } = root;
         public Border Divider { get; } = divider;
@@ -2425,7 +2411,7 @@ internal partial class LayerMusicCheckerView : UserControl
         public RoundedButton FadeOutButton { get; } = fadeOutButton;
         public RoundedButton MinButton { get; } = minButton;
         public RoundedButton MaxButton { get; } = maxButton;
-        public MonitorLatchButton SoloButton { get; } = soloButton;
-        public MonitorLatchButton MuteButton { get; } = muteButton;
+        public RoundedButton SoloButton { get; } = soloButton;
+        public RoundedButton MuteButton { get; } = muteButton;
     }
 }

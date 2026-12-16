@@ -518,6 +518,30 @@ internal static class ActionButtonLooks
             Theme.Get("VstInsertSlotPersistPressedBackBrush"),
             Theme.Get("VstInsertSlotPersistForeBrush"));
 
+    /// <summary>F3 ソロ・オン。オレンジ塗りで IN／OUT と同じ枠付きボタン。</summary>
+    public static void ApplyOrangeOn(RoundedButton button) =>
+        Apply(
+            button,
+            Theme.Get("VstInsertSlotPersistBackBrush"),
+            Theme.Get("VstInsertSlotPersistHoverBackBrush"),
+            Theme.Get("VstInsertSlotPersistHoverBackBrush"),
+            Theme.Get("VstInsertSlotPersistHoverBackBrush"),
+            Theme.Get("VstInsertSlotPersistBackBrush"),
+            Theme.Get("VstInsertSlotPersistPressedBackBrush"),
+            Theme.Get("VstInsertSlotPersistForeBrush"));
+
+    /// <summary>F3 ミュート・オン。Cancel 系の赤塗りで IN／OUT と同じ枠付きボタン。</summary>
+    public static void ApplyRedOn(RoundedButton button) =>
+        Apply(
+            button,
+            Theme.Get("ClearButtonBackBrush"),
+            Theme.Get("ClearButtonHoverBackBrush"),
+            Theme.Get("ClearButtonHoverBackBrush"),
+            Theme.Get("ClearButtonHoverBackBrush"),
+            Theme.Get("ClearButtonBackBrush"),
+            Theme.Get("ClearButtonPressedBackBrush"),
+            Theme.Get("ClearButtonForeBrush"));
+
     public static void ApplyVstInsertEmpty(RoundedButton button) =>
         Apply(
             button,
