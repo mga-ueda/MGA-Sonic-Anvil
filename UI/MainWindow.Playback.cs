@@ -739,6 +739,7 @@ public partial class MainWindow
                 _playlistVideoImmersivePause || LibraryBrowser.PlaylistVisualFramePaused;
             if (IsLayerMusicCheckerActive)
             {
+                RememberLayerMusicPlaybackStart(_player.CursorFrame);
                 PrepareLayerMusicAt(_player.CursorFrame);
                 _player.Play();
                 Transport.SetPlaying(true);
@@ -1299,9 +1300,13 @@ public partial class MainWindow
         CancelLibraryGapless();
         _editorPlayAfterPcmTicket++;
         // F3: 停止後も UTC ベースのフェードが進まないよう、目標音量へ即確定。
+        // 復帰先はエディタと同じく、この再生を始めた位置。
         if (IsLayerMusicCheckerActive)
         {
             LayerMusicChecker.SnapActiveFadesToTarget();
+            PausePlaybackSoft();
+            SeekLayerMusicToFrame(_lastPlaybackStart);
+            return;
         }
 
         // 開始位置へ戻す停止。動画／PDF 本再生中にクロームを隠したままにするときは keepVideoChromeHidden。
@@ -2709,7 +2714,6 @@ public partial class MainWindow
             }
 
             StopPlayback();
-            PrepareLayerMusicAt(0);
             return;
         }
         else if (TryRestartAutoLoop())
@@ -2740,6 +2744,7 @@ public partial class MainWindow
 
         ResolveLayerMusicPlayWindow(out var range, out _, out _);
         var start = range.IsEmpty ? 0 : range.StartFrame;
+        RememberLayerMusicPlaybackStart(start);
         PrepareLayerMusicAt(start);
         _player.Play();
         Transport.SetPlaying(true);

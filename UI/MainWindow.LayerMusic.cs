@@ -196,6 +196,7 @@ public partial class MainWindow
         // 編集チャンネルソロはミックスを潰す。メーターは出力（ミックス）を見る。
         _player.SetSoloMask(0);
         PrepareLayerMusicAt(0);
+        _lastPlaybackStart = 0;
         _player.Pause();
         LoudnessMeter.Document = null;
         LoudnessMeter.ResetLive();
@@ -1082,6 +1083,7 @@ public partial class MainWindow
 
         if (!IsPlaybackActive())
         {
+            RememberLayerMusicPlaybackStart(start);
             _player.Play();
             Transport.SetPlaying(true);
             StartMeterRendering();
@@ -1369,10 +1371,8 @@ public partial class MainWindow
 
         if (IsPlaybackActive())
         {
-            LayerMusicChecker.SnapActiveFadesToTarget();
+            // HaltPlaybackToStart がフェード確定と開始位置への復帰をする。先頭へは戻さない。
             StopPlayback();
-            PrepareLayerMusicAt(0);
-            SyncLayerMusicTimecode(0, _layerMixer.TimelineFrames, Math.Max(1, _layerMixer.SampleRate));
             return;
         }
 
@@ -1380,10 +1380,18 @@ public partial class MainWindow
         _layerMusicLoopConfirm = false;
         var frames = Math.Max(0, _layerMixer.TimelineFrames);
         var frame = Math.Clamp(_player.CursorFrame, 0, Math.Max(0, frames - 1));
+        RememberLayerMusicPlaybackStart(frame);
         PrepareLayerMusicAt(frame);
         _player.Play();
         Transport.SetPlaying(true);
         StartMeterRendering();
+    }
+
+    /// <summary>次の停止で戻す再生開始位置。エディタの <c>_lastPlaybackStart</c> と同じ。</summary>
+    private void RememberLayerMusicPlaybackStart(long frame)
+    {
+        var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+        _lastPlaybackStart = Math.Clamp(frame, 0, Math.Max(0, timeline - 1));
     }
 
     private void LayerMusicChecker_CueChanged(object? sender, EventArgs e)
@@ -2037,6 +2045,7 @@ public partial class MainWindow
             return;
         }
 
+        RememberLayerMusicPlaybackStart(frame);
         PrepareLayerMusicAt(frame);
         _player.Play();
         Transport.SetPlaying(true);
