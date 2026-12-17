@@ -111,8 +111,8 @@ internal sealed class VectorScopeView : FrameworkElement
         SnapsToDevicePixels = true;
         UseLayoutRounding = true;
 
-        // 停止後の減衰用。再生中は Background 優先度がマウス入力に飢餓するため、
-        // MainWindow の CompositionTarget.Rendering から Tick() で駆動される。
+        // 停止後の減衰用。再生中は MainWindow の CompositionTarget.Rendering から
+        // Tick() が同期駆動される（Background だとマウス Input に飢餓する）。
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _timer.Tick += (_, _) => Tick();
         _timer.Start();

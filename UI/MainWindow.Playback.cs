@@ -2187,7 +2187,12 @@ public partial class MainWindow
         QueueAnalyzerTickThrottled(videoShuttle);
     }
 
-    /// <summary>解析系だけ <see cref="LibraryPlayerMode.PlaybackVisualMinIntervalMs"/> で間引く。</summary>
+    /// <summary>
+    /// レベルメーター／スペアナ／ゴニオ／ラウドネスを同期更新。
+    /// Background に載せるとマウス Input に飢餓してカクつく。
+    /// 間引きは <see cref="LibraryPlayerMode.PlaybackVisualMinIntervalMs"/>
+    /// （スペアナ／ゴニオは Tick 内でさらに 33ms）。
+    /// </summary>
     private void QueueAnalyzerTickThrottled(bool videoShuttle = false)
     {
         var nowStamp = Stopwatch.GetTimestamp();
@@ -2201,24 +2206,16 @@ public partial class MainWindow
         }
 
         _lastPlaybackVisualStamp = nowStamp;
-        QueueAnalyzerTick();
+        FlushLevelMeterTick();
+        FlushAnalyzerTick();
     }
 
-    private void QueueAnalyzerTick()
+    /// <summary>
+    /// レベルメーター。CompositionTarget.Rendering から同期で呼び、
+    /// マウス移動による Input 飢餓で更新間隔が凸凹にならないようにする。
+    /// </summary>
+    private void FlushLevelMeterTick()
     {
-        if (_analyzerTickQueued)
-        {
-            return;
-        }
-
-        _analyzerTickQueued = true;
-        _ = Dispatcher.BeginInvoke(LibraryPlayerMode.AnalyzerTickPriority, FlushAnalyzerTick);
-    }
-
-    private void FlushAnalyzerTick()
-    {
-        _analyzerTickQueued = false;
-
         if (!_player.IsPlaying)
         {
             // スペアナ／ゴニオは独自タイマーで無音へ落ちる。レベルメーターも同様に減衰させる。
@@ -2243,6 +2240,19 @@ public partial class MainWindow
             rms[..Math.Max(1, meterChannels)],
             _meterClock.Elapsed.TotalSeconds,
             hasSamples));
+    }
+
+    /// <summary>
+    /// スペアナ／ゴニオ／ラウドネス。メーターと同じく同期。
+    /// Background BeginInvoke だとマウス移動中に更新が飢餓する。
+    /// </summary>
+    private void FlushAnalyzerTick()
+    {
+        if (!_player.IsPlaying)
+        {
+            return;
+        }
+
         Spectrum.Tick();
         LoudnessMeter.Tick();
         VectorScope.Tick();

@@ -32,7 +32,6 @@ public partial class MainWindow : Window
     private DispatcherTimer? _meterReleaseTimer;
     private TimeSpan _lastRenderingTime;
     private long _lastPlaybackVisualStamp;
-    private bool _analyzerTickQueued;
     private readonly DispatcherTimer _playTimer;
     private readonly DispatcherTimer _visualPlayheadTimer;
     private readonly DispatcherTimer _markerDigitTimer;

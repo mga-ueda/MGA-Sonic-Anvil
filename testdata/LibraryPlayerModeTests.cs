@@ -2076,8 +2076,6 @@ public sealed class LibraryPlayerModeTests
         Assert.Equal(16, LibraryPlayerMode.PlaybackVisualMinIntervalMs);
         Assert.True(LibraryPlayerMode.PlaybackVisualMinIntervalMs >= 14);
         Assert.True(LibraryPlayerMode.PlaybackVisualMinIntervalMs <= 20);
-        Assert.Equal(DispatcherPriority.Background, LibraryPlayerMode.AnalyzerTickPriority);
-        Assert.True(LibraryPlayerMode.AnalyzerTickPriority < DispatcherPriority.Input);
         Assert.True(LibraryPlayerMode.PlaylistExtendMaxRowsPerFrame >= 1);
         Assert.True(LibraryPlayerMode.PlaylistExtendMaxGroupsPerFrame >= 1);
         Assert.Equal(16, LibraryPlayerMode.PlaylistLoadUiFlushCount);

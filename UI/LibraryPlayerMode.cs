@@ -2628,18 +2628,11 @@ internal static class LibraryPlayerMode
         SeekNudgeSeconds * SeekNudgeCatchUpSteps(elapsedMs, repeatStarted);
 
     /// <summary>
-    /// 再生ヘッド同期の最短間隔。144Hz でも 60fps 相当に抑え、7／9 のタイマーを飢餓させない。
-    /// </summary>
-    /// <summary>
-    /// スペアナ／ゴニオ等の解析更新の最短間隔。シークバー描画は毎 vsync（間引かない）。
+    /// 解析更新の最短間隔。144Hz でも 60fps 相当に抑え、7／9 のタイマーを飢餓させない。
+    /// レベルメーター／スペアナ／ゴニオ／ラウドネスは CompositionTarget.Rendering から同期更新する
+    /// （Background だとマウス Input に飢餓してカクつく）。シークバー描画は毎 vsync。
     /// </summary>
     public const int PlaybackVisualMinIntervalMs = 16;
-
-    /// <summary>
-    /// スペアナ／ゴニオ／ラウドネスは CompositionTarget.Rendering（Render）に載せない。
-    /// Render は Input より先なので、重いとマウスとキーがワンテンポ遅れる。
-    /// </summary>
-    public const DispatcherPriority AnalyzerTickPriority = DispatcherPriority.Background;
 
     /// <summary>
     /// テープスクラブを「追いつき＝無音」とみなす再生倍率のしきい値。
