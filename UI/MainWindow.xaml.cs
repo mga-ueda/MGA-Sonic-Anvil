@@ -343,16 +343,7 @@ public partial class MainWindow : Window
 
             Waveform.SetSelection(range);
         };
-        StatusTimes.RequestWaveformFocus += (_, _) =>
-        {
-            if (IsLayerMusicCheckerActive)
-            {
-                Keyboard.Focus(LayerMusicChecker);
-                return;
-            }
-
-            Keyboard.Focus(Waveform);
-        };
+        StatusTimes.RequestWaveformFocus += (_, _) => FocusTimeEditReturnSurface();
         StatusTimes.SelectionCopyState = () =>
         {
             var items = CaptureSelectionClipboardItems();
@@ -379,7 +370,6 @@ public partial class MainWindow : Window
                 return;
             }
 
-            ScrubVisibleCenterAt(start);
             Waveform.PanViewStart(start);
         };
         Overview.DragEnded += (_, _) =>
@@ -389,7 +379,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            EndOverviewScrub();
+            ApplyOverviewViewToWaveform();
         };
         TimeScroll.ValueChanged += (_, _) =>
         {
@@ -759,12 +749,21 @@ public partial class MainWindow : Window
         var editorLaunch = arglessStartup && !WindowLayoutPreset.IsPlayerLayoutSlot(launchSlot);
 
         // プレイヤー起動: 復元中はプラグイン実体を作らない（モード適用は復元のあと）。
-        // 保存済みタブは遅延スタブで戻し、フル PCM は再生／エディタ進入まで読まない。
+        // 未保存が無いタブは遅延スタブで戻し、フル PCM は再生／エディタ進入まで読まない。
+        // 未保存があるときはエディタ起動と同じフル復元（波形を出す）。
         // ※モードを先に入れるとプレイリスト未同期のまま復元され、タブが欠ける。
-        if (playerLaunch)
+        var restoredDocs = DocumentSessionStore.ResolveOpenDocuments(AppStorage.Settings);
+        var deferPlayerRestore = DocumentSessionStore.ShouldDeferStartupRestoreForPlayer(
+            playerLaunch,
+            restoredDocs);
+        if (deferPlayerRestore)
         {
             _startupPlayerVstBypass = true;
             _startupPlayerDeferredRestore = true;
+        }
+        else if (playerLaunch)
+        {
+            _startupDeferVstSync = true;
         }
 
         // エディタ起動: 復元中の自動 Sync を抑え、表示後にすりガラスで載せる。
@@ -806,7 +805,11 @@ public partial class MainWindow : Window
 
             if (playerLaunch && dirtyRestored)
             {
+                // クローク中の保存確認を避けるため F9／F10 は入らず、エディタと同じ波形付きで出す。
+                ApplyLayoutPreset(WindowLayoutSlot.F12, forceReapply: true);
                 _startupPlayerVstBypass = false;
+                enteredStartupMode = true;
+                launchSlot = WindowLayoutSlot.F12;
             }
             else
             {
@@ -838,7 +841,20 @@ public partial class MainWindow : Window
         {
             _editorEnterToastEpochBaseline = _layoutModeToastEpoch;
             ShowLayoutModeToast(launchSlot);
-            if (editorLaunch)
+            var dirtyForVst = false;
+            if (playerLaunch)
+            {
+                foreach (var session in _sessions)
+                {
+                    if (session.Document.IsDirty)
+                    {
+                        dirtyForVst = true;
+                        break;
+                    }
+                }
+            }
+
+            if (editorLaunch || dirtyForVst)
             {
                 await WaitForLayoutModeToastToSettleAsync().ConfigureAwait(true);
                 await LoadStartupVstInsertsWithBusyGlassAsync().ConfigureAwait(true);
@@ -1638,41 +1654,10 @@ public partial class MainWindow : Window
         PlaylistVideoSelText.Visibility = Visibility.Visible;
     }
 
-    private long VisibleCenterFrameAt(double viewStart) =>
-        (long)Math.Round(viewStart + Waveform.ViewSpanFrames * 0.5);
-
-    private void ScrubVisibleCenterAt(double viewStart)
-    {
-        if (_document is null)
-        {
-            return;
-        }
-
-        var frame = VisibleCenterFrameAt(viewStart);
-        if (Waveform.IsScrubbing)
-        {
-            Waveform.PreviewScrubAtFrame(frame);
-            return;
-        }
-
-        Waveform.BeginScrubAtFrame(frame);
-    }
-
     private void ApplyOverviewViewToWaveform()
     {
         Waveform.SetViewStartExternal(Overview.ViewStart);
         Waveform.CommitPannedView();
-    }
-
-    private void EndOverviewScrub()
-    {
-        ApplyOverviewViewToWaveform();
-        if (!Waveform.IsScrubbing)
-        {
-            return;
-        }
-
-        Waveform.EndScrubAtFrame(VisibleCenterFrameAt(Overview.ViewStart), commit: true);
     }
 
     private WaveSelection ActiveRange()
@@ -2528,6 +2513,11 @@ public partial class MainWindow : Window
         MarkerClickLatch.IsLatched = _rangeClickEnabled;
         CenterLockLatch.RefreshAppearance();
         MarkerClickLatch.RefreshAppearance();
+        var layerMusic = IsLayerMusicCheckerActive;
+        SilentSkipLatch.IsEnabled = !layerMusic;
+        SilentSkipLatch.IsLatched = layerMusic ? false : AppStorage.Settings.SilentSkip;
+        SilentSkipLatch.RefreshAppearance();
+        Transport.SetSilentSkip(!layerMusic && SilentSkipLatch.IsLatched);
         Transport.SetCenterLock(show && locked);
     }
 
@@ -2561,6 +2551,13 @@ public partial class MainWindow : Window
 
     private void SilentSkipLatch_Click(object sender, RoutedEventArgs e)
     {
+        if (IsLayerMusicCheckerActive
+            && BlocksLayerMusicTransport(TransportCommand.SilentSkip))
+        {
+            SyncEditorOnlyStatusLatches();
+            return;
+        }
+
         SilentSkipLatch.IsLatched = !SilentSkipLatch.IsLatched;
         ApplySilentSkipFromLatch(showToast: IsLoaded);
     }
@@ -2619,6 +2616,12 @@ public partial class MainWindow : Window
     /// <summary>ショートカット／メニューから Silent Skip を反転する。</summary>
     private void ToggleSilentSkipLatch()
     {
+        if (IsLayerMusicCheckerActive
+            && BlocksLayerMusicTransport(TransportCommand.SilentSkip))
+        {
+            return;
+        }
+
         SilentSkipLatch.IsLatched = !SilentSkipLatch.IsLatched;
         ApplySilentSkipFromLatch(showToast: IsLoaded);
     }
@@ -2634,6 +2637,7 @@ public partial class MainWindow : Window
     private void ApplySilentSkipFromSettings()
     {
         var enabled = SilentSkipLatch.IsLatched
+            && !IsLayerMusicCheckerActive
             && !LibraryPlayerMode.IgnoresSilentSkipForVideo(
                 IsLibraryMaximized,
                 LibraryBrowser.PlaylistVisualIsVideo);

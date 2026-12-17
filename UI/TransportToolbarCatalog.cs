@@ -195,6 +195,8 @@ internal static class TransportToolbarCatalog
         // 中央へ寄せるはメニューのみ。センターロックは CenterLock トグル。
         new(TransportCommand.History, TransportIcon.History,
             WaveMenuCommand.History, () => UiStrings.LabelToolbarHistory, () => UiStrings.TooltipHistory),
+        new(TransportCommand.ToggleLayerMusic, TransportIcon.LayerMusic,
+            WaveMenuCommand.LayerMusic, () => UiStrings.LabelToolbarLayerMusic, () => UiStrings.TooltipLayerMusic),
         new(TransportCommand.ToggleMinimalChrome, TransportIcon.MinimalChrome,
             WaveMenuCommand.MinimalChrome, () => UiStrings.LabelToolbarMinimalChrome, () => UiStrings.TooltipMinimalChrome),
         new(TransportCommand.ToggleLibraryMaximize, TransportIcon.PlayerMode,
@@ -395,7 +397,8 @@ internal static class TransportToolbarCatalog
                 or TransportCommand.ForceVideoProxy
                 or TransportCommand.SaveVideoProxy =>
                 UiStrings.NoteToolbarPlayerMode,
-            TransportCommand.ToggleMinimalChrome
+            TransportCommand.ToggleLayerMusic
+                or TransportCommand.ToggleMinimalChrome
                 or TransportCommand.ToggleLibraryMaximize
                 or TransportCommand.MaximizeWaveform
                 or TransportCommand.ToggleAnalyzerMaximize =>

@@ -106,6 +106,7 @@ internal enum WaveMenuCommand
     MaximizeAnalyzers,
     MaximizeLibrary,
     VideoMini,
+    LayerMusic,
     MinimalChrome,
     VideoFullscreen,
     VideoMiniZoomIn,
@@ -254,6 +255,7 @@ internal sealed class WaveformContextMenuModel
     /// <summary>プレイヤーのプレイリストに行があり、同じ拡張子を全選択できるか。</summary>
     public bool CanSelectSameExtension { get; init; }
     public bool VideoMini { get; init; }
+    public bool LayerMusic { get; init; }
     public bool MinimalChrome { get; init; }
     public bool CanToggleVideoMini { get; init; }
     public bool VideoFullscreen { get; init; }
@@ -506,30 +508,7 @@ internal static class WaveformContextMenuBuilder
     }
 
     private static bool IsLayerMusicHardOp(WaveMenuCommand command) =>
-        command is WaveMenuCommand.ViewSpectrogram
-            or WaveMenuCommand.ViewOverlay
-            or WaveMenuCommand.ViewLoudness
-            or WaveMenuCommand.Record
-            or WaveMenuCommand.SetRegion
-            or WaveMenuCommand.ClearRegion
-            or WaveMenuCommand.RenameRegion
-            or WaveMenuCommand.DeleteRegions
-            or WaveMenuCommand.DeleteAllRegions
-            or WaveMenuCommand.CrossfadeEdit
-            or WaveMenuCommand.NormalizePerRegion
-            or WaveMenuCommand.SelectSameColor
-            or WaveMenuCommand.MergeTabs
-            or WaveMenuCommand.Bounce
-            or WaveMenuCommand.Pitch
-            or WaveMenuCommand.DetectSilence
-            or WaveMenuCommand.ExportMp3
-            or WaveMenuCommand.ExportWave
-            or WaveMenuCommand.ExportByMarkers
-            or WaveMenuCommand.ExportByRegions
-            or WaveMenuCommand.ExportByChannels
-            or WaveMenuCommand.SampleRate
-            or WaveMenuCommand.BitDepth
-            or WaveMenuCommand.Channels;
+        EditorModeCapabilities.BlocksLayerMusicWaveMenu(command);
 
     private static IReadOnlyList<WaveMenuEntry> RestrictLayerMusicHardOps(IReadOnlyList<WaveMenuEntry> entries)
     {
@@ -651,6 +630,7 @@ internal static class WaveformContextMenuBuilder
             or WaveMenuCommand.MaximizeWaveform
             or WaveMenuCommand.MaximizeAnalyzers
             or WaveMenuCommand.MaximizeLibrary
+            or WaveMenuCommand.LayerMusic
             or WaveMenuCommand.MinimalChrome
             or WaveMenuCommand.VideoMini
             or WaveMenuCommand.Pitch
@@ -1311,6 +1291,7 @@ internal static class WaveformContextMenuBuilder
 
     private static IReadOnlyList<WaveMenuEntry> ScreenViewItems(WaveformContextMenuModel m) =>
     [
+        Check(UiStrings.WaveMenuLayerMusic, WaveMenuCommand.LayerMusic, "F3", m.LayerMusic, enabled: true),
         Check(UiStrings.WaveMenuVideoMini, WaveMenuCommand.VideoMini, "F8", m.VideoMini, m.CanToggleVideoMini && !m.IsBusy),
         Check(UiStrings.WaveMenuMinimalChrome, WaveMenuCommand.MinimalChrome, "F9", m.MinimalChrome, !m.IsBusy),
         Check(UiStrings.WaveMenuMaximizeLibrary, WaveMenuCommand.MaximizeLibrary, "F10", m.LibraryMaximized, enabled: true),

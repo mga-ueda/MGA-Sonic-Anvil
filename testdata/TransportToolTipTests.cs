@@ -60,6 +60,7 @@ public sealed class TransportToolTipTests
         Assert.Contains("(U)", UiStrings.TooltipHistory);
         Assert.Contains("F10", UiStrings.TooltipLibraryMaximize);
         Assert.Contains("F12", UiStrings.TooltipAnalyzerMaximize);
+        Assert.Contains("F3", UiStrings.TooltipLayerMusic);
         Assert.Contains("Ctrl+Shift+C", UiStrings.TooltipColorPanel);
         Assert.Contains("Esc", UiStrings.OverlayOpening);
     }

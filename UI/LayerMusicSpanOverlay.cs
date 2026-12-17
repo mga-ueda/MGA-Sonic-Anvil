@@ -13,7 +13,9 @@ internal sealed class LayerMusicSpanOverlay : FrameworkElement
     private double _viewStart;
     private double _viewSpan;
     private IReadOnlyList<WaveMarker> _markers = [];
+    private IReadOnlyList<WaveRegion> _regions = [];
     private HashSet<long> _selectedMarkerFrames = [];
+    private HashSet<WaveSelection> _selectedRegions = [];
     private WaveSelection _selection = WaveSelection.Empty;
     private double _playRatio;
     private double _headerHeight;
@@ -79,6 +81,12 @@ internal sealed class LayerMusicSpanOverlay : FrameworkElement
         InvalidateVisual();
     }
 
+    public void SetRegions(IReadOnlyList<WaveRegion>? regions)
+    {
+        _regions = regions ?? [];
+        InvalidateVisual();
+    }
+
     public void SetSelectedMarkerFrames(IReadOnlyCollection<long>? frames)
     {
         _selectedMarkerFrames = frames is null || frames.Count == 0
@@ -87,8 +95,23 @@ internal sealed class LayerMusicSpanOverlay : FrameworkElement
         InvalidateVisual();
     }
 
+    public void SetSelectedRegions(IReadOnlyCollection<WaveSelection>? regions)
+    {
+        _selectedRegions = regions is null || regions.Count == 0
+            ? []
+            : [.. regions];
+        InvalidateVisual();
+    }
+
     public void SetSelection(WaveSelection selection)
     {
+        if (_selection.StartFrame == selection.StartFrame
+            && _selection.EndFrame == selection.EndFrame
+            && _selection.IsEmpty == selection.IsEmpty)
+        {
+            return;
+        }
+
         _selection = selection;
         InvalidateVisual();
     }
@@ -131,7 +154,22 @@ internal sealed class LayerMusicSpanOverlay : FrameworkElement
 
         var pixelsPerDip = UiDpi.Get(this).PixelsPerDip;
         var viewSpan = ResolvedViewSpan;
-        // 選択の塗りは各レーン波形（WaveSelectionBack／WaveFill）側。ここはヘッド／マーカーのみ。
+        // 選択の塗りは各レーン波形（WaveSelectionBack／WaveFill）側。ここはヘッド／マーカー／リージョン端。
+
+        if (_timelineFrames > 0 && _regions.Count > 0 && viewSpan > 0)
+        {
+            var stem = WpfControlHelpers.FrozenHairline(Theme.Get("RegionTimelineBrush"), pixelsPerDip);
+            var selectedStem = WpfControlHelpers.FrozenHairline(
+                Theme.Get("MarkerSelectedBorderBrush"),
+                pixelsPerDip);
+            var flagBottom = Math.Min(_headerHeight, DesignMetrics.MarkerLaneRowHeight);
+            var viewEnd = _viewStart + viewSpan;
+            foreach (var region in _regions)
+            {
+                DrawRegionStem(dc, region.StartFrame, region.Range, viewEnd, width, viewSpan, flagBottom, height, stem, selectedStem);
+                DrawRegionStem(dc, region.EndFrame, region.Range, viewEnd, width, viewSpan, flagBottom, height, stem, selectedStem);
+            }
+        }
 
         if (_timelineFrames > 0 && _markers.Count > 0 && viewSpan > 0)
         {
@@ -179,5 +217,35 @@ internal sealed class LayerMusicSpanOverlay : FrameworkElement
         }
 
         _ = _selection;
+    }
+
+    private void DrawRegionStem(
+        DrawingContext dc,
+        long frame,
+        WaveSelection range,
+        double viewEnd,
+        double width,
+        double viewSpan,
+        double flagBottom,
+        double height,
+        Pen stem,
+        Pen selectedStem)
+    {
+        if (frame < 0 || frame > _timelineFrames)
+        {
+            return;
+        }
+
+        if (frame < _viewStart - 1 || frame > viewEnd + 1)
+        {
+            return;
+        }
+
+        var x = (frame - _viewStart) / viewSpan * width;
+        var xs = WpfControlHelpers.SnapDeviceCenter(x, UiDpi.Get(this).PixelsPerDip);
+        dc.DrawLine(
+            _selectedRegions.Contains(range) ? selectedStem : stem,
+            new Point(xs, flagBottom),
+            new Point(xs, height));
     }
 }

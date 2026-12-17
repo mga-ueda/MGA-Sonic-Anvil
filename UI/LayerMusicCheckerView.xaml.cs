@@ -51,6 +51,7 @@ internal partial class LayerMusicCheckerView : UserControl
     internal const double WaveMinOpacity = 0.22;
     private const double WaveMaxOpacity = 1;
     private readonly TimelineSelectionModel _markerSelection = new();
+    private readonly HashSet<WaveSelection> _selectedRegions = [];
     private bool _markerDragging;
     private bool _markerDragMoved;
     private Point _markerDragStart;
@@ -65,6 +66,8 @@ internal partial class LayerMusicCheckerView : UserControl
     public LayerMusicCheckerView()
     {
         InitializeComponent();
+        Focusable = true;
+        FocusVisualStyle = null;
         BuildSlots();
         _fadeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _fadeTimer.Tick += (_, _) => TickFades();
@@ -263,6 +266,9 @@ internal partial class LayerMusicCheckerView : UserControl
             : _ampZoom / WaveformView.TimeZoomStep);
 
     public bool CenterLocked => _centerLocked;
+
+    /// <summary>レーン上のシークドラッグ中。再生追従で表示を動かさない。</summary>
+    public bool IsLaneSeeking => _laneSeeking;
 
     public void CenterViewOnPlayhead()
     {
@@ -473,6 +479,10 @@ internal partial class LayerMusicCheckerView : UserControl
         }
 
         PushViewToChildren();
+        if (IsEditingMarkerComment)
+        {
+            PlaceMarkerCommentEditor(_commentEditFrame);
+        }
     }
 
     private void PushViewToChildren()
@@ -499,20 +509,59 @@ internal partial class LayerMusicCheckerView : UserControl
             AppSettings.LayerMusicFadeSecondsMax);
     }
 
-    public void BindMixer(LayerMusicMixer mixer, IReadOnlyList<string> names)
+    /// <param name="preserveView">
+    /// true なら時間／振幅ズームと表示位置・選択を残す（破壊編集あとの再バインド用）。
+    /// </param>
+    public void BindMixer(LayerMusicMixer mixer, IReadOnlyList<string> names, bool preserveView = false)
     {
         _mixer = mixer;
         var timeline = mixer.TimelineFrames;
-        _viewStart = 0;
-        _timeZoom = 1;
-        _ampZoom = 1;
+        var keepSelection = preserveView ? _scratch.Selection : WaveSelection.Empty;
+        var keepRegions = preserveView ? _selectedRegions.ToArray() : Array.Empty<WaveSelection>();
+        var keepMarkers = preserveView
+            ? _markerSelection.SelectedMarkerFrames.ToArray()
+            : Array.Empty<long>();
+        var keepLoopStart = preserveView && _markerSelection.LoopStartSelected;
+        var keepLoopEnd = preserveView && _markerSelection.LoopEndSelected;
+        if (!preserveView)
+        {
+            _viewStart = 0;
+            _timeZoom = 1;
+            _ampZoom = 1;
+        }
+
         _timeLane?.SetTimeline(timeline, mixer.SampleRate);
         LoadScratchFromMixer(mixer, timeline);
+        if (preserveView)
+        {
+            if (!keepSelection.IsEmpty)
+            {
+                _scratch.SetSelection(keepSelection);
+            }
+
+            foreach (var range in keepRegions)
+            {
+                if (_scratch.HasRegion(range))
+                {
+                    _selectedRegions.Add(range);
+                }
+            }
+
+            if (keepMarkers.Length > 0 || keepLoopStart || keepLoopEnd)
+            {
+                _markerSelection.ReplaceMarkers(keepMarkers, clearLoopEdges: false);
+                _markerSelection.SetLoopEdges(keepLoopStart, keepLoopEnd);
+                _markerSelection.Prune(_scratch.HasMarkerAt, _scratch.SampleLoop);
+            }
+        }
+
         var markers = _scratch.Markers;
         var sampleLoop = _scratch.SampleLoop;
-        _timeLane?.SetCues(markers, sampleLoop);
+        var regions = _scratch.Regions;
+        _timeLane?.SetCues(markers, sampleLoop, regions);
         _spanOverlay?.SetTimeline(timeline);
         _spanOverlay?.SetMarkers(markers);
+        _spanOverlay?.SetRegions(regions);
         PaintSelectionVisual(_scratch.Selection);
         for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
         {
@@ -531,7 +580,7 @@ internal partial class LayerMusicCheckerView : UserControl
                 SetControlsEnabled(chrome, true);
                 PaintLaneButtons(chrome, mute, solo);
                 chrome.Wave.SetDocument(doc, timeline);
-                chrome.Wave.SetSharedCues(markers, sampleLoop);
+                chrome.Wave.SetSharedCues(markers, sampleLoop, regions);
                 chrome.Wave.SetSelection(_scratch.Selection);
                 UpdateWaveOpacity(i, fader, mute, solo);
             }
@@ -539,7 +588,7 @@ internal partial class LayerMusicCheckerView : UserControl
             {
                 chrome.Root.Visibility = Visibility.Collapsed;
                 chrome.Wave.SetDocument(null, 0);
-                chrome.Wave.SetSharedCues([], WaveSelection.Empty);
+                chrome.Wave.SetSharedCues([], WaveSelection.Empty, []);
                 chrome.Wave.SetSelection(WaveSelection.Empty);
                 WriteVolBox(chrome, LayerMusicMixer.BalanceUnity);
             }
@@ -549,7 +598,16 @@ internal partial class LayerMusicCheckerView : UserControl
 
         RelayoutSlotRows();
         UpdateAllFaderButtons();
-        PushViewToChildren();
+        if (preserveView)
+        {
+            ApplyViewToTimeline();
+            PublishMarkerSelection();
+        }
+        else
+        {
+            PushViewToChildren();
+        }
+
         ApplyPlayRatio(_playRatio);
         RaiseViewChanged();
     }
@@ -558,18 +616,21 @@ internal partial class LayerMusicCheckerView : UserControl
     private void LoadScratchFromMixer(LayerMusicMixer mixer, long timelineFrames)
     {
         IReadOnlyList<WaveMarker> markers = [];
+        IReadOnlyList<WaveRegion> regions = [];
         var sampleLoop = WaveSelection.Empty;
         if (mixer.TryGetSlot(0, out var doc, out _, out _, out _, out _) && doc is not null)
         {
             markers = doc.Markers;
+            regions = doc.SnapshotRegions();
             if (!doc.SampleLoop.IsEmpty)
             {
                 sampleLoop = doc.SampleLoop.Clamp(timelineFrames);
             }
         }
 
-        _scratch.Reset(markers, sampleLoop, timelineFrames);
+        _scratch.Reset(markers, sampleLoop, timelineFrames, regions);
         _markerSelection.Clear();
+        _selectedRegions.Clear();
         _pendingSelectionPrerollJump = false;
     }
 
@@ -584,10 +645,19 @@ internal partial class LayerMusicCheckerView : UserControl
         }
 
         var selection = _scratch.Selection;
+        var selectedRegions = _selectedRegions.ToArray();
         LoadScratchFromMixer(_mixer, _mixer.TimelineFrames);
         if (!selection.IsEmpty)
         {
             _scratch.SetSelection(selection);
+        }
+
+        foreach (var range in selectedRegions)
+        {
+            if (_scratch.HasRegion(range))
+            {
+                _selectedRegions.Add(range);
+            }
         }
 
         PruneMarkerSelection();
@@ -610,11 +680,31 @@ internal partial class LayerMusicCheckerView : UserControl
 
     public bool ClearMarkerSelection()
     {
-        if (!_markerSelection.Clear())
+        var markersCleared = _markerSelection.Clear();
+        var regionsCleared = _selectedRegions.Count > 0;
+        if (regionsCleared)
+        {
+            _selectedRegions.Clear();
+        }
+
+        if (!markersCleared && !regionsCleared)
         {
             return false;
         }
 
+        PublishMarkerSelection();
+        MarkerSelectionChanged?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    public bool ClearRegionSelection()
+    {
+        if (_selectedRegions.Count == 0)
+        {
+            return false;
+        }
+
+        _selectedRegions.Clear();
         PublishMarkerSelection();
         MarkerSelectionChanged?.Invoke(this, EventArgs.Empty);
         return true;
@@ -625,12 +715,15 @@ internal partial class LayerMusicCheckerView : UserControl
         var markersBefore = _markerSelection.SelectedMarkerFrames.Count;
         var loopBefore = (_markerSelection.LoopStartSelected, _markerSelection.LoopEndSelected);
         var anchorBefore = _markerSelection.Anchor;
+        var regionsBefore = _selectedRegions.Count;
 
         _markerSelection.Prune(_scratch.HasMarkerAt, _scratch.SampleLoop);
+        _selectedRegions.RemoveWhere(range => !_scratch.HasRegion(range));
 
         var changed = _markerSelection.SelectedMarkerFrames.Count != markersBefore
             || (_markerSelection.LoopStartSelected, _markerSelection.LoopEndSelected) != loopBefore
-            || _markerSelection.Anchor != anchorBefore;
+            || _markerSelection.Anchor != anchorBefore
+            || _selectedRegions.Count != regionsBefore;
         if (changed)
         {
             PublishMarkerSelection();
@@ -685,15 +778,59 @@ internal partial class LayerMusicCheckerView : UserControl
 
     public IReadOnlyList<WaveMarker> PreviewMarkers => _scratch.Markers;
 
+    public IReadOnlyList<WaveRegion> PreviewRegions => _scratch.Regions;
+
     public WaveSelection PreviewSampleLoop => _scratch.SampleLoop;
 
     public WaveSelection PreviewSelection => _scratch.Selection;
 
+    /// <summary>レーン上のドラッグで時間範囲を伸ばしている最中。</summary>
+    public bool IsSelectingRange => _laneSelecting;
+
     public bool HasPreviewMarkers => _scratch.HasMarkers;
+
+    public bool HasPreviewRegions => _scratch.HasRegions;
 
     public event EventHandler<long>? ContextMenuRequested;
 
+    public event EventHandler<WaveSelection>? RegionRenameRequested;
+
+    public event EventHandler<(long Frame, string Comment)>? MarkerCommentCommitted;
+
+    private TextBox? _commentEditor;
+    private long _commentEditFrame = -1;
+    private bool _endingCommentEdit;
+
+    public bool IsEditingMarkerComment =>
+        _commentEditor is { Visibility: Visibility.Visible };
+
     public bool HasPreviewSampleLoop => _scratch.HasSampleLoop;
+
+    public bool HasSelectedRegions => _selectedRegions.Count > 0;
+
+    public IReadOnlyList<WaveSelection> SelectedRegions
+    {
+        get
+        {
+            if (_selectedRegions.Count == 0)
+            {
+                return [];
+            }
+
+            var list = new List<WaveSelection>(_selectedRegions.Count);
+            foreach (var region in _scratch.Regions)
+            {
+                if (_selectedRegions.Contains(region.Range))
+                {
+                    list.Add(region.Range);
+                }
+            }
+
+            return list;
+        }
+    }
+
+    public WaveSelection RegionAt(long frame) => _scratch.RegionAt(frame);
 
     public bool TakePendingSelectionPrerollJump()
     {
@@ -804,17 +941,31 @@ internal partial class LayerMusicCheckerView : UserControl
     {
         var markers = _scratch.Markers;
         var loop = _scratch.SampleLoop;
-        _timeLane?.SetCues(markers, loop);
+        var regions = _scratch.Regions;
+        _timeLane?.SetCues(markers, loop, regions);
         _spanOverlay?.SetMarkers(markers);
+        _spanOverlay?.SetRegions(regions);
         for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
         {
             if (_slots[i].Root.Visibility == Visibility.Visible)
             {
-                _slots[i].Wave.SetSharedCues(markers, loop);
+                _slots[i].Wave.SetSharedCues(markers, loop, regions);
             }
         }
 
         PublishMarkerSelection();
+        if (IsEditingMarkerComment)
+        {
+            if (!_scratch.HasMarkerAt(_commentEditFrame))
+            {
+                EndMarkerCommentEdit(commit: false);
+            }
+            else
+            {
+                PlaceMarkerCommentEditor(_commentEditFrame);
+            }
+        }
+
         CueChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -823,8 +974,10 @@ internal partial class LayerMusicCheckerView : UserControl
         _timeLane?.SetSelectedTimeline(
             _markerSelection.SelectedMarkerFrames,
             _markerSelection.LoopStartSelected,
-            _markerSelection.LoopEndSelected);
+            _markerSelection.LoopEndSelected,
+            _selectedRegions);
         _spanOverlay?.SetSelectedMarkerFrames(_markerSelection.SelectedMarkerFrames);
+        _spanOverlay?.SetSelectedRegions(_selectedRegions);
     }
 
     private void PublishSelection(bool seekToStart)
@@ -1104,6 +1257,8 @@ internal partial class LayerMusicCheckerView : UserControl
         _seekHost = seekHost;
         _timeLane = new LayerMusicTimeLane();
         seekHost.Children.Add(_timeLane);
+        _commentEditor = CreateMarkerCommentEditor();
+        seekHost.Children.Add(_commentEditor);
         seekHost.MouseLeftButtonDown += (_, e) => BeginLanePointer(seekHost, e);
         seekHost.MouseRightButtonDown += (_, e) => ShowLaneContextMenu(seekHost, e);
         seekHost.MouseMove += (_, e) => ContinueLanePointer(seekHost, e);
@@ -1568,6 +1723,11 @@ internal partial class LayerMusicCheckerView : UserControl
 
     private void BeginLanePointer(Grid host, MouseButtonEventArgs e)
     {
+        if (IsCommentEditorSource(e.OriginalSource))
+        {
+            return;
+        }
+
         var pos = e.GetPosition(host);
         if (ReferenceEquals(host, _seekHost)
             && e.ClickCount == 1
@@ -1592,12 +1752,29 @@ internal partial class LayerMusicCheckerView : UserControl
 
         if (e.ClickCount >= 2)
         {
+            if (ReferenceEquals(host, _seekHost)
+                && TryHitRegionFlag(host, pos, out var renameRegion))
+            {
+                RegionRenameRequested?.Invoke(this, renameRegion.Range);
+                e.Handled = true;
+                return;
+            }
+
+            // エディタと同じく、マーカー旗のダブルクリックは改名。
+            if (ReferenceEquals(host, _seekHost)
+                && TryHitMarkerFlag(host, pos, out var renameMarker))
+            {
+                TryBeginRenameMarkerAt(renameMarker);
+                e.Handled = true;
+                return;
+            }
+
             SelectSpanAt(frame, extend: (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
             e.Handled = true;
             return;
         }
 
-        if (HasSelectedTimelineItems
+        if ((HasSelectedTimelineItems || HasSelectedRegions)
             && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == 0)
         {
             ClearMarkerSelection();
@@ -1653,9 +1830,14 @@ internal partial class LayerMusicCheckerView : UserControl
 
         if (_laneSelecting)
         {
+            var before = _scratch.Selection;
             _scratch.ExtendSelectionTo(_laneAnchorFrame, frame);
-            PaintSelectionVisual(_scratch.Selection);
-            SelectionChanged?.Invoke(this, EventArgs.Empty);
+            var next = _scratch.Selection;
+            if (next.StartFrame != before.StartFrame || next.EndFrame != before.EndFrame || next.IsEmpty != before.IsEmpty)
+            {
+                PaintSelectionVisual(next);
+                SelectionChanged?.Invoke(this, EventArgs.Empty);
+            }
         }
 
         PreviewSeekAt(host, x);
@@ -1681,7 +1863,10 @@ internal partial class LayerMusicCheckerView : UserControl
             return;
         }
 
-        if (_laneSelecting)
+        var wasSelecting = _laneSelecting;
+        _laneSeeking = false;
+        _laneSelecting = false;
+        if (wasSelecting)
         {
             SelectionChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -1689,9 +1874,6 @@ internal partial class LayerMusicCheckerView : UserControl
         {
             CommitSeekAt(host, e.GetPosition(host).X);
         }
-
-        _laneSeeking = false;
-        _laneSelecting = false;
         if (host.IsMouseCaptured)
         {
             host.ReleaseMouseCapture();
@@ -1713,13 +1895,18 @@ internal partial class LayerMusicCheckerView : UserControl
             return;
         }
 
-        if (!_laneSelecting)
+        var wasSelecting = _laneSelecting;
+        if (!wasSelecting)
         {
             OnSeekRatio(_playRatio);
         }
 
         _laneSeeking = false;
         _laneSelecting = false;
+        if (wasSelecting)
+        {
+            SelectionChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private bool TryBeginMarkerInteraction(Grid host, Point pos, MouseButtonEventArgs e)
@@ -1730,13 +1917,52 @@ internal partial class LayerMusicCheckerView : UserControl
             return true;
         }
 
-        if (TryHitSampleLoopEdge(host, pos, out var loopStart))
+        if (TryHitRegionFlag(host, pos, out var region))
+        {
+            BeginRegionFlagPointer(region.Range, e);
+            return true;
+        }
+
+        if (TryHitSampleLoopHandle(host, pos, out var loopStart))
         {
             BeginLoopEdgePointer(host, loopStart, pos, e);
             return true;
         }
 
         return false;
+    }
+
+    private void BeginRegionFlagPointer(WaveSelection range, MouseButtonEventArgs e)
+    {
+        var control = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        if (control)
+        {
+            if (!_selectedRegions.Add(range))
+            {
+                _selectedRegions.Remove(range);
+            }
+        }
+        else
+        {
+            _markerSelection.Clear();
+            _selectedRegions.Clear();
+            _selectedRegions.Add(range);
+        }
+
+        PublishMarkerSelection();
+        MarkerSelectionChanged?.Invoke(this, EventArgs.Empty);
+        e.Handled = true;
+    }
+
+    private bool TryHitRegionFlag(Grid host, Point pos, out WaveRegion region)
+    {
+        region = WaveRegion.Empty;
+        if (_timeLane is null)
+        {
+            return false;
+        }
+
+        return _timeLane.TryHitRegionFlag(pos, host.ActualWidth, ViewSpanFrames, out region);
     }
 
     private void BeginMarkerFlagPointer(Grid host, long markerFrame, Point start, MouseButtonEventArgs e)
@@ -1943,7 +2169,7 @@ internal partial class LayerMusicCheckerView : UserControl
     private bool TryHitMarkerFlag(Grid host, Point pos, out long frame)
     {
         frame = 0;
-        if (_timeLane is null || _scratch.Markers.Count == 0)
+        if (_scratch.Markers.Count == 0)
         {
             return false;
         }
@@ -1954,38 +2180,14 @@ internal partial class LayerMusicCheckerView : UserControl
             return false;
         }
 
-        var width = host.ActualWidth;
-        var viewSpan = ViewSpanFrames;
-        if (width < 2 || viewSpan <= 0)
-        {
-            return false;
-        }
-
-        var pixelsPerDip = UiDpi.Get(host).PixelsPerDip;
-        var padX = 3.0;
-        var timeline = Math.Max(0, _scratch.TimelineFrames);
         for (var i = _scratch.Markers.Count - 1; i >= 0; i--)
         {
             var marker = _scratch.Markers[i];
-            if (marker.Frame < _viewStart - 1 || marker.Frame > _viewStart + viewSpan + 1)
+            if (!TryGetMarkerFlagBox(host, marker, out var box))
             {
                 continue;
             }
 
-            var x = (marker.Frame - _viewStart) / viewSpan * width;
-            var id = marker.Id.ToString(CultureInfo.InvariantCulture);
-            var label = WpfControlHelpers.MonoRegularText(
-                id,
-                10,
-                WpfControlHelpers.FrozenBrush(Theme.Get("MarkerLabelForeBrush")),
-                pixelsPerDip);
-            var boxW = Math.Ceiling(label.Width + padX * 2);
-            var growLeft = WaveformView.MarkerFlagGrowsLeft(marker.Frame, timeline);
-            var left = growLeft ? x - boxW : x;
-            var box = new Rect(left, 1, boxW, Math.Max(2, markerH - 2));
-            var xs = WpfControlHelpers.SnapDeviceCenter(x, pixelsPerDip);
-            var inset = WpfControlHelpers.DeviceHairline(pixelsPerDip) * 0.5;
-            box = WaveformView.AlignFlagToStem(box, xs, growLeft, inset);
             if (box.Contains(pos))
             {
                 frame = marker.Frame;
@@ -1996,17 +2198,10 @@ internal partial class LayerMusicCheckerView : UserControl
         return false;
     }
 
-    private bool TryHitSampleLoopEdge(Grid host, Point pos, out bool loopStart)
+    private bool TryGetMarkerFlagBox(Grid host, WaveMarker marker, out Rect box)
     {
-        loopStart = false;
-        var loop = _scratch.SampleLoop;
-        if (loop.IsEmpty)
-        {
-            return false;
-        }
-
-        var markerH = DesignMetrics.MarkerLaneRowHeight;
-        if (pos.Y < 0 || pos.Y > markerH)
+        box = default;
+        if (_timeLane is null)
         {
             return false;
         }
@@ -2018,22 +2213,271 @@ internal partial class LayerMusicCheckerView : UserControl
             return false;
         }
 
-        var startX = (loop.StartFrame - _viewStart) / viewSpan * width;
-        var endX = (loop.EndFrame - _viewStart) / viewSpan * width;
-        const double hit = 6;
-        if (Math.Abs(pos.X - startX) <= hit)
+        if (marker.Frame < _viewStart - 1 || marker.Frame > _viewStart + viewSpan + 1)
         {
-            loopStart = true;
-            return true;
+            return false;
         }
 
-        if (Math.Abs(pos.X - endX) <= hit)
+        var markerH = DesignMetrics.MarkerLaneRowHeight;
+        var pixelsPerDip = UiDpi.Get(host).PixelsPerDip;
+        var padX = 3.0;
+        var timeline = Math.Max(0, _scratch.TimelineFrames);
+        var split = _scratch.HasRegions;
+        var x = (marker.Frame - _viewStart) / viewSpan * width;
+        var id = marker.Id.ToString(CultureInfo.InvariantCulture);
+        var label = WpfControlHelpers.MonoRegularText(
+            id,
+            10,
+            WpfControlHelpers.FrozenBrush(Theme.Get("MarkerLabelForeBrush")),
+            pixelsPerDip);
+        var boxW = Math.Ceiling(label.Width + padX * 2);
+        var growLeft = WaveformView.MarkerFlagGrowsLeft(marker.Frame, timeline);
+        var left = growLeft ? x - boxW : x;
+        var xs = WpfControlHelpers.SnapDeviceCenter(x, pixelsPerDip);
+        var inset = WpfControlHelpers.DeviceHairline(pixelsPerDip) * 0.5;
+        box = WaveformView.LaneFlagRect(left, boxW, markerH, split, top: false);
+        box = WaveformView.AlignFlagToStem(box, xs, growLeft, inset);
+        return true;
+    }
+
+    /// <summary>
+    /// エディタの <see cref="WaveformView.TryBeginRenameMarker"/> と同じ対象。
+    /// 再生位置のマーカー、無ければ選択中の 1 本。
+    /// </summary>
+    public bool TryBeginRenameMarker()
+    {
+        long? frame = null;
+        if (_scratch.HasMarkerAt(PlayheadFrame))
         {
-            loopStart = false;
-            return true;
+            frame = PlayheadFrame;
+        }
+        else if (_markerSelection.SelectedMarkerFrames.Count == 1)
+        {
+            foreach (var selected in _markerSelection.SelectedMarkerFrames)
+            {
+                frame = selected;
+                break;
+            }
         }
 
-        return false;
+        return frame is long target && TryBeginRenameMarkerAt(target);
+    }
+
+    public bool TryBeginRenameMarkerAt(long frame)
+    {
+        WaveMarker? found = null;
+        foreach (var marker in _scratch.Markers)
+        {
+            if (marker.Frame == frame)
+            {
+                found = marker;
+                break;
+            }
+        }
+
+        if (found is not { } hit)
+        {
+            return false;
+        }
+
+        _markerSelection.ReplaceMarkers([hit.Frame]);
+        PublishMarkerSelection();
+        MarkerSelectionChanged?.Invoke(this, EventArgs.Empty);
+        BeginMarkerCommentEdit(hit);
+        return true;
+    }
+
+    public bool CancelMarkerCommentEdit()
+    {
+        if (!IsEditingMarkerComment)
+        {
+            return false;
+        }
+
+        EndMarkerCommentEdit(commit: false);
+        return true;
+    }
+
+    private bool IsCommentEditorSource(object? source)
+    {
+        if (_commentEditor is null || source is not DependencyObject node)
+        {
+            return false;
+        }
+
+        return ReferenceEquals(node, _commentEditor) || _commentEditor.IsAncestorOf(node);
+    }
+
+    private void BeginMarkerCommentEdit(WaveMarker marker)
+    {
+        _commentEditor ??= CreateMarkerCommentEditor();
+        if (_seekHost is not null && !_seekHost.Children.Contains(_commentEditor))
+        {
+            _seekHost.Children.Add(_commentEditor);
+        }
+
+        _commentEditFrame = marker.Frame;
+        _commentEditor.Text = marker.Comment ?? string.Empty;
+        PlaceMarkerCommentEditor(marker.Frame);
+        _commentEditor.Visibility = Visibility.Visible;
+        _commentEditor.Focus();
+        _commentEditor.SelectAll();
+    }
+
+    private void PlaceMarkerCommentEditor(long frame)
+    {
+        if (_commentEditor is null || _seekHost is null)
+        {
+            return;
+        }
+
+        WaveMarker? marker = null;
+        foreach (var item in _scratch.Markers)
+        {
+            if (item.Frame == frame)
+            {
+                marker = item;
+                break;
+            }
+        }
+
+        Rect flag = default;
+        if (marker is { } hit)
+        {
+            TryGetMarkerFlagBox(_seekHost, hit, out flag);
+        }
+
+        if (flag.Width < 8)
+        {
+            var width = Math.Max(1, _seekHost.ActualWidth);
+            var viewSpan = Math.Max(1, ViewSpanFrames);
+            var x = (frame - _viewStart) / viewSpan * width;
+            var boxW = 24d;
+            var growLeftFallback = WaveformView.MarkerFlagGrowsLeft(frame, Math.Max(0, _scratch.TimelineFrames));
+            flag = WaveformView.LaneFlagRect(
+                growLeftFallback ? x - boxW : x,
+                boxW,
+                DesignMetrics.MarkerLaneRowHeight,
+                _scratch.HasRegions,
+                top: false);
+        }
+
+        const double commentGap = 2;
+        var growLeft = WaveformView.MarkerFlagGrowsLeft(frame, Math.Max(0, _scratch.TimelineFrames));
+        var hostWidth = Math.Max(1, _seekHost.ActualWidth);
+        double editorX;
+        double editorWidth;
+        if (growLeft)
+        {
+            editorWidth = Math.Clamp(160, 80, Math.Max(40, flag.X - commentGap));
+            editorX = flag.X - commentGap - editorWidth;
+            if (editorX < 0)
+            {
+                editorX = 0;
+                editorWidth = Math.Max(40, flag.X - commentGap - editorX);
+            }
+        }
+        else
+        {
+            editorX = flag.Right + commentGap;
+            editorWidth = Math.Clamp(160, 80, Math.Max(80, hostWidth - editorX));
+        }
+
+        _commentEditor.Width = editorWidth;
+        _commentEditor.Height = Math.Max(12, flag.Height);
+        _commentEditor.Margin = new Thickness(editorX, flag.Y, 0, 0);
+        _commentEditor.HorizontalAlignment = HorizontalAlignment.Left;
+        _commentEditor.VerticalAlignment = VerticalAlignment.Top;
+    }
+
+    private TextBox CreateMarkerCommentEditor()
+    {
+        var editor = new TextBox
+        {
+            FontFamily = new FontFamily("Consolas"),
+            FontSize = 11,
+            Padding = new Thickness(3, 0, 3, 0),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+        };
+        editor.SetResourceReference(StyleProperty, "DarkTextBoxStyle");
+        editor.SetResourceReference(Control.ForegroundProperty, "PrimaryForeBrush");
+        editor.SetResourceReference(Control.BackgroundProperty, "TimelineWellBackBrush");
+        editor.SetResourceReference(Control.BorderBrushProperty, "MarkerBrush");
+        editor.SetResourceReference(TextBox.CaretBrushProperty, "PrimaryForeBrush");
+        editor.KeyDown += (_, e) =>
+        {
+            if (ImeComposition.IsComposing)
+            {
+                return;
+            }
+
+            if (e.Key == Key.Enter)
+            {
+                EndMarkerCommentEdit(commit: true);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                EndMarkerCommentEdit(commit: false);
+                e.Handled = true;
+            }
+        };
+        editor.LostFocus += (_, _) => EndMarkerCommentEdit(commit: true);
+        Panel.SetZIndex(editor, 10);
+        return editor;
+    }
+
+    private void EndMarkerCommentEdit(bool commit)
+    {
+        if (_endingCommentEdit || _commentEditor is null || _commentEditor.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        if (ImeComposition.IsComposing)
+        {
+            return;
+        }
+
+        _endingCommentEdit = true;
+        try
+        {
+            var frame = _commentEditFrame;
+            var text = _commentEditor.Text;
+            _commentEditor.Visibility = Visibility.Collapsed;
+            _commentEditFrame = -1;
+            if (commit && frame >= 0)
+            {
+                MarkerCommentCommitted?.Invoke(this, (frame, text.Trim()));
+            }
+
+            ClearMarkerSelection();
+            Focus();
+        }
+        finally
+        {
+            _endingCommentEdit = false;
+        }
+    }
+
+    private bool TryHitSampleLoopHandle(Grid host, Point pos, out bool loopStart)
+    {
+        loopStart = false;
+        if (_timeLane is null)
+        {
+            return false;
+        }
+
+        return _timeLane.TryHitSampleLoopHandle(
+            pos,
+            host.ActualWidth,
+            host.ActualHeight,
+            ViewSpanFrames,
+            out loopStart);
     }
 
     public bool CancelMarkerInteraction()

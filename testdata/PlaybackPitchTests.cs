@@ -89,6 +89,67 @@ public sealed class PlaybackPitchTests
     }
 
     [Fact]
+    public void RebindSameDocumentAfterStreamRelease_KeepsSemitones_OtherDocumentResets()
+    {
+        var provider = MakeProvider(300);
+        var document = Bound(provider);
+        Assert.True(provider.SetPlaybackSemitones(6));
+        provider.ReleaseStreamSource();
+        provider.Bind(document, 0, playRange: null, loop: false);
+        Assert.Equal(6, provider.PlaybackSemitones);
+
+        provider.ReleaseStreamSource();
+        var other = new AudioDocument(new float[64], 48000, 2, 16, AudioFileKind.Wave, null);
+        provider.Bind(other, 0, playRange: null, loop: false);
+        Assert.Equal(0, provider.PlaybackSemitones);
+    }
+
+    [Fact]
+    public void FirstBind_KeepsSemitonesSetBeforeAnyDocument()
+    {
+        var samples = new float[300 * 2];
+        Array.Fill(samples, 0.2f);
+        var document = new AudioDocument(samples, 48000, 2, 16, AudioFileKind.Wave, null);
+        var provider = new PlaybackSampleProvider();
+        provider.SetDeviceSampleRate(48000);
+        Assert.True(provider.SetPlaybackSemitones(4));
+        provider.Bind(document, 0, playRange: null, loop: false);
+        Assert.Equal(4, provider.PlaybackSemitones);
+    }
+
+    [Fact]
+    public void BindLayersAgain_KeepsSemitones()
+    {
+        var a = new AudioDocument(Filled(80, 0.4f), 48000, 2, 16, AudioFileKind.Wave, null);
+        var b = new AudioDocument(Filled(80, 0.2f), 48000, 2, 16, AudioFileKind.Wave, null);
+        var mixer = new LayerMusicMixer();
+        mixer.Bind([a, b]);
+        var provider = new PlaybackSampleProvider();
+        provider.SetDeviceSampleRate(48000);
+        provider.BindLayers(mixer, 0, loop: false);
+        Assert.True(provider.SetPlaybackSemitones(3));
+        provider.BindLayers(mixer, 12, loop: false);
+        Assert.Equal(3, provider.PlaybackSemitones);
+    }
+
+    [Fact]
+    public void CreateHostDocument_ReusesSameInstance_WhileFormatHolds()
+    {
+        var a = new AudioDocument(Filled(40, 0.3f), 48000, 2, 16, AudioFileKind.Wave, null);
+        var b = new AudioDocument(Filled(24, 0.1f), 48000, 2, 16, AudioFileKind.Wave, null);
+        var mixer = new LayerMusicMixer();
+        mixer.Bind([a, b]);
+        var first = mixer.CreateHostDocument();
+        Assert.Same(first, mixer.CreateHostDocument());
+        Assert.Equal(24, first.FrameCount);
+
+        mixer.RefreshBoundDocuments();
+        var again = mixer.CreateHostDocument();
+        Assert.Same(first, again);
+        Assert.Equal(24, again.FrameCount);
+    }
+
+    [Fact]
     public void Seek_KeepsSemitones()
     {
         var provider = MakeProvider(300);
@@ -161,6 +222,13 @@ public sealed class PlaybackPitchTests
         var pitched = ZeroCrossings(buffer, frames / 2, frames / 4);
         Assert.InRange(pitched / (double)dry, 1.7, 2.3);
         Assert.Equal(frames, provider.CursorFrame);
+    }
+
+    private static float[] Filled(int frames, float value)
+    {
+        var samples = new float[frames * 2];
+        Array.Fill(samples, value);
+        return samples;
     }
 
     private static PlaybackSampleProvider MakeProvider(int frames)

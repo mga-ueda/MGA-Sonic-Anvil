@@ -124,4 +124,53 @@ public sealed class AutoLoopPlaybackTests
         Assert.Equal(250, AutoLoopPlayback.ClampStartFrame(250, loop, allowBeforeStart: false));
         Assert.Equal(100, AutoLoopPlayback.ClampStartFrame(400, loop, allowBeforeStart: false));
     }
+
+    [Fact]
+    public void ResolveEditorStyleWindow_MatchesEditorSingleLoopSpec()
+    {
+        var sample = new WaveSelection(100, 400);
+        AutoLoopPlayback.ResolveEditorStyleWindow(
+            autoLoopEnabled: true,
+            sample,
+            timelineFrames: 1000,
+            out var range,
+            out var loop,
+            out var allowBefore);
+        Assert.Equal(sample, range);
+        Assert.True(loop);
+        Assert.True(allowBefore);
+
+        AutoLoopPlayback.ResolveEditorStyleWindow(
+            autoLoopEnabled: true,
+            WaveSelection.Empty,
+            timelineFrames: 1000,
+            out range,
+            out loop,
+            out allowBefore);
+        Assert.Equal(new WaveSelection(0, 1000), range);
+        Assert.True(loop);
+        Assert.False(allowBefore);
+
+        AutoLoopPlayback.ResolveEditorStyleWindow(
+            autoLoopEnabled: false,
+            sample,
+            timelineFrames: 1000,
+            out range,
+            out loop,
+            out allowBefore);
+        Assert.True(range.IsEmpty);
+        Assert.False(loop);
+        Assert.False(allowBefore);
+
+        AutoLoopPlayback.ResolveEditorStyleWindow(
+            autoLoopEnabled: true,
+            sample,
+            timelineFrames: 0,
+            out range,
+            out loop,
+            out allowBefore);
+        Assert.True(range.IsEmpty);
+        Assert.False(loop);
+        Assert.False(allowBefore);
+    }
 }

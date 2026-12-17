@@ -15,9 +15,6 @@ internal static class EditorModeCapabilities
         TransportCommand.ToggleSpectrogram,
         TransportCommand.ToggleLoudnessView,
         TransportCommand.Record,
-        TransportCommand.SetRegion,
-        TransportCommand.DeleteRegions,
-        TransportCommand.DeleteAllRegions,
         TransportCommand.CrossfadeEdit,
         TransportCommand.NormalizePerRegion,
         TransportCommand.SelectSameColor,
@@ -28,11 +25,12 @@ internal static class EditorModeCapabilities
         TransportCommand.SaveMp3,
         TransportCommand.ExportWave,
         TransportCommand.ExportByMarkers,
-        TransportCommand.ExportByRegions,
         TransportCommand.ExportByChannels,
         TransportCommand.SampleRate,
         TransportCommand.BitDepth,
         TransportCommand.Channels,
+        TransportCommand.HeaderStructure,
+        TransportCommand.SilentSkip,
     ];
 
     public static bool BlocksLayerMusicTransport(TransportCommand command)
@@ -53,11 +51,6 @@ internal static class EditorModeCapabilities
             or WaveMenuCommand.ViewOverlay
             or WaveMenuCommand.ViewLoudness
             or WaveMenuCommand.Record
-            or WaveMenuCommand.SetRegion
-            or WaveMenuCommand.ClearRegion
-            or WaveMenuCommand.RenameRegion
-            or WaveMenuCommand.DeleteRegions
-            or WaveMenuCommand.DeleteAllRegions
             or WaveMenuCommand.CrossfadeEdit
             or WaveMenuCommand.NormalizePerRegion
             or WaveMenuCommand.SelectSameColor
@@ -68,11 +61,27 @@ internal static class EditorModeCapabilities
             or WaveMenuCommand.ExportMp3
             or WaveMenuCommand.ExportWave
             or WaveMenuCommand.ExportByMarkers
-            or WaveMenuCommand.ExportByRegions
             or WaveMenuCommand.ExportByChannels
             or WaveMenuCommand.SampleRate
             or WaveMenuCommand.BitDepth
-            or WaveMenuCommand.Channels;
+            or WaveMenuCommand.Channels
+            or WaveMenuCommand.DuplicateFile
+            or WaveMenuCommand.DeleteFile
+            or WaveMenuCommand.RenameFile
+            or WaveMenuCommand.HeaderStructure
+            or WaveMenuCommand.SoloNext
+            or WaveMenuCommand.SoloPrev
+            or WaveMenuCommand.SoloClear
+            or WaveMenuCommand.CloseOthers
+            or WaveMenuCommand.CloseTabsRight
+            or WaveMenuCommand.CloseTabsLeft
+            or WaveMenuCommand.CloseAll
+            or WaveMenuCommand.TileOff
+            or WaveMenuCommand.TileHorizontal
+            or WaveMenuCommand.TileVertical
+            or WaveMenuCommand.TileGrid
+            or WaveMenuCommand.SelectAllTabs
+            or WaveMenuCommand.SilentSkip;
 
     /// <summary>
     /// ショートカットが F3 で握りつぶすべきか。Transport に対応するものはリスト経由。
@@ -124,6 +133,16 @@ internal static class EditorModeCapabilities
             return BlocksLayerMusicTransport(TransportCommand.MergeTabs);
         }
 
+        if (key == Key.D && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            return BlocksLayerMusicWaveMenu(WaveMenuCommand.DuplicateFile);
+        }
+
+        if (key == Key.F2 && modifiers == ModifierKeys.None)
+        {
+            return BlocksLayerMusicWaveMenu(WaveMenuCommand.RenameFile);
+        }
+
         if (key == Key.M && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
             return BlocksLayerMusicTransport(TransportCommand.SaveMp3);
@@ -140,9 +159,34 @@ internal static class EditorModeCapabilities
             return true;
         }
 
+        if (key == Key.H && modifiers == ModifierKeys.None)
+        {
+            return BlocksLayerMusicTransport(TransportCommand.HeaderStructure);
+        }
+
+        if (key == Key.Tab && modifiers is ModifierKeys.None or ModifierKeys.Shift)
+        {
+            return true;
+        }
+
         if (LibraryPlayerMode.IsRegionDigitJump(key, modifiers))
         {
             return BlocksLayerMusicTransport(TransportCommand.SetRegion);
+        }
+
+        if (key == Key.W && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            return BlocksLayerMusicWaveMenu(WaveMenuCommand.CloseAll);
+        }
+
+        if (key == Key.A && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            return BlocksLayerMusicWaveMenu(WaveMenuCommand.SelectAllTabs);
+        }
+
+        if (key == Key.S && modifiers == (ModifierKeys.Alt | ModifierKeys.Shift))
+        {
+            return BlocksLayerMusicTransport(TransportCommand.SilentSkip);
         }
 
         return false;

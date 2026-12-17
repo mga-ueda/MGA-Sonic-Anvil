@@ -1563,7 +1563,7 @@ public partial class MainWindow
 
     private void DuplicateSession(DocumentSession session)
     {
-        if (IsUiBusy)
+        if (IsUiBusy || IsLayerMusicCheckerActive)
         {
             return;
         }
@@ -1624,7 +1624,7 @@ public partial class MainWindow
     /// <summary>選択中のタブをまとめて複製する。確認ダイアログは 1 回にまとめる。</summary>
     private void DuplicateSessions(IReadOnlyList<DocumentSession> sessions)
     {
-        if (IsUiBusy || sessions.Count == 0)
+        if (IsUiBusy || IsLayerMusicCheckerActive || sessions.Count == 0)
         {
             return;
         }
@@ -2111,7 +2111,7 @@ public partial class MainWindow
 
     private void DeleteSessionFile(DocumentSession session)
     {
-        if (IsUiBusy)
+        if (IsUiBusy || IsLayerMusicCheckerActive)
         {
             return;
         }
@@ -2167,7 +2167,7 @@ public partial class MainWindow
     /// <summary>選択中のタブのファイルをまとめて削除する。確認は 1 回、失敗はまとめて表示する。</summary>
     private void DeleteSessionFiles(IReadOnlyList<DocumentSession> sessions)
     {
-        if (IsUiBusy || sessions.Count == 0)
+        if (IsUiBusy || IsLayerMusicCheckerActive || sessions.Count == 0)
         {
             return;
         }
@@ -3076,6 +3076,7 @@ public partial class MainWindow
         try
         {
             CaptureActiveSessionView();
+            RestoreEditorSessionsParkedByLayerMusic();
             var settings = AppStorage.Settings;
             if (!DocumentSessionStore.ShouldPersistOpenDocuments(IsLibraryMaximized, _sessions.Count))
             {

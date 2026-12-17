@@ -26,9 +26,11 @@ public partial class MainWindow
         return new WaveSelection(0, document.FrameCount);
     }
 
-    /// <summary>各ファイル自身のソロ設定を尊重した編集マスク。</summary>
-    private static int TabBatchEditMask(DocumentSession session) =>
-        ChannelSolo.ClampMask(session.SoloMask, Math.Max(1, session.Document.Channels));
+    /// <summary>各ファイル自身のソロ設定を尊重した編集マスク。F3 ではチャンネルソロを使わない。</summary>
+    private int TabBatchEditMask(DocumentSession session) =>
+        IsLayerMusicCheckerActive
+            ? 0
+            : ChannelSolo.ClampMask(session.SoloMask, Math.Max(1, session.Document.Channels));
 
     /// <summary>
     /// プレイヤーはプレイリスト選択（無ければアクティブ）、エディタはタブ選択。

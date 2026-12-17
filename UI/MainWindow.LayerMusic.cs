@@ -19,13 +19,15 @@ public partial class MainWindow
     private DocumentSession[]? _layerMusicParkedSessions;
     /// <summary>エディタ起点 F3 入場直前のタブ順（復帰時に並べ直す）。</summary>
     private DocumentSession[]? _layerMusicSessionOrder;
-    private bool _layerMusicLoop = true;
     /// <summary>L／再生中ダブルクリックのループ確認。選択一通より優先。</summary>
     private bool _layerMusicLoopConfirm;
     private DispatcherTimer? _layerMusicUiTimer;
     private bool _layerMusicFromLibrary;
     /// <summary>F3 選択範囲のマーカー等分。エディタの <see cref="_markerDivide"/> 相当。</summary>
     private (long Start, long End, int Parts)? _layerMusicMarkerDivide;
+
+    /// <summary>F3 選択範囲のリージョン等分。エディタの <see cref="_regionDivide"/> 相当。</summary>
+    private (long Start, long End, int Parts)? _layerMusicRegionDivide;
 
     internal bool IsLayerMusicCheckerActive =>
         _waveformMaximizeMode == WaveformMaximizeMode.LayerMusic;
@@ -169,6 +171,8 @@ public partial class MainWindow
         }
 
         EnsureLayerDocumentsLoaded();
+        // 入場直後のレーン初回描画がプレイヤー包絡のまま走らないよう、Bind より前に揃える。
+        UpgradeLayerMusicPeaksForEnterSync();
         var docs = _layerEnterSessions.Select(s => s.Document).Where(HasLayerMusicPcm).ToArray();
         if (docs.Length == 0)
         {
@@ -212,6 +216,7 @@ public partial class MainWindow
         SyncVstInsertEngine();
         SyncEditorChromeFade();
         SyncEditorOnlyStatusLatches();
+        ApplySilentSkipFromSettings();
         // プレイヤー中はタブ DOM が空のまま残ることがある。持ち込みだけを載せてバーを組み直す。
         EnsureHandoffSessionsPresent(_layerEnterSessions);
         ParkSessionsOutsideLayerMusicEnter();
@@ -329,6 +334,20 @@ public partial class MainWindow
 
         _sessions.Clear();
         _sessions.AddRange(kept);
+    }
+
+    /// <summary>
+    /// F3 終了保存の前に、エディタ起点で退避したタブを戻す。
+    /// プレイヤー起点の退避はプレイリスト終了と同じく戻さない。
+    /// </summary>
+    private void RestoreEditorSessionsParkedByLayerMusic()
+    {
+        if (!IsLayerMusicCheckerActive || _layerMusicFromLibrary)
+        {
+            return;
+        }
+
+        RestoreLayerMusicParkedSessions();
     }
 
     private void RestoreLayerMusicParkedSessions()
@@ -665,7 +684,8 @@ public partial class MainWindow
 
         LayerMusicChecker.BindMixer(
             _layerMixer,
-            enter.Select(s => s.DisplayName).ToArray());
+            enter.Select(s => s.DisplayName).ToArray(),
+            preserveView: true);
         BindLayerMusicOverview();
         frame = Math.Clamp(frame, 0, Math.Max(0, _layerMixer.TimelineFrames - 1));
         PrepareLayerMusicAt(frame);
@@ -710,6 +730,7 @@ public partial class MainWindow
     {
         CommitTimelineNudgeSession();
         StopMarkerNudge();
+        LayerMusicChecker.CancelMarkerCommentEdit();
         LayerMusicChecker.ClearMarkerSelection();
         HookLayerMusicCheckerEvents(false);
         StopLayerMusicUiTimer();
@@ -730,8 +751,10 @@ public partial class MainWindow
         RestoreLayerMusicParkedSessions();
         _layerEnterSessions = [];
         _layerMusicMarkerDivide = null;
+        _layerMusicRegionDivide = null;
         SyncVstInsertEngine();
         SyncEditorChromeFade();
+        ApplyChannelSolo();
     }
 
     private void BindLayerMusicOverview()
@@ -830,9 +853,11 @@ public partial class MainWindow
         var playing = _player.IsPlaying;
         var frame = _player.CursorFrame;
         _layerMixer.RefreshBoundDocuments();
+        // ズーム／表示位置／選択は残す（入場時の BindMixer だけ初期化する）。
         LayerMusicChecker.BindMixer(
             _layerMixer,
-            _layerEnterSessions.Select(s => s.DisplayName).ToArray());
+            _layerEnterSessions.Select(s => s.DisplayName).ToArray(),
+            preserveView: true);
         BindLayerMusicOverview();
         PrepareLayerMusicAt(Math.Clamp(frame, 0, Math.Max(0, _layerMixer.TimelineFrames - 1)));
         if (playing)
@@ -962,8 +987,9 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// プレビューキューの再生窓。選択があれば一通、AutoLoop 時はサンプルループ。
-    /// <paramref name="loopConfirm"/> は L／ダブルクリック確認（選択またはループを無限再生）。
+    /// プレビューキューの再生窓。エディタの Single Loop と同じ判定
+    /// （<see cref="AutoLoopPlayback.ResolveEditorStyleWindow"/>）。
+    /// 選択があれば一通。<paramref name="loopConfirm"/> は L／ダブルクリック確認。
     /// </summary>
     private void ResolveLayerMusicPlayWindow(
         out WaveSelection playRange,
@@ -972,15 +998,17 @@ public partial class MainWindow
         bool loopConfirm = false)
     {
         var timeline = Math.Max(0, _layerMixer.TimelineFrames);
-        loop = _layerMusicLoop;
         allowBeforeStart = false;
-        playRange = new WaveSelection(0, timeline);
+        playRange = WaveSelection.Empty;
+        loop = false;
         var selection = LayerMusicChecker.PreviewSelection.Clamp(timeline);
         var sample = LayerMusicChecker.PreviewSampleLoop.Clamp(timeline);
         var confirm = loopConfirm || (_layerMusicLoopConfirm && !selection.IsEmpty);
         if (confirm)
         {
-            playRange = !selection.IsEmpty ? selection : (!sample.IsEmpty ? sample : playRange);
+            playRange = !selection.IsEmpty
+                ? selection
+                : (!sample.IsEmpty ? sample : new WaveSelection(0, timeline));
             loop = true;
             allowBeforeStart = selection.IsEmpty && !sample.IsEmpty;
             return;
@@ -993,13 +1021,13 @@ public partial class MainWindow
             return;
         }
 
-        if (!LibraryBrowser.AutoLoopEnabled || sample.IsEmpty)
-        {
-            return;
-        }
-
-        playRange = sample;
-        allowBeforeStart = true;
+        AutoLoopPlayback.ResolveEditorStyleWindow(
+            LibraryBrowser.AutoLoopEnabled,
+            sample,
+            timeline,
+            out playRange,
+            out loop,
+            out allowBeforeStart);
     }
 
     private void PrepareLayerMusicAt(long startFrame, bool loopConfirm = false)
@@ -1009,7 +1037,7 @@ public partial class MainWindow
             _layerMixer,
             startFrame,
             loop,
-            range,
+            range.IsEmpty ? null : range,
             allowBeforePlayWindowStart: allowBefore);
     }
 
@@ -1143,6 +1171,10 @@ public partial class MainWindow
             LayerMusicChecker.SelectionChanged += LayerMusicChecker_SelectionChanged;
             LayerMusicChecker.ContextMenuRequested -= LayerMusicChecker_ContextMenuRequested;
             LayerMusicChecker.ContextMenuRequested += LayerMusicChecker_ContextMenuRequested;
+            LayerMusicChecker.RegionRenameRequested -= LayerMusicChecker_RegionRenameRequested;
+            LayerMusicChecker.RegionRenameRequested += LayerMusicChecker_RegionRenameRequested;
+            LayerMusicChecker.MarkerCommentCommitted -= LayerMusicChecker_MarkerCommentCommitted;
+            LayerMusicChecker.MarkerCommentCommitted += LayerMusicChecker_MarkerCommentCommitted;
             LayerMusicChecker.ViewChanged -= LayerMusicChecker_ViewChanged;
             LayerMusicChecker.ViewChanged += LayerMusicChecker_ViewChanged;
             LayerMusicChecker.TimelineDragStarting -= LayerMusicChecker_TimelineDragStarting;
@@ -1163,6 +1195,8 @@ public partial class MainWindow
             LayerMusicChecker.CueChanged -= LayerMusicChecker_CueChanged;
             LayerMusicChecker.SelectionChanged -= LayerMusicChecker_SelectionChanged;
             LayerMusicChecker.ContextMenuRequested -= LayerMusicChecker_ContextMenuRequested;
+            LayerMusicChecker.RegionRenameRequested -= LayerMusicChecker_RegionRenameRequested;
+            LayerMusicChecker.MarkerCommentCommitted -= LayerMusicChecker_MarkerCommentCommitted;
             LayerMusicChecker.ViewChanged -= LayerMusicChecker_ViewChanged;
             LayerMusicChecker.TimelineDragStarting -= LayerMusicChecker_TimelineDragStarting;
             LayerMusicChecker.TimelineLayoutCommitted -= LayerMusicChecker_TimelineLayoutCommitted;
@@ -1196,6 +1230,19 @@ public partial class MainWindow
         Overview.SetSelectedMarkerFrames(LayerMusicChecker.SelectedMarkerFrames);
         Overview.Refresh();
         RefreshTransportCommandsEnabled();
+    }
+
+    private void LayerMusicChecker_RegionRenameRequested(object? sender, WaveSelection region) =>
+        TryRenameLayerMusicRegion(region);
+
+    private void LayerMusicChecker_MarkerCommentCommitted(object? sender, (long Frame, string Comment) e)
+    {
+        if (!IsLayerMusicCheckerActive)
+        {
+            return;
+        }
+
+        ApplyLayerMusicMarkerEdit(doc => ProcessEdits.SetMarkerComment(doc, e.Frame, e.Comment));
     }
 
     private void BeginLayerMusicTimelineNudgeSession()
@@ -1263,6 +1310,7 @@ public partial class MainWindow
         Overview.SetSelectedMarkerFrames(LayerMusicChecker.SelectedMarkerFrames);
         Overview.Refresh();
         SyncLayerMusicOverviewView();
+        RefreshStatus();
         RefreshHistoryStrip();
         RefreshTransportCommandsEnabled();
     }
@@ -1435,8 +1483,18 @@ public partial class MainWindow
         }
 
         _layerMusicMarkerDivide = null;
-        RefreshTransportCommandsEnabled();
+        _layerMusicRegionDivide = null;
         SyncLayerMusicOverviewSelection();
+        SyncLayerMusicTimecode(
+            LayerMusicChecker.PlayheadFrame,
+            Math.Max(0, _layerMixer.TimelineFrames),
+            Math.Max(1, _layerMixer.SampleRate));
+        if (DeferChromeForRangeSelect())
+        {
+            return;
+        }
+
+        RefreshTransportCommandsEnabled();
         if (LayerMusicChecker.PreviewSelection.IsEmpty)
         {
             _layerMusicLoopConfirm = false;
@@ -1536,12 +1594,7 @@ public partial class MainWindow
             return false;
         }
 
-        LayerMusicChecker.ReloadPreviewCuesFromPrimary();
-        Overview.Document = ResolveLayerMusicOverviewDocument();
-        Overview.Refresh();
-        SyncLayerMusicOverviewView();
-        RefreshHistoryStrip();
-        RefreshTransportCommandsEnabled();
+        AfterMarkerEdit();
         return true;
     }
 
@@ -1731,6 +1784,9 @@ public partial class MainWindow
         var hasMarkers = LayerMusicChecker.HasPreviewMarkers;
         var hasLoop = LayerMusicChecker.HasPreviewSampleLoop;
         var hasSelection = !LayerMusicChecker.PreviewSelection.IsEmpty;
+        var hitRegion = LayerMusicChecker.RegionAt(frame);
+        var hasRegions = AnyLayerMusicHasRegions();
+        var allowsRegions = AnyLayerMusicAllowsRegions();
         var menu = new ContextMenu { Placement = PlacementMode.MousePoint };
         AddLayerMusicMenuItem(
             menu,
@@ -1745,6 +1801,23 @@ public partial class MainWindow
         AddLayerMusicMenuItem(menu, UiStrings.WaveMenuPreroll, StartLayerMusicPrerollPlayback, enabled: true);
         menu.Items.Add(new Separator());
         AddLayerMusicMenuItem(menu, UiStrings.WaveMenuAddMarker, () => TryAddLayerMusicMarkerAt(frame), enabled: true);
+        var canRenameMarker = LayerMusicChecker.HasPreviewMarkerAt(frame)
+            || LayerMusicChecker.HasPreviewMarkerAt(LayerMusicChecker.PlayheadFrame)
+            || LayerMusicChecker.SelectedMarkerFrames.Count == 1;
+        AddLayerMusicMenuItem(
+            menu,
+            UiStrings.WaveMenuRenameMarker,
+            () =>
+            {
+                if (LayerMusicChecker.HasPreviewMarkerAt(frame))
+                {
+                    LayerMusicChecker.TryBeginRenameMarkerAt(frame);
+                    return;
+                }
+
+                RenameMarkerAtPosition();
+            },
+            enabled: canRenameMarker);
         AddLayerMusicMenuItem(menu, UiStrings.WaveMenuDeleteMarkers, () => TryDeleteLayerMusicMarkerAt(frame), enabled: hasMarkers);
         AddLayerMusicMenuItem(
             menu,
@@ -1761,6 +1834,41 @@ public partial class MainWindow
             UiStrings.WaveMenuClearLoopItem,
             TryClearLayerMusicSampleLoop,
             enabled: hasLoop);
+        menu.Items.Add(new Separator());
+        AddLayerMusicMenuItem(
+            menu,
+            UiStrings.WaveMenuSetRegion,
+            () => TrySetLayerMusicRegionFromSelection(quiet: false),
+            enabled: hasSelection && allowsRegions);
+        if (!hitRegion.IsEmpty)
+        {
+            AddLayerMusicMenuItem(
+                menu,
+                UiStrings.WaveMenuClearRegion,
+                () => TryClearLayerMusicRegion(hitRegion),
+                enabled: allowsRegions);
+            AddLayerMusicMenuItem(
+                menu,
+                UiStrings.WaveMenuRenameRegion,
+                () => TryRenameLayerMusicRegion(hitRegion),
+                enabled: allowsRegions);
+        }
+
+        AddLayerMusicMenuItem(
+            menu,
+            UiStrings.WaveMenuDeleteRegions,
+            TryDeleteLayerMusicSelectedRegions,
+            enabled: LayerMusicChecker.HasSelectedRegions);
+        AddLayerMusicMenuItem(
+            menu,
+            UiStrings.WaveMenuDeleteAllRegions,
+            ApplyDeleteAllRegions,
+            enabled: hasRegions);
+        AddLayerMusicMenuItem(
+            menu,
+            UiStrings.WaveMenuExportByRegions,
+            () => ExportBatchSeparated(TabExportSplit.Regions),
+            enabled: hasRegions);
         menu.Items.Add(new Separator());
         var canUndo = AnySessionCanUndo(ResolveLayerMusicEditTargets());
         var canRedo = AnySessionCanRedo(ResolveLayerMusicEditTargets());
@@ -1798,14 +1906,25 @@ public partial class MainWindow
             UiStrings.WaveMenuClearSelection,
             () => LayerMusicChecker.ClearSelection(),
             enabled: hasSelection);
+        AddLayerMusicMenuItem(
+            menu,
+            UiStrings.WaveMenuSelectToStart,
+            () => LayerMusicChecker.SelectToTimelineEdge(-1),
+            enabled: true);
+        AddLayerMusicMenuItem(
+            menu,
+            UiStrings.WaveMenuSelectToEnd,
+            () => LayerMusicChecker.SelectToTimelineEdge(1),
+            enabled: true);
         AddLayerMusicMenuItem(menu, UiStrings.WaveMenuGoStart, () => SeekLayerMusicToFrame(0), enabled: true);
         AddLayerMusicMenuItem(
             menu,
             UiStrings.WaveMenuGoEnd,
             () => SeekLayerMusicToFrame(Math.Max(0, _layerMixer.TimelineFrames - 1)),
             enabled: true);
-        AddLayerMusicMenuItem(menu, UiStrings.WaveMenuPrevMarker, () => SeekLayerMusicToMarker(-1), enabled: hasMarkers || hasLoop);
-        AddLayerMusicMenuItem(menu, UiStrings.WaveMenuNextMarker, () => SeekLayerMusicToMarker(1), enabled: hasMarkers || hasLoop);
+        var hasCues = hasMarkers || hasLoop || LayerMusicChecker.HasPreviewRegions;
+        AddLayerMusicMenuItem(menu, UiStrings.WaveMenuPrevMarker, () => SeekLayerMusicToMarker(-1), enabled: hasCues);
+        AddLayerMusicMenuItem(menu, UiStrings.WaveMenuNextMarker, () => SeekLayerMusicToMarker(1), enabled: hasCues);
         menu.IsOpen = true;
     }
 
@@ -1828,11 +1947,241 @@ public partial class MainWindow
         }
 
         _layerMusicMarkerDivide = null;
+        _layerMusicRegionDivide = null;
         ApplyLayerMusicMarkerEdit(doc =>
         {
             var at = Math.Clamp(frame, 0, Math.Max(0, doc.FrameCount));
             return doc.HasMarkerAt(at) ? null : ProcessEdits.AddMarker(doc, at);
         });
+    }
+
+    private bool TrySetLayerMusicRegionFromSelection(bool quiet)
+    {
+        if (!IsLayerMusicCheckerActive)
+        {
+            return false;
+        }
+
+        if (!AnyLayerMusicAllowsRegions())
+        {
+            if (!quiet)
+            {
+                OwnerCenteredMessageBox.Show(
+                    this,
+                    UiStrings.ErrorMp3NoRegionLoop,
+                    UiStrings.AppName,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+
+            return false;
+        }
+
+        var selection = LayerMusicChecker.PreviewSelection;
+        if (selection.IsEmpty)
+        {
+            if (!quiet)
+            {
+                OwnerCenteredMessageBox.Show(
+                    this,
+                    UiStrings.ErrorNoSelection,
+                    UiStrings.AppName,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+
+            return false;
+        }
+
+        var previous = ResolveLayerMusicRegionDivideParts(selection);
+        var next = RangeDivide.NextParts(previous);
+        if (!ApplyLayerMusicMarkerEdit(doc =>
+        {
+            if (!doc.AllowsRegionsAndLoops)
+            {
+                return null;
+            }
+
+            var range = selection.Clamp(doc.FrameCount);
+            return range.IsEmpty ? null : ProcessEdits.DivideRegions(doc, range, previous, next);
+        }))
+        {
+            return false;
+        }
+
+        _layerMusicRegionDivide = (selection.StartFrame, selection.EndFrame, next);
+        return true;
+    }
+
+    private int ResolveLayerMusicRegionDivideParts(WaveSelection range)
+    {
+        if (_layerMusicRegionDivide is { } state
+            && state.Start == range.StartFrame
+            && state.End == range.EndFrame)
+        {
+            return state.Parts;
+        }
+
+        return RangeDivide.HasRegionsAtEnds(range, PreviewRegionRanges())
+            ? 1
+            : 0;
+    }
+
+    private WaveSelection[] PreviewRegionRanges()
+    {
+        var regions = LayerMusicChecker.PreviewRegions;
+        if (regions.Count == 0)
+        {
+            return [];
+        }
+
+        var ranges = new WaveSelection[regions.Count];
+        for (var i = 0; i < regions.Count; i++)
+        {
+            ranges[i] = regions[i].Range;
+        }
+
+        return ranges;
+    }
+
+    private bool AnyLayerMusicAllowsRegions()
+    {
+        foreach (var session in ResolveLayerMusicEditTargets())
+        {
+            if (session.Document.AllowsRegionsAndLoops)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool AnyLayerMusicHasRegions()
+    {
+        foreach (var session in ResolveLayerMusicEditTargets())
+        {
+            if (session.Document.AllowsRegionsAndLoops && session.Document.Regions.Count > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void TryDeleteLayerMusicSelectedRegions()
+    {
+        if (!IsLayerMusicCheckerActive || !LayerMusicChecker.HasSelectedRegions)
+        {
+            return;
+        }
+
+        var ranges = LayerMusicChecker.SelectedRegions;
+        if (ApplyLayerMusicMarkerEdit(doc =>
+                doc.AllowsRegionsAndLoops ? ProcessEdits.RemoveRegions(doc, ranges) : null))
+        {
+            LayerMusicChecker.ClearRegionSelection();
+        }
+    }
+
+    private void TryClearLayerMusicRegion(WaveSelection range)
+    {
+        if (!IsLayerMusicCheckerActive || range.IsEmpty)
+        {
+            return;
+        }
+
+        ApplyLayerMusicMarkerEdit(doc =>
+        {
+            if (!doc.AllowsRegionsAndLoops)
+            {
+                return null;
+            }
+
+            var mapped = range.Clamp(doc.FrameCount);
+            if (mapped.IsEmpty)
+            {
+                return null;
+            }
+
+            foreach (var region in doc.Regions)
+            {
+                if (region == mapped)
+                {
+                    return ProcessEdits.RemoveRegions(doc, [mapped]);
+                }
+            }
+
+            return null;
+        });
+    }
+
+    private void TryRenameLayerMusicRegion(WaveSelection region)
+    {
+        if (!IsLayerMusicCheckerActive || region.IsEmpty || !AnyLayerMusicAllowsRegions())
+        {
+            return;
+        }
+
+        var primary = ResolveLayerMusicEditTargets().FirstOrDefault()?.Document;
+        var initial = primary?.RegionName(region) ?? string.Empty;
+        var typed = LibraryNameWindow.Ask(
+            this,
+            UiStrings.WithoutAccessKey(UiStrings.WaveMenuRenameRegion),
+            initial,
+            selectStem: false);
+        if (typed is null)
+        {
+            return;
+        }
+
+        ApplyLayerMusicMarkerEdit(doc =>
+            doc.AllowsRegionsAndLoops ? ProcessEdits.SetRegionName(doc, region, typed) : null);
+    }
+
+    private bool TryRenameLayerMusicRegionAtPlayhead()
+    {
+        if (!IsLayerMusicCheckerActive)
+        {
+            return false;
+        }
+
+        if (LayerMusicChecker.HasSelectedRegions)
+        {
+            var selected = LayerMusicChecker.SelectedRegions;
+            if (selected.Count > 0)
+            {
+                TryRenameLayerMusicRegion(selected[0]);
+                return true;
+            }
+        }
+
+        var at = LayerMusicChecker.RegionAt(LayerMusicChecker.PlayheadFrame);
+        if (at.IsEmpty && LayerMusicChecker.HasPreviewRegions)
+        {
+            at = LayerMusicChecker.PreviewRegions[0].Range;
+        }
+
+        if (at.IsEmpty)
+        {
+            return false;
+        }
+
+        TryRenameLayerMusicRegion(at);
+        return true;
+    }
+
+    private long? FrameOfPreviewRegion(int number)
+    {
+        var regions = LayerMusicChecker.PreviewRegions;
+        var index = number - 1;
+        if ((uint)index >= (uint)regions.Count)
+        {
+            return null;
+        }
+
+        return regions[index].StartFrame;
     }
 
     private long? FrameOfPreviewMarker(int id)
@@ -1914,32 +2263,52 @@ public partial class MainWindow
 
         var rate = Math.Max(1, _layerMixer.SampleRate);
         var timeline = Math.Max(0, _layerMixer.TimelineFrames);
-        var frame = _player.CursorFrame;
-        if (_layerMusicLoop && timeline > 0)
-        {
-            frame %= timeline;
-        }
+        var frame = ClampLayerMusicDisplayFrame(_player.CursorFrame, timeline);
 
         LayerMusicChecker.RefreshWaveSources();
         // 表示追従はここ（~16ms）。Composition 毎だとレーン波形の全再描画でタイムコードが詰まる。
-        LayerMusicChecker.FollowPlayhead();
+        // 停止中はエディタ同様に追従しない。全体ビューでずらした窓をシーク位置へ戻さない。
+        if (IsPlaybackActive() && !Overview.IsDragging)
+        {
+            LayerMusicChecker.FollowPlayhead();
+        }
         SyncLayerMusicTimecode(frame, timeline, rate);
+    }
+
+    private long ClampLayerMusicDisplayFrame(long frame, long timeline)
+    {
+        if (timeline <= 0)
+        {
+            return 0;
+        }
+
+        if (frame >= timeline && LibraryBrowser.AutoLoopEnabled)
+        {
+            return frame % timeline;
+        }
+
+        return Math.Clamp(frame, 0, timeline - 1);
     }
 
     private void SyncLayerMusicPlayheadOnly()
     {
         var rate = Math.Max(1, _layerMixer.SampleRate);
         var timeline = Math.Max(0, _layerMixer.TimelineFrames);
-        var frame = _player.CursorFrame;
-        if (_layerMusicLoop && timeline > 0)
-        {
-            frame %= timeline;
-        }
+        var frame = ClampLayerMusicDisplayFrame(_player.CursorFrame, timeline);
 
         var total = timeline / (double)rate;
         var current = frame / (double)rate;
         // ヘッド線だけ描画周期で更新（窓追従はしない）。
         LayerMusicChecker.SetTransportTime(current, total, followView: false);
+        // センターロック中はヘッドを画面中央に保つ。波形の読み直しは従来どおりタイマー側。
+        if (LayerMusicChecker.CenterLocked
+            && IsPlaybackActive()
+            && !Overview.IsDragging
+            && !LayerMusicChecker.IsLaneSeeking)
+        {
+            LayerMusicChecker.CenterViewOnPlayhead();
+        }
+
         SyncLayerMusicOverviewPlayhead(frame);
         // 大タイムコードも描画周期で更新（マウス移動で DispatcherTimer が遅れても止まらない）。
         if (EditorPositionTimecodeHost.Visibility == Visibility.Visible)
@@ -2064,5 +2433,17 @@ public partial class MainWindow
         _player.Play();
         Transport.SetPlaying(true);
         StartMeterRendering();
+    }
+
+    /// <summary>時間欄の Enter／Esc 後。エディタは波形、F3 はチェッカーへ戻す。</summary>
+    private void FocusTimeEditReturnSurface()
+    {
+        if (IsLayerMusicCheckerActive)
+        {
+            Keyboard.Focus(LayerMusicChecker);
+            return;
+        }
+
+        Waveform.Focus();
     }
 }

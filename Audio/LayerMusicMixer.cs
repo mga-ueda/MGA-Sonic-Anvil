@@ -20,6 +20,8 @@ internal sealed class LayerMusicMixer
     private int _outChannels = 2;
     private int _sampleRate = 48_000;
     private int _bitsPerSample = 16;
+    /// <summary>BindLayers 用ホスト。再生成すると再生ピッチが別トラック扱いで消える。</summary>
+    private AudioDocument? _hostDocument;
 
     private struct Slot
     {
@@ -408,21 +410,30 @@ internal sealed class LayerMusicMixer
         {
             var frames = Math.Max(0, _timelineFrames);
             var ch = Math.Max(1, _outChannels);
+            var rate = Math.Max(1, _sampleRate);
+            var bits = Math.Max(1, _bitsPerSample);
             // MixFrame が実PCMを足す。Bind 用に尺だけ持つ（無音バッファ／ピークは作らない）。
-            var host = new AudioDocument(
-                [],
-                _sampleRate,
-                ch,
-                _bitsPerSample,
-                AudioFileKind.Wave,
-                sourcePath: null,
-                buildPeaks: false);
-            if (frames >= 1)
+            if (_hostDocument is null
+                || _hostDocument.SampleRate != rate
+                || _hostDocument.Channels != ch
+                || _hostDocument.BitsPerSample != bits)
             {
-                host.ActivateStreamPlayback(_sampleRate, ch, _bitsPerSample, frames);
+                _hostDocument = new AudioDocument(
+                    [],
+                    rate,
+                    ch,
+                    bits,
+                    AudioFileKind.Wave,
+                    sourcePath: null,
+                    buildPeaks: false);
             }
 
-            return host;
+            if (frames >= 1)
+            {
+                _hostDocument.ActivateStreamPlayback(rate, ch, bits, frames);
+            }
+
+            return _hostDocument;
         }
     }
 

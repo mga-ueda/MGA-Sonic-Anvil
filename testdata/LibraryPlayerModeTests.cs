@@ -88,6 +88,7 @@ public sealed class LibraryPlayerModeTests
         Assert.True(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.CenterPlayhead));
         Assert.True(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.CenterLock));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.MaximizeLibrary));
+        Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.LayerMusic));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.SilentSkip));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.AutoLoop));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.HeaderStructure));
@@ -322,6 +323,7 @@ public sealed class LibraryPlayerModeTests
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.Channels));
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.ToggleMinimalChrome));
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.MaximizeWaveform));
+        Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.ToggleLayerMusic));
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.SeekViewLeft));
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.SeekViewRight));
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.PreviousTrack));
@@ -834,14 +836,14 @@ public sealed class LibraryPlayerModeTests
         Assert.False(LibraryPlayerMode.ExplorerOwnsHorizontal(Key.Left, ModifierKeys.Shift));
         Assert.False(LibraryPlayerMode.ExplorerOwnsHorizontal(Key.Left, ModifierKeys.Control));
         Assert.False(LibraryPlayerMode.ExplorerOwnsHorizontal(Key.Up, ModifierKeys.None));
-        Assert.True(LibraryPlayerMode.IsThisPcPaneCollapseChord(
+        Assert.True(LibraryPlayerMode.IsThisPcPaneToggle(Key.F1, ModifierKeys.None));
+        Assert.False(LibraryPlayerMode.IsThisPcPaneToggle(Key.F1, ModifierKeys.Control));
+        Assert.False(LibraryPlayerMode.IsThisPcPaneToggle(
             Key.Up,
             ModifierKeys.Control | ModifierKeys.Shift));
-        Assert.True(LibraryPlayerMode.IsThisPcPaneCollapseChord(
+        Assert.False(LibraryPlayerMode.IsThisPcPaneToggle(
             Key.Down,
             ModifierKeys.Control | ModifierKeys.Shift));
-        Assert.False(LibraryPlayerMode.IsThisPcPaneCollapseChord(Key.Down, ModifierKeys.Control));
-        Assert.False(LibraryPlayerMode.IsThisPcPaneCollapseChord(Key.Left, ModifierKeys.Control | ModifierKeys.Shift));
     }
 
     [Fact]

@@ -56,7 +56,7 @@ internal sealed partial class WaveformView : Grid
     private const int DbOptionalMarkFloor = -120;
     private static double DbScaleLaneWidth => DesignMetrics.DbScaleWidth;
     private const int DragThresholdPx = 3;
-    private const double LoopHandleMinPx = 5;
+    internal const double LoopHandleMinPx = 5;
     private const double MarkerSnapPx = 8d;
     private const int TrailSampleRetainMs = SeekPlaybackTrailPaint.SampleRetainMs;
     private const double TrailMinSecDelta = 0.02;
@@ -962,6 +962,9 @@ internal sealed partial class WaveformView : Grid
     }
 
     public bool IsInteracting => _dragging || _markerDragging || _scrubbing;
+
+    /// <summary>波形ドラッグで時間範囲を伸ばしている最中。</summary>
+    public bool IsSelectingRange => _dragging && _selecting;
 
     public bool IsScrubbing => _scrubbing;
 
@@ -2688,46 +2691,6 @@ internal sealed partial class WaveformView : Grid
         InvalidatePlayheadLayer();
         SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
-
-    public void BeginScrubAtFrame(long frame)
-    {
-        if (_document is null || _scrubbing)
-        {
-            return;
-        }
-
-        EndMarkerCommentEdit(commit: true);
-        _scrubbing = true;
-        _selecting = false;
-        frame = ClampFrame(frame);
-        _scrubPointerFrame = frame;
-        if (!ScrubPlayheadFollowsAudio)
-        {
-            PreviewInteraction(frame, force: true);
-        }
-
-        ScrubStarted?.Invoke(this, frame);
-    }
-
-    public void PreviewScrubAtFrame(long frame)
-    {
-        if (!_scrubbing || _document is null)
-        {
-            return;
-        }
-
-        frame = ClampFrame(frame);
-        _scrubPointerFrame = frame;
-        if (!ScrubPlayheadFollowsAudio && frame != _playheadFrame)
-        {
-            PreviewInteraction(frame);
-        }
-
-        // 位置が同じでも Capture を回し、ホールド切れの無音を防ぐ。
-        ScrubPreviewed?.Invoke(this, frame);
-    }
-
-    public void EndScrubAtFrame(long frame, bool commit) => FinishScrub(commit, frame);
 
     public void AbandonScrub()
     {
@@ -5643,6 +5606,74 @@ internal sealed partial class WaveformView : Grid
             return false;
         }
 
+        return TryHitLoopBar(pos, bar, startHandle, endHandle, out part);
+    }
+
+    private bool TryGetLoopBarRects(out Rect bar, out Rect startHandle, out Rect endHandle)
+    {
+        bar = default;
+        startHandle = default;
+        endHandle = default;
+        if (_document is null || ViewSpanFrames <= 0)
+        {
+            return false;
+        }
+
+        var bounds = new Rect(0, 0, ActualWidth, ActualHeight);
+        var lane = TimeLaneBounds(bounds);
+        return TryGetLoopBarRects(
+            _document.SampleLoop,
+            lane,
+            _viewStart,
+            ViewSpanFrames,
+            out bar,
+            out startHandle,
+            out endHandle);
+    }
+
+    /// <summary>サンプルループ帯と掴み矩形。エディタと F3 で同じ計算。</summary>
+    internal static bool TryGetLoopBarRects(
+        WaveSelection loop,
+        Rect lane,
+        double viewStart,
+        double viewSpan,
+        out Rect bar,
+        out Rect startHandle,
+        out Rect endHandle)
+    {
+        bar = default;
+        startHandle = default;
+        endHandle = default;
+        if (loop.IsEmpty || viewSpan <= 0)
+        {
+            return false;
+        }
+
+        if (!MarkerRolePaint.TryGetVisibleRangeRect(loop, lane, viewStart, viewSpan, out bar))
+        {
+            return false;
+        }
+
+        LoopHandleRects(bar, lane.Height, out startHandle, out endHandle);
+        return true;
+    }
+
+    /// <summary>サンプルループ帯の始点／終点ハンドル。エディタと F3 で同じ掴み矩形。</summary>
+    internal static void LoopHandleRects(Rect bar, double laneHeight, out Rect startHandle, out Rect endHandle)
+    {
+        var handle = Math.Min(Math.Max(LoopHandleMinPx, laneHeight * 0.375), Math.Max(2, bar.Width * 0.2));
+        startHandle = new Rect(bar.X, bar.Y, handle, bar.Height);
+        endHandle = new Rect(bar.Right - handle, bar.Y, handle, bar.Height);
+    }
+
+    internal static bool TryHitLoopBar(
+        Point pos,
+        Rect bar,
+        Rect startHandle,
+        Rect endHandle,
+        out LoopBarPart part)
+    {
+        part = LoopBarPart.None;
         if (startHandle.Contains(pos))
         {
             part = LoopBarPart.Start;
@@ -5664,27 +5695,42 @@ internal sealed partial class WaveformView : Grid
         return false;
     }
 
-    private bool TryGetLoopBarRects(out Rect bar, out Rect startHandle, out Rect endHandle)
+    internal static bool TryHitLoopHandle(Point pos, Rect startHandle, Rect endHandle, out bool loopStart)
     {
-        bar = default;
-        startHandle = default;
-        endHandle = default;
-        if (_document is null || _document.SampleLoop.IsEmpty || ViewSpanFrames <= 0)
+        loopStart = false;
+        if (startHandle.Contains(pos))
         {
-            return false;
+            loopStart = true;
+            return true;
         }
 
-        var bounds = new Rect(0, 0, ActualWidth, ActualHeight);
-        var lane = TimeLaneBounds(bounds);
-        if (!MarkerRolePaint.TryGetVisibleRangeRect(_document.SampleLoop, lane, _viewStart, ViewSpanFrames, out bar))
+        if (endHandle.Contains(pos))
         {
-            return false;
+            return true;
         }
 
-        var handle = Math.Min(Math.Max(LoopHandleMinPx, lane.Height * 0.375), Math.Max(2, bar.Width * 0.2));
-        startHandle = new Rect(bar.X, bar.Y, handle, bar.Height);
-        endHandle = new Rect(bar.Right - handle, bar.Y, handle, bar.Height);
-        return true;
+        return false;
+    }
+
+    internal static void DrawSampleLoopBarChrome(
+        DrawingContext dc,
+        Rect bar,
+        Rect startHandle,
+        Rect endHandle,
+        bool startSelected,
+        bool endSelected,
+        double radius)
+    {
+        dc.DrawRoundedRectangle(
+            WpfControlHelpers.FrozenBrush(Theme.Get("SampleLoopTimelineBrush")),
+            null,
+            bar,
+            radius,
+            radius);
+        var grip = WpfControlHelpers.FrozenBrush(Theme.Get("SampleLoopGripBrush"));
+        var selected = WpfControlHelpers.FrozenBrush(Theme.Get("MarkerSelectedBorderBrush"));
+        dc.DrawRoundedRectangle(startSelected ? selected : grip, null, startHandle, radius, radius);
+        dc.DrawRoundedRectangle(endSelected ? selected : grip, null, endHandle, radius, radius);
     }
 
     internal static double ChannelScaleLeft(Rect bounds, bool showScaleLane) =>
@@ -6034,33 +6080,58 @@ internal sealed partial class WaveformView : Grid
         double loopX1)
     {
         var muted = GetTimeLabel(label, pixelsPerDip, accent: TimeLabelAccent.None);
-        var origin = new Point(x + 3, lane.Y + Math.Max(1, (lane.Height - muted.Height) * 0.5));
+        var origin = TimeLabelOrigin(x, lane, muted);
+        DrawTimeLaneTickAndLabel(
+            dc,
+            lane,
+            x,
+            drawTick: x >= lane.X && x <= lane.Right,
+            muted,
+            hasLoop ? GetTimeLabel(label, pixelsPerDip, accent: TimeLabelAccent.Loop) : muted,
+            hasLoop ? GetTimeLabel(label, pixelsPerDip, accent: TimeLabelAccent.Region) : muted,
+            origin,
+            tick,
+            5 * ChromeScale,
+            hasLoop ? (loopX0, loopX1) : null);
+    }
+
+    internal static Point TimeLabelOrigin(double tickX, Rect lane, FormattedText muted) =>
+        new(tickX + 3, lane.Y + Math.Max(1, (lane.Height - muted.Height) * 0.5));
+
+    /// <summary>時間ゲージの目盛りとラベル。ループ範囲は反転色でクリップ描きする。</summary>
+    internal static void DrawTimeLaneTickAndLabel(
+        DrawingContext dc,
+        Rect lane,
+        double tickDrawX,
+        bool drawTick,
+        FormattedText muted,
+        FormattedText onLoop,
+        FormattedText onRegion,
+        Point origin,
+        Pen tick,
+        double tickInset,
+        (double X0, double X1)? loop)
+    {
         if (origin.X >= lane.Right || origin.X + muted.Width <= lane.X)
         {
             return;
         }
 
-        if (x >= lane.X && x <= lane.Right)
+        if (drawTick)
         {
-            var tickInset = 5 * ChromeScale;
-            dc.DrawLine(tick, new Point(x, lane.Bottom - tickInset), new Point(x, lane.Bottom - Math.Min(1, tickInset)));
+            dc.DrawLine(
+                tick,
+                new Point(tickDrawX, lane.Bottom - tickInset),
+                new Point(tickDrawX, lane.Bottom - Math.Min(1, tickInset)));
         }
 
-        if (hasLoop)
+        if (loop is { } loopBand)
         {
-            DrawTimeLabelAcrossBands(
-                dc,
-                muted,
-                GetTimeLabel(label, pixelsPerDip, accent: TimeLabelAccent.Loop),
-                GetTimeLabel(label, pixelsPerDip, accent: TimeLabelAccent.Region),
-                origin,
-                (loopX0, loopX1),
-                []);
+            DrawTimeLabelAcrossBands(dc, muted, onLoop, onRegion, origin, loopBand, []);
+            return;
         }
-        else
-        {
-            dc.DrawText(muted, origin);
-        }
+
+        dc.DrawText(muted, origin);
     }
 
     /// <summary>k 以上で最小の「きれいな」倍率（1,2,5,10,20,50,…）を返す。</summary>
@@ -6087,7 +6158,7 @@ internal sealed partial class WaveformView : Grid
         }
     }
 
-    private static void DrawTimeLabelAcrossBands(
+    internal static void DrawTimeLabelAcrossBands(
         DrawingContext dc,
         FormattedText muted,
         FormattedText onLoop,
@@ -7114,27 +7185,26 @@ internal sealed partial class WaveformView : Grid
     private void DrawSampleLoopBar(DrawingContext dc, Rect lane, double start, double span)
     {
         if (_document is null
-            || !MarkerRolePaint.TryGetVisibleRangeRect(_document.SampleLoop, lane, start, span, out var bar))
+            || !TryGetLoopBarRects(
+                _document.SampleLoop,
+                lane,
+                start,
+                span,
+                out var bar,
+                out var startHandle,
+                out var endHandle))
         {
             return;
         }
 
-        var radius = FlagCornerRadius;
-        dc.DrawRoundedRectangle(
-            WpfControlHelpers.FrozenBrush(Theme.Get("SampleLoopTimelineBrush")),
-            null,
+        DrawSampleLoopBarChrome(
+            dc,
             bar,
-            radius,
-            radius);
-        if (!TryGetLoopBarRects(out _, out var startHandle, out var endHandle))
-        {
-            return;
-        }
-
-        var grip = WpfControlHelpers.FrozenBrush(Theme.Get("SampleLoopGripBrush"));
-        var selected = WpfControlHelpers.FrozenBrush(Theme.Get("MarkerSelectedBorderBrush"));
-        dc.DrawRoundedRectangle(_timelineSelection.LoopStartSelected ? selected : grip, null, startHandle, radius, radius);
-        dc.DrawRoundedRectangle(_timelineSelection.LoopEndSelected ? selected : grip, null, endHandle, radius, radius);
+            startHandle,
+            endHandle,
+            _timelineSelection.LoopStartSelected,
+            _timelineSelection.LoopEndSelected,
+            FlagCornerRadius);
     }
 
     private void BeginLoopBarInteraction(Point start)

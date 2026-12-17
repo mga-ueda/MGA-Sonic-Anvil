@@ -7,11 +7,14 @@ namespace MgaSonicAnvil.Domain;
 internal sealed class LayerMusicScratchCues
 {
     private readonly List<WaveMarker> _markers = [];
+    private readonly List<WaveRegion> _regions = [];
     private WaveSelection _sampleLoop = WaveSelection.Empty;
     private WaveSelection _selection = WaveSelection.Empty;
     private long _timelineFrames;
 
     public IReadOnlyList<WaveMarker> Markers => _markers;
+
+    public IReadOnlyList<WaveRegion> Regions => _regions;
 
     public WaveSelection SampleLoop => _sampleLoop;
 
@@ -21,15 +24,19 @@ internal sealed class LayerMusicScratchCues
 
     public bool HasMarkers => _markers.Count > 0;
 
+    public bool HasRegions => _regions.Count > 0;
+
     public bool HasSampleLoop => !_sampleLoop.IsEmpty;
 
     public void Reset(
         IReadOnlyList<WaveMarker>? sourceMarkers,
         WaveSelection sourceLoop,
-        long timelineFrames)
+        long timelineFrames,
+        IReadOnlyList<WaveRegion>? sourceRegions = null)
     {
         _timelineFrames = Math.Max(0, timelineFrames);
         _markers.Clear();
+        _regions.Clear();
         _sampleLoop = WaveSelection.Empty;
         _selection = WaveSelection.Empty;
         if (_timelineFrames <= 0)
@@ -56,11 +63,30 @@ internal sealed class LayerMusicScratchCues
         {
             _sampleLoop = sourceLoop.Clamp(_timelineFrames);
         }
+
+        if (sourceRegions is not null)
+        {
+            foreach (var region in sourceRegions)
+            {
+                var clamped = region.Clamp(_timelineFrames);
+                if (!clamped.IsEmpty)
+                {
+                    _regions.Add(clamped);
+                }
+            }
+
+            _regions.Sort(static (a, b) =>
+            {
+                var byStart = a.StartFrame.CompareTo(b.StartFrame);
+                return byStart != 0 ? byStart : a.EndFrame.CompareTo(b.EndFrame);
+            });
+        }
     }
 
     public void Clear()
     {
         _markers.Clear();
+        _regions.Clear();
         _sampleLoop = WaveSelection.Empty;
         _selection = WaveSelection.Empty;
         _timelineFrames = 0;
@@ -105,8 +131,35 @@ internal sealed class LayerMusicScratchCues
         return false;
     }
 
+    public bool HasRegion(WaveSelection range)
+    {
+        foreach (var region in _regions)
+        {
+            if (region.Range == range)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>再生ヘッド／クリック位置を含むリージョン。重なるときは先頭から最初の1本。</summary>
+    public WaveSelection RegionAt(long frame)
+    {
+        foreach (var region in _regions)
+        {
+            if (frame >= region.StartFrame && frame <= region.EndFrame)
+            {
+                return region.Range;
+            }
+        }
+
+        return WaveSelection.Empty;
+    }
+
     public WaveSelection DoubleClickSpanAt(long frame) =>
-        DoubleClickSpanAt(frame, _timelineFrames, _sampleLoop, CueFrames());
+        TimelineDoubleClick.SpanAt(frame, _timelineFrames, _sampleLoop, CueFrames(), _regions);
 
     public long AdjacentMarkerFrame(long from, int direction) =>
         AdjacentInSorted(CueFrames(), from, direction, _timelineFrames);
@@ -115,44 +168,8 @@ internal sealed class LayerMusicScratchCues
         long frame,
         long frameCount,
         WaveSelection loop,
-        IReadOnlyList<long> cues)
-    {
-        if (frameCount <= 0)
-        {
-            return WaveSelection.Empty;
-        }
-
-        if (!loop.IsEmpty && frame >= loop.StartFrame && frame < loop.EndFrame)
-        {
-            return loop;
-        }
-
-        if (cues.Count == 0)
-        {
-            return new WaveSelection(0, frameCount);
-        }
-
-        // AudioDocument.DoubleClickSpanAt と同じ cue 区間決め。
-        var index = BinarySearch(cues, frame);
-        int left;
-        int right;
-        if (index >= 0)
-        {
-            left = index;
-            right = index + 1;
-        }
-        else
-        {
-            right = ~index;
-            left = right - 1;
-        }
-
-        var start = left < 0 ? 0 : cues[left];
-        var end = right >= cues.Count ? frameCount : cues[right];
-        return end <= start
-            ? new WaveSelection(0, frameCount)
-            : new WaveSelection(start, end);
-    }
+        IReadOnlyList<long> cues) =>
+        TimelineDoubleClick.SpanAt(frame, frameCount, loop, cues);
 
     internal static long AdjacentInSorted(
         IReadOnlyList<long> cues,
@@ -191,38 +208,52 @@ internal sealed class LayerMusicScratchCues
 
     private List<long> CueFrames()
     {
+        var extras = new List<long>(4 + (_regions.Count * 2));
+        AddRangeBounds(extras, _sampleLoop);
+        foreach (var region in _regions)
+        {
+            AddRangeBounds(extras, region.Range);
+        }
+
         var frames = new List<long>(_markers.Count);
         foreach (var marker in _markers)
         {
             frames.Add(marker.Frame);
         }
 
-        return frames;
-    }
-
-    private static int BinarySearch(IReadOnlyList<long> cues, long frame)
-    {
-        var lo = 0;
-        var hi = cues.Count - 1;
-        while (lo <= hi)
+        if (extras.Count == 0)
         {
-            var mid = (lo + hi) >> 1;
-            var value = cues[mid];
-            if (value == frame)
-            {
-                return mid;
-            }
+            return frames;
+        }
 
-            if (value < frame)
+        var points = new List<long>(frames.Count + extras.Count);
+        points.AddRange(frames);
+        foreach (var frame in extras)
+        {
+            if (!points.Contains(frame))
             {
-                lo = mid + 1;
-            }
-            else
-            {
-                hi = mid - 1;
+                points.Add(frame);
             }
         }
 
-        return ~lo;
+        points.Sort();
+        return points;
     }
+
+    private void AddRangeBounds(List<long> frames, WaveSelection range)
+    {
+        if (range.IsEmpty)
+        {
+            return;
+        }
+
+        var start = Math.Clamp(range.StartFrame, 0, _timelineFrames);
+        var end = Math.Clamp(range.EndFrame, 0, _timelineFrames);
+        frames.Add(start);
+        if (end != start)
+        {
+            frames.Add(end);
+        }
+    }
+
 }

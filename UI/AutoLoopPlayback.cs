@@ -7,10 +7,15 @@ namespace MgaSonicAnvil.UI;
 /// <list type="bullet">
 /// <item>
 /// <description>
-/// エディタ＋サンプルループあり: 再生窓は [S, E)。S より前（イントロ）からの開始を許可し、
+/// エディタ／F3＋サンプルループあり: 再生窓は [S, E)。S より前（イントロ）からの開始を許可し、
 /// 一度通したあと E 到達で S へ折り返して無限ループする。E 以降の開始だけ S へスナップする。
 /// StartPlayback の吸い寄せ解除に加え、Bind／Mp3Gapless.ClampStart にも
 /// allowBeforePlayWindowStart を渡さないと再生直後に S へ再ジャンプする。
+/// </description>
+/// </item>
+/// <item>
+/// <description>
+/// エディタ／F3＋サンプルループ無し: 再生窓は全長 [0, N)。曲末で先頭へ戻す。
 /// </description>
 /// </item>
 /// <item>
@@ -72,6 +77,47 @@ internal static class AutoLoopPlayback
         && !crossfadeSampleLoopWindow
         && !transportSelectionExtend
         && !hasPlayerAbLoop;
+
+    /// <summary>
+    /// エディタ／F3: 選択もループ確認も無いときの再生窓。
+    /// Single Loop オン＋サンプルループ → [S, E) とイントロ許容。
+    /// Single Loop オン＋サンプルループ無し → 全尺ループ（曲末→先頭）。
+    /// Single Loop オフ → 窓なし（一通して停止）。
+    /// </summary>
+    public static void ResolveEditorStyleWindow(
+        bool autoLoopEnabled,
+        WaveSelection sampleLoop,
+        long timelineFrames,
+        out WaveSelection playRange,
+        out bool loop,
+        out bool allowBeforeStart)
+    {
+        allowBeforeStart = false;
+        playRange = WaveSelection.Empty;
+        loop = false;
+        var timeline = Math.Max(0, timelineFrames);
+        if (!autoLoopEnabled || timeline <= 0)
+        {
+            return;
+        }
+
+        var sample = sampleLoop.Clamp(timeline);
+        if (UsesSampleLoopWindow(
+                autoLoopEnabled,
+                sample.IsEmpty,
+                hasSelection: false,
+                hasPlayerAbLoop: false))
+        {
+            playRange = sample;
+            loop = true;
+            allowBeforeStart = true;
+            return;
+        }
+
+        // サンプルループ無し: 曲末で先頭へ（マニュアルのエディタ仕様）。
+        playRange = new WaveSelection(0, timeline);
+        loop = true;
+    }
 
     /// <summary>
     /// 再生開始フレームを再生窓に合わせる。

@@ -1426,6 +1426,30 @@ internal static class DocumentSessionStore
     public static bool ShouldPersistOpenDocuments(bool libraryPlayer, int sessionCount) =>
         !libraryPlayer && sessionCount > 0;
 
+    /// <summary>
+    /// プレイヤー起動の遅延スタブ復元は、未保存タブが無いときだけ。
+    /// 未保存があるときはエディタ起動と同じくフル PCM で戻し、波形を出す。
+    /// </summary>
+    public static bool ShouldDeferStartupRestoreForPlayer(
+        bool playerLaunch,
+        IReadOnlyList<OpenDocumentSnapshot> docs)
+    {
+        if (!playerLaunch)
+        {
+            return false;
+        }
+
+        foreach (var snap in docs)
+        {
+            if (snap.Dirty)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public static void ClearOpenDocuments(AppSettings settings)
     {
         settings.OpenDocuments = [];

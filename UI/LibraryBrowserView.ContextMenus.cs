@@ -249,9 +249,7 @@ internal sealed partial class LibraryBrowserView
             collapsePane.Header = IsThisPcCollapsed
                 ? UiStrings.LibraryMenuExpandThisPcPane
                 : UiStrings.LibraryMenuCollapseThisPcPane;
-            collapsePane.InputGestureText = IsThisPcCollapsed
-                ? MenuGestures.ThisPcPaneExpand
-                : MenuGestures.ThisPcPaneCollapse;
+            collapsePane.InputGestureText = MenuGestures.ThisPcPaneToggle;
             SyncSubmenuEnabled(playlist, edit, tree, other);
         };
         ArmContextMenuDismissGuard(menu);

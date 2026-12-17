@@ -87,6 +87,7 @@ internal static class LibraryPlayerMode
             or WaveMenuCommand.MaximizeAnalyzers
             or WaveMenuCommand.MaximizeLibrary
             or WaveMenuCommand.VideoMini
+            or WaveMenuCommand.LayerMusic
             or WaveMenuCommand.MinimalChrome
             or WaveMenuCommand.VideoFullscreen
             or WaveMenuCommand.VideoMiniZoomIn
@@ -678,12 +679,9 @@ internal static class LibraryPlayerMode
     public static bool IsExplorerCollapseAllRoots(Key key, ModifierKeys modifiers) =>
         modifiers == ModifierKeys.Shift && key is Key.Divide or Key.Oem2;
 
-    /// <summary>
-    /// このPCペインの展開／畳み。Ctrl+Shift+↑／↓。
-    /// プレイリストフォーカスで既に目的状態のときはグループ範囲選択へ譲る（MainWindow 側）。
-    /// </summary>
-    public static bool IsThisPcPaneCollapseChord(Key key, ModifierKeys modifiers) =>
-        key is Key.Up or Key.Down && modifiers == (ModifierKeys.Control | ModifierKeys.Shift);
+    /// <summary>このPCペインの展開／畳みトグル。F1（フォーカス位置は問わない）。</summary>
+    public static bool IsThisPcPaneToggle(Key key, ModifierKeys modifiers) =>
+        key == Key.F1 && modifiers == ModifierKeys.None;
 
     /// <summary>ツリーのルート並び替え。設定の「上へ／下へ」と同じ。Alt+↑／↓。</summary>
     public static bool IsExplorerRootReorder(Key key, ModifierKeys modifiers) =>

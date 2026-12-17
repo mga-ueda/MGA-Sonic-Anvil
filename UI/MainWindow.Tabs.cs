@@ -316,12 +316,24 @@ public partial class MainWindow
         ApplyPreferredMultiFileArrange(1);
     }
 
-    private void CloseOtherTabs(DocumentSession keep) =>
+    private void CloseOtherTabs(DocumentSession keep)
+    {
+        if (IsLayerMusicCheckerActive)
+        {
+            return;
+        }
+
         CloseTabs(_sessions.Where(session => !ReferenceEquals(session, keep)).ToArray());
+    }
 
     /// <summary>このタブを含め、右側（または左側）を全部閉じる。</summary>
     private void CloseTabsFrom(DocumentSession session, bool rightSide)
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            return;
+        }
+
         var index = _sessions.IndexOf(session);
         if (index < 0)
         {
@@ -334,11 +346,24 @@ public partial class MainWindow
         CloseTabs(targets);
     }
 
-    private void CloseAllTabs() => CloseTabs(_sessions.ToArray());
+    private void CloseAllTabs()
+    {
+        if (IsLayerMusicCheckerActive)
+        {
+            return;
+        }
+
+        CloseTabs(_sessions.ToArray());
+    }
 
     /// <summary>すべて閉じたら true。保存確認でキャンセルされたら false。</summary>
     private bool TryCloseAllTabs()
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            return false;
+        }
+
         if (_sessions.Count == 0)
         {
             return true;
@@ -523,7 +548,6 @@ public partial class MainWindow
     {
         if (IsLayerMusicCheckerActive)
         {
-            SelectLayerMusicEnterTabs();
             return;
         }
 
@@ -783,18 +807,19 @@ public partial class MainWindow
             () => CloseSession(session),
             "Ctrl+W",
             canCloseThis));
+        var canBulkClose = canMutate && !IsLayerMusicCheckerActive;
         menu.Items.Add(CreateTabMenuItem(
             UiStrings.TabMenuCloseOthers,
             () => CloseOtherTabs(session),
-            enabled: canMutate && _sessions.Count > 1));
+            enabled: canBulkClose && _sessions.Count > 1));
         menu.Items.Add(CreateTabMenuItem(
             UiStrings.TabMenuCloseRight,
             () => CloseTabsFrom(session, rightSide: true),
-            enabled: canMutate && index >= 0 && index < _sessions.Count - 1));
+            enabled: canBulkClose && index >= 0 && index < _sessions.Count - 1));
         menu.Items.Add(CreateTabMenuItem(
             UiStrings.TabMenuCloseLeft,
             () => CloseTabsFrom(session, rightSide: false),
-            enabled: canMutate && index > 0));
+            enabled: canBulkClose && index > 0));
         if (HasTabSelection)
         {
             var targets = SelectedTabsInOrder();
@@ -810,7 +835,7 @@ public partial class MainWindow
                 AllTabsSelected ? UiStrings.TabMenuCloseAll : UiStrings.TabMenuCloseAllNormal,
                 CloseAllTabs,
                 "Ctrl+Shift+W",
-                canMutate));
+                canBulkClose));
             menu.Items.Add(new Separator());
             AddFileNameMenuItems(menu, session, canMutate, anchor, includeMerge: targets.Length >= 2);
             menu.Items.Add(new Separator());
@@ -867,14 +892,14 @@ public partial class MainWindow
                 UiStrings.TabMenuCloseAllNormal,
                 CloseAllTabs,
                 "Ctrl+Shift+W",
-                canMutate));
+                canBulkClose));
             menu.Items.Add(new Separator());
             AddFileNameMenuItems(menu, session, canMutate, anchor);
             menu.Items.Add(new Separator());
             menu.Items.Add(CreateTabMenuItem(
                 UiStrings.TabMenuSelectAll,
                 SelectAllTabs,
-                enabled: _sessions.Count > 1 && !AllTabsSelected));
+                enabled: !IsLayerMusicCheckerActive && _sessions.Count > 1 && !AllTabsSelected));
             menu.Items.Add(CreateTabMenuItem(
                 UiStrings.WaveMenuSelectSameColor,
                 SelectSameColorTabs,
@@ -1102,7 +1127,7 @@ public partial class MainWindow
         menu.Items.Add(CreateTabMenuItem(
             UiStrings.TabMenuRenameFile,
             () => BeginFileNameEdit(session, SurfaceFromAnchor(anchor)),
-            enabled: canMutate));
+            enabled: canMutate && !IsLayerMusicCheckerActive));
         menu.Items.Add(CreateTabMenuItem(
             multiPath ? UiStrings.WaveMenuCopyFileNameSelected : UiStrings.WaveMenuCopyFileName,
             () => CopySessionPathTexts(pathTargets, fullPath: false)));
@@ -1123,7 +1148,7 @@ public partial class MainWindow
                 }
             },
             "Ctrl+Shift+D",
-            enabled: canMutate));
+            enabled: canMutate && !IsLayerMusicCheckerActive));
         if (includeMerge)
         {
             menu.Items.Add(CreateTabMenuItem(
@@ -1149,7 +1174,7 @@ public partial class MainWindow
                     DeleteSessionFiles(selected);
                 }
             },
-            enabled: canMutate));
+            enabled: canMutate && !IsLayerMusicCheckerActive));
     }
 
     private static string[] ColorPaths(IReadOnlyList<DocumentSession> sessions)
@@ -1630,6 +1655,11 @@ public partial class MainWindow
             return false;
         }
 
+        if (IsLayerMusicCheckerActive)
+        {
+            return false;
+        }
+
         BeginFileNameEdit(session, SurfaceFromTitle(title));
         return true;
     }
@@ -1733,7 +1763,7 @@ public partial class MainWindow
 
     private void BeginFileNameEdit(DocumentSession session, FileNameEditSurface surface)
     {
-        if (IsUiBusy || IsRecording)
+        if (IsUiBusy || IsRecording || IsLayerMusicCheckerActive)
         {
             return;
         }

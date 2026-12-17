@@ -604,6 +604,9 @@ public partial class MainWindow
             case TransportCommand.ToggleAnalyzerMaximize:
                 ToggleAnalyzerMaximize();
                 break;
+            case TransportCommand.ToggleLayerMusic:
+                ToggleLayerMusicChecker();
+                break;
             case TransportCommand.ToggleWaapi:
                 ToggleWaapiPanel();
                 break;
@@ -1550,20 +1553,26 @@ public partial class MainWindow
             return _document.Selection;
         }
 
-        if (IsAutoLoopSampleLoopWindow())
+        if (IsLibraryMaximized)
         {
-            return _document.SampleLoop.Clamp(_document.FrameCount);
+            if (LibraryBrowser.AutoLoopEnabled && _document.FrameCount > 0)
+            {
+                // プレイヤー: サンプルループ有無に関わらず曲末→先頭の無限ループ。
+                return new WaveSelection(0, _document.FrameCount);
+            }
+
+            return null;
         }
 
-        if (IsLibraryMaximized
-            && LibraryBrowser.AutoLoopEnabled
-            && _document.FrameCount > 0)
-        {
-            // プレイヤー: サンプルループ有無に関わらず曲末→先頭の無限ループ。
-            return new WaveSelection(0, _document.FrameCount);
-        }
-
-        return null;
+        // エディタ／F3 と同じ Single Loop 判定（サンプルループ or 全尺）。
+        AutoLoopPlayback.ResolveEditorStyleWindow(
+            LibraryBrowser.AutoLoopEnabled,
+            _document.SampleLoop,
+            _document.FrameCount,
+            out var editorRange,
+            out _,
+            out _);
+        return editorRange.IsEmpty ? null : editorRange;
     }
 
     /// <summary>解決済み再生窓をループするか。選んでから再生した選択のみ一通。</summary>
@@ -1708,8 +1717,15 @@ public partial class MainWindow
         SyncRangeClicks();
 
         Overview.InvalidateVisual();
-        RefreshStatus();
-        RefreshTransportCommandsEnabled();
+        if (DeferChromeForRangeSelect())
+        {
+            SyncTransportPosition();
+        }
+        else
+        {
+            RefreshStatus();
+            RefreshTransportCommandsEnabled();
+        }
         if (_document is null || !IsPlaybackActive())
         {
             _ = Waveform.TakePendingSelectionPrerollJump();
@@ -1750,7 +1766,11 @@ public partial class MainWindow
         var inside = cursor >= selection.StartFrame && cursor <= selection.EndFrame;
         if (inside)
         {
-            SyncPlayWindowFromDocument();
+            if (!DeferChromeForRangeSelect())
+            {
+                SyncPlayWindowFromDocument();
+            }
+
             return;
         }
 
@@ -1905,7 +1925,11 @@ public partial class MainWindow
         {
             Waveform.PlayheadFrame = frame;
             Waveform.ExitPlayheadFrame = exitFrame;
-            Waveform.FollowPlayhead();
+            // 全体ビューのドラッグ中は表示窓だけ動かし、追従で引き戻さない。
+            if (!Overview.IsDragging)
+            {
+                Waveform.FollowPlayhead();
+            }
 
             if (OverviewHost.Visibility == Visibility.Visible)
             {
@@ -2303,7 +2327,7 @@ public partial class MainWindow
 
     private void CycleChannelSolo(int direction = 1)
     {
-        if (_document is null || _activeSession is null)
+        if (IsLayerMusicCheckerActive || _document is null || _activeSession is null)
         {
             return;
         }
@@ -2317,7 +2341,7 @@ public partial class MainWindow
 
     private void ToggleChannelSolo(int channel, bool add, bool mute = false)
     {
-        if (_document is null || _activeSession is null)
+        if (IsLayerMusicCheckerActive || _document is null || _activeSession is null)
         {
             return;
         }
@@ -2329,7 +2353,9 @@ public partial class MainWindow
     }
 
     private int EditMask() =>
-        ChannelSolo.ClampMask(_activeSession?.SoloMask ?? 0, _document?.Channels ?? 1);
+        IsLayerMusicCheckerActive
+            ? 0
+            : ChannelSolo.ClampMask(_activeSession?.SoloMask ?? 0, _document?.Channels ?? 1);
 
     private void ApplyChannelSolo()
     {
@@ -2337,6 +2363,14 @@ public partial class MainWindow
         if (_activeSession is not null)
         {
             _activeSession.SoloMask = mask;
+        }
+
+        // F3 は持ち込み全体のミックスを聴く。チャンネルソロはエディタへ戻るまで掛けない。
+        if (IsLayerMusicCheckerActive)
+        {
+            Waveform.SetSoloMask(0);
+            _player.SetSoloMask(0);
+            return;
         }
 
         Waveform.SetSoloMask(mask);
@@ -2724,7 +2758,7 @@ public partial class MainWindow
         HaltPlaybackToStart();
     }
 
-    /// <summary>F3 の再生窓ループが効かなかったときの保険。</summary>
+    /// <summary>F3 の再生窓ループが効かなかったときの保険（エディタの TryRestartAutoLoop 相当）。</summary>
     private bool TryRestartLayerMusicLoop()
     {
         if (!IsLayerMusicCheckerActive)
@@ -2737,12 +2771,12 @@ public partial class MainWindow
             return false;
         }
 
-        if (LayerMusicChecker.PreviewSelection.IsEmpty && !_layerMusicLoop)
+        ResolveLayerMusicPlayWindow(out var range, out var loop, out _);
+        if (!loop)
         {
             return false;
         }
 
-        ResolveLayerMusicPlayWindow(out var range, out _, out _);
         var start = range.IsEmpty ? 0 : range.StartFrame;
         RememberLayerMusicPlaybackStart(start);
         PrepareLayerMusicAt(start);
@@ -2781,11 +2815,7 @@ public partial class MainWindow
             return true;
         }
 
-        if (!IsLibraryMaximized)
-        {
-            return false;
-        }
-
+        // エディタ／プレイヤー共通: サンプルループ無しは先頭へ（マニュアルの曲末→先頭）。
         StartPlayback(0, prerollSeconds: 0);
         return true;
     }
@@ -2836,10 +2866,7 @@ public partial class MainWindow
         preview.Previewing = false;
         preview.HideHostTransport = false;
         PausePlaybackSoft();
-        if (_document is not null)
-        {
-            SeekFrame(preview.ResumeFrame);
-        }
+        ResumeAfterEffectPreview(preview.ResumeFrame);
     }
 
     /// <summary>
@@ -3029,7 +3056,17 @@ public partial class MainWindow
 
     private bool TrySetRegionFromSelection(bool quiet = false)
     {
-        if (RejectOutsideFadeToolAction(allowDuringVolumeCurve: true) || _document is null)
+        if (RejectOutsideFadeToolAction(allowDuringVolumeCurve: true))
+        {
+            return false;
+        }
+
+        if (IsLayerMusicCheckerActive)
+        {
+            return TrySetLayerMusicRegionFromSelection(quiet);
+        }
+
+        if (_document is null)
         {
             return false;
         }
@@ -3076,6 +3113,12 @@ public partial class MainWindow
 
     private void ClearRegion(WaveSelection range)
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            TryClearLayerMusicRegion(range);
+            return;
+        }
+
         if (_document is null || range.IsEmpty)
         {
             return;
@@ -3263,6 +3306,8 @@ public partial class MainWindow
 
         var wasLibrary = IsLibraryMaximized;
         var wasFullscreen = IsWaveformMaximized;
+        var previousActiveSlot = _activeLayoutSlot;
+        var previousLayoutFullscreenOn = _layoutFullscreenOn;
         // 全画面オン同士は枠を一度も外さず、中身だけ差し替える。
         var stayFullscreen = wasFullscreen && nextFullscreen;
         PersistCurrentWindowPlacement();
@@ -3288,6 +3333,14 @@ public partial class MainWindow
                     playFirstOnLibrary: false,
                     persistPlacement: false,
                     retainFullscreenFrame: stayFullscreen);
+                if (_waveformMaximizeMode != derived)
+                {
+                    // dismiss 貫通などでモード切替が捨てられたら、スロットだけ F3 に残さない。
+                    _activeLayoutSlot = previousActiveSlot;
+                    _layoutFullscreenOn = previousLayoutFullscreenOn;
+                    ApplyWaveformMaximizeChrome();
+                    return;
+                }
             }
             else
             {
@@ -3543,9 +3596,11 @@ public partial class MainWindow
             && mode != WaveformMaximizeMode.Library)
         {
             // メニュー表示中、および外側クリック dismiss が下のコントロールへ貫通したときの解除は捨てる。
-            if (_listContextMenuOpen
-                || LibraryBrowser.HasOpenContextMenu
-                || LibraryBrowser.IsContextMenuDismissGuardActive)
+            // メニュー項目／ショートカットの明示切替は Click 時点でまだメニューが開いているので通す。
+            if (!_explicitLibraryLayoutSwitch
+                && (_listContextMenuOpen
+                    || LibraryBrowser.HasOpenContextMenu
+                    || LibraryBrowser.IsContextMenuDismissGuardActive))
             {
                 return;
             }
@@ -3563,6 +3618,9 @@ public partial class MainWindow
 
                 CancelLibraryGapless();
                 _player.ReleaseStreamSource();
+                // クロム切替でレーン波形が先に塗られる前に、持ち込み全本のマルチチャンネルピークを揃える。
+                // EnterLayerMusicChrome 内だけでは、レイアウト再描画が先にモノラルを出してしまう。
+                UpgradeLayerMusicPeaksForEnterSync();
             }
             else
             {
@@ -3702,6 +3760,13 @@ public partial class MainWindow
             {
                 TryApplyCurrentModePlacement();
             }
+        }
+
+        if (leavingLayerMusic)
+        {
+            SyncEditorOnlyStatusLatches();
+            ApplySilentSkipFromSettings();
+            RefreshTransportCommandsEnabled();
         }
 
         if (wantLibrary)

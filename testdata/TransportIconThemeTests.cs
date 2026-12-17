@@ -91,6 +91,7 @@ public sealed class TransportIconThemeTests
                     TransportIcon.EditorMode,
                     TransportIcon.AnalyzerMaximize,
                     TransportIcon.AnalyzerRestore,
+                    TransportIcon.LayerMusic,
                 })
                 {
                     var pixels = Render(icon, theme, 34, 36);

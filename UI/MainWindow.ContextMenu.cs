@@ -883,7 +883,7 @@ public partial class MainWindow
             return;
         }
 
-        Waveform.Focus();
+        FocusTimeEditReturnSurface();
     }
 
     /// <summary>
@@ -947,7 +947,12 @@ public partial class MainWindow
     {
         if (IsLayerMusicCheckerActive)
         {
-            return new WaveformContextHit { Frame = LayerMusicChecker.PlayheadFrame };
+            var frame = LayerMusicChecker.PlayheadFrame;
+            return new WaveformContextHit
+            {
+                Frame = frame,
+                Region = LayerMusicChecker.RegionAt(frame),
+            };
         }
 
         return Waveform.CaptureContextHitAtPlayhead();
@@ -1170,25 +1175,34 @@ public partial class MainWindow
                 : layerMusic
                     ? layerHasMarkers
                     : hasDoc && document!.Markers.Count > 0,
-            HasRegions = !layerMusic && hasDoc && document!.Regions.Count > 0 && !IsLibraryMaximized,
+            HasRegions = !IsLibraryMaximized
+                && (layerMusic
+                    ? AnyTabHasRegions(layerTargets)
+                    : hasDoc && document!.Regions.Count > 0),
             HasSelectedMarkers = !browsePreview && !layerMusic && Waveform.HasSelectedMarkers,
-            HasSelectedRegions = !browsePreview && !layerMusic && Waveform.HasSelectedRegions && !IsLibraryMaximized,
+            HasSelectedRegions = !browsePreview
+                && !IsLibraryMaximized
+                && (layerMusic ? LayerMusicChecker.HasSelectedRegions : Waveform.HasSelectedRegions),
             HasSampleLoop = layerMusic
                 ? layerHasLoop
                 : hasDoc && !document!.SampleLoop.IsEmpty && !IsLibraryMaximized,
-            // F3 はサンプルループのみ（リージョン系は BlocksLayerMusicWaveMenu で落とす）。
             AllowsRegionsAndLoops = layerMusic
-                || (hasDoc && document!.AllowsRegionsAndLoops && !IsLibraryMaximized),
+                ? AnyLayerMusicAllowsRegions()
+                : hasDoc && document!.AllowsRegionsAndLoops && !IsLibraryMaximized,
             // プレイヤー捨てマーカーはコメント改名しない。
             CanRenameMarker = !IsLibraryMaximized
                 && hasDoc
-                && !layerMusic
-                && (Waveform.HasSelectedMarkers || document!.HasMarkerAt(Waveform.PlayheadFrame)),
-            CanRenameRegion = !layerMusic
-                && hasDoc
-                && document!.AllowsRegionsAndLoops
-                && !IsLibraryMaximized
-                && (Waveform.HasSelectedRegions || document.Regions.Count > 0),
+                && (layerMusic
+                    ? LayerMusicChecker.HasSelectedMarkers
+                        || LayerMusicChecker.HasPreviewMarkerAt(LayerMusicChecker.PlayheadFrame)
+                    : Waveform.HasSelectedMarkers || document!.HasMarkerAt(Waveform.PlayheadFrame)),
+            CanRenameRegion = !IsLibraryMaximized
+                && (layerMusic
+                    ? AnyLayerMusicAllowsRegions()
+                        && (LayerMusicChecker.HasSelectedRegions || AnyTabHasRegions(layerTargets))
+                    : hasDoc
+                        && document!.AllowsRegionsAndLoops
+                        && (Waveform.HasSelectedRegions || document.Regions.Count > 0)),
             HasSolo = (_activeSession?.SoloMask ?? 0) != 0,
             CenterLocked = !IsLibraryMaximized
                 && (layerMusic ? LayerMusicChecker.CenterLocked : Waveform.CenterLocked),
@@ -1214,6 +1228,7 @@ public partial class MainWindow
                 && IsLibraryMaximized
                 && LibraryBrowser.CanSelectSameExtensionRows(),
             VideoMini = IsVideoMiniPlayerActive(),
+            LayerMusic = _activeLayoutSlot == WindowLayoutSlot.F3,
             MinimalChrome = _activeLayoutSlot == WindowLayoutSlot.F9,
             CanToggleVideoMini = !browsePreview
                 && LibraryPlayerMode.CanToggleVideoMiniPlayer(
@@ -1273,9 +1288,10 @@ public partial class MainWindow
                 && AnyTabHasMarkers(
                     IsLibraryMaximized ? ResolvePlaylistLoudnessMatchTargets() : selectedTabs),
             SelectedTabsHaveRegions = !browsePreview
-                && !layerMusic
-                && AnyTabHasRegions(
-                    IsLibraryMaximized ? ResolvePlaylistLoudnessMatchTargets() : selectedTabs),
+                && (layerMusic
+                    ? AnyTabHasRegions(layerTargets)
+                    : AnyTabHasRegions(
+                        IsLibraryMaximized ? ResolvePlaylistLoudnessMatchTargets() : selectedTabs)),
             SelectedTabsHaveSampleLoop = !browsePreview
                 && !layerMusic
                 && AnyTabHasSampleLoop(
@@ -1486,7 +1502,7 @@ public partial class MainWindow
 
     private void ClearChannelSolo()
     {
-        if (_activeSession is null)
+        if (IsLayerMusicCheckerActive || _activeSession is null)
         {
             return;
         }

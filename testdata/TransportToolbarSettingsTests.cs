@@ -313,6 +313,7 @@ public sealed class TransportToolbarSettingsTests
         Assert.Contains(TransportCommand.ExportWave, TransportToolbarCatalog.AllCommands);
         Assert.Contains(TransportCommand.CloseTab, TransportToolbarCatalog.AllCommands);
         Assert.Contains(TransportCommand.MaximizeWaveform, TransportToolbarCatalog.AllCommands);
+        Assert.Contains(TransportCommand.ToggleLayerMusic, TransportToolbarCatalog.AllCommands);
         Assert.Contains(TransportCommand.SelectToStart, TransportToolbarCatalog.AllCommands);
         Assert.Contains(TransportCommand.LoopPlay, TransportToolbarCatalog.AllCommands);
         Assert.Contains(TransportCommand.RangeClick, TransportToolbarCatalog.AllCommands);
@@ -354,6 +355,7 @@ public sealed class TransportToolbarSettingsTests
         Assert.Equal(UiStrings.LabelLayoutPresetF11, UiStrings.LabelToolbarWaveformMaximize);
         Assert.Equal(UiStrings.LabelLayoutPresetF10, UiStrings.LabelToolbarLibraryMaximize);
         Assert.Equal(UiStrings.LabelLayoutPresetF12, UiStrings.LabelToolbarAnalyzerMaximize);
+        Assert.Equal(UiStrings.LabelLayoutPresetF3, UiStrings.LabelToolbarLayerMusic);
         Assert.Equal(UiStrings.WithoutAccessKey(UiStrings.TabMenuCloseThis), UiStrings.LabelToolbarCloseTab);
     }
 
@@ -376,6 +378,12 @@ public sealed class TransportToolbarSettingsTests
         Assert.Contains(
             UiStrings.NoteToolbarLayoutModeSwitch,
             TransportToolbarCatalog.Describe(f9),
+            StringComparison.Ordinal);
+
+        Assert.True(TransportToolbarCatalog.TryGetItem(TransportCommand.ToggleLayerMusic, out var f3));
+        Assert.Contains(
+            UiStrings.NoteToolbarLayoutModeSwitch,
+            TransportToolbarCatalog.Describe(f3),
             StringComparison.Ordinal);
 
         Assert.True(TransportToolbarCatalog.TryGetItem(TransportCommand.TogglePlayback, out var play));
@@ -776,6 +784,7 @@ public sealed class TransportToolbarSettingsTests
         Assert.Empty(TransportToolbarCatalog.IconVariants(TransportCommand.MaximizeWaveform));
         Assert.Empty(TransportToolbarCatalog.IconVariants(TransportCommand.ToggleAnalyzerMaximize));
         Assert.Empty(TransportToolbarCatalog.IconVariants(TransportCommand.ToggleMinimalChrome));
+        Assert.Empty(TransportToolbarCatalog.IconVariants(TransportCommand.ToggleLayerMusic));
     }
 
     [Fact]

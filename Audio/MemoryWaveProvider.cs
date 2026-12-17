@@ -278,6 +278,8 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     private volatile int _gaplessAdvancePending;
     private volatile bool _gaplessArmed;
     private AudioDocument? _boundDocument;
+    /// <summary>再生ピッチを最後に載せておいた文書。ストリーム解放で <see cref="_boundDocument"/> が外れても残す。</summary>
+    private AudioDocument? _pitchBoundDocument;
     /// <summary>Interactive Music Checker。非 null のときソースはミキサー加算。</summary>
     private LayerMusicMixer? _layerMixer;
     private float[] _layerMixScratch = [];
@@ -1790,10 +1792,15 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         }
     }
 
-    /// <summary>別トラックへ切り替わったときだけ半音を忘れる。同じ文書の再バインドは残す。</summary>
+    /// <summary>
+    /// 別トラックへ切り替わったときだけ半音を忘れる。
+    /// 未バインドからの初回接続、ストリーム解放後の同じ文書、同じホストの再バインドは残す。
+    /// </summary>
     private void NotePlaybackDocumentNoLock(AudioDocument? previous, AudioDocument document)
     {
-        if (ReferenceEquals(previous, document))
+        var prior = previous ?? _pitchBoundDocument;
+        _pitchBoundDocument = document;
+        if (prior is null || ReferenceEquals(prior, document))
         {
             _pitch.ResetEngine();
             return;

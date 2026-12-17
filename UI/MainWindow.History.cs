@@ -43,11 +43,20 @@ public partial class MainWindow
     /// <summary>Shift+↑↓ セッション開始時の選択。範囲の伸縮でここへ戻せるようにする。</summary>
     private HashSet<int>? _historyShiftBase;
 
+    /// <summary>U プレビュー中に巻き戻す F3 レーン。開いた時点の CurrentIndex を覚える。</summary>
+    private DocumentSession[] _historyPreviewSessions = [];
+    private int[] _historyPreviewAnchors = [];
+
     private bool HistoryOpen => HistoryOverlay.IsPanelOpen;
+
+    private AudioDocument? HistoryPreviewDocument =>
+        IsLayerMusicCheckerActive
+            ? ResolveLayerMusicHistorySession()?.Document
+            : _document;
 
     private void OpenEditHistory()
     {
-        if (RejectOutsideFadeToolAction() || _document is null || IsLibraryMaximized)
+        if (RejectOutsideFadeToolAction() || HistoryPreviewDocument is null || IsLibraryMaximized)
         {
             return;
         }
@@ -60,11 +69,13 @@ public partial class MainWindow
         CommitTimelineNudgeSession();
         StopPlaceRepeat();
         StopPlaybackForEdit();
-        _historyAnchorIndex = _history.CurrentIndex;
+        var history = ResolveDisplayHistory();
+        _historyAnchorIndex = history.CurrentIndex;
         _historySelectedIndex = _historyAnchorIndex;
         _historyCopySelection.Clear();
         _historyCopyAnchor = -1;
         _historyShiftBase = null;
+        CaptureHistoryPreviewAnchors();
         RefreshHistoryOverlay();
         HistoryOverlay.Open(this);
     }
@@ -76,13 +87,95 @@ public partial class MainWindow
             return;
         }
 
-        if (!commit && _document is not null && _history.JumpTo(_document, _historyAnchorIndex))
+        if (!commit)
         {
-            AfterEdit();
+            RestoreHistoryPreviewAnchors();
         }
 
+        _historyPreviewSessions = [];
+        _historyPreviewAnchors = [];
         HistoryOverlay.Close();
         RestoreDefaultContentFocusAfterOverlay();
+    }
+
+    private void CaptureHistoryPreviewAnchors()
+    {
+        if (!IsLayerMusicCheckerActive)
+        {
+            _historyPreviewSessions = [];
+            _historyPreviewAnchors = [];
+            return;
+        }
+
+        _historyPreviewSessions = ResolveLayerMusicEditTargets();
+        _historyPreviewAnchors = new int[_historyPreviewSessions.Length];
+        for (var i = 0; i < _historyPreviewSessions.Length; i++)
+        {
+            _historyPreviewAnchors[i] = _historyPreviewSessions[i].History.CurrentIndex;
+        }
+    }
+
+    private void RestoreHistoryPreviewAnchors()
+    {
+        if (!IsLayerMusicCheckerActive)
+        {
+            if (HistoryPreviewDocument is { } document
+                && _history.JumpTo(document, _historyAnchorIndex))
+            {
+                AfterEdit();
+            }
+
+            return;
+        }
+
+        var changed = false;
+        for (var i = 0; i < _historyPreviewSessions.Length; i++)
+        {
+            var session = _historyPreviewSessions[i];
+            if (session.History.JumpTo(session.Document, _historyPreviewAnchors[i]))
+            {
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            AfterHistoryPreviewJump();
+        }
+    }
+
+    private bool JumpHistoryPreviewTo(int displayIndex)
+    {
+        if (!IsLayerMusicCheckerActive)
+        {
+            return HistoryPreviewDocument is { } document && _history.JumpTo(document, displayIndex);
+        }
+
+        var delta = displayIndex - _historyAnchorIndex;
+        var changed = false;
+        for (var i = 0; i < _historyPreviewSessions.Length; i++)
+        {
+            var session = _historyPreviewSessions[i];
+            var target = Math.Clamp(
+                _historyPreviewAnchors[i] + delta,
+                0,
+                session.History.TotalCount);
+            if (session.History.JumpTo(session.Document, target))
+            {
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
+
+    private void AfterHistoryPreviewJump()
+    {
+        AfterEdit();
+        if (IsLayerMusicCheckerActive)
+        {
+            RefreshLayerMusicAfterDestructiveEdit();
+        }
     }
 
     private void MainWindow_PreviewMouseDown(object sender, MouseButtonEventArgs e)
@@ -205,7 +298,7 @@ public partial class MainWindow
                 PreviewHistoryIndex(0);
                 return true;
             case Key.End:
-                PreviewHistoryIndex(_history.TotalCount);
+                PreviewHistoryIndex(ResolveDisplayHistory().TotalCount);
                 return true;
             default:
                 return true;
@@ -219,25 +312,51 @@ public partial class MainWindow
 
     private void PreviewHistoryIndex(int index)
     {
-        if (_document is null)
+        if (HistoryPreviewDocument is null)
         {
             return;
         }
 
-        var next = Math.Clamp(index, 0, _history.TotalCount);
-        if (next == _historySelectedIndex && _history.CurrentIndex == next)
+        var history = ResolveDisplayHistory();
+        var next = Math.Clamp(index, 0, history.TotalCount);
+        if (next == _historySelectedIndex && history.CurrentIndex == next
+            && !LayerMusicHistoryPreviewDiverged(next))
         {
             RefreshHistoryOverlay();
             return;
         }
 
         _historySelectedIndex = next;
-        if (_history.JumpTo(_document, next))
+        if (JumpHistoryPreviewTo(next))
         {
-            AfterEdit();
+            AfterHistoryPreviewJump();
         }
 
         RefreshHistoryOverlay();
+    }
+
+    /// <summary>表示履歴は先頭なのに、他レーンがまだ巻き戻っていないとき。</summary>
+    private bool LayerMusicHistoryPreviewDiverged(int displayIndex)
+    {
+        if (!IsLayerMusicCheckerActive)
+        {
+            return false;
+        }
+
+        var delta = displayIndex - _historyAnchorIndex;
+        for (var i = 0; i < _historyPreviewSessions.Length; i++)
+        {
+            var expected = Math.Clamp(
+                _historyPreviewAnchors[i] + delta,
+                0,
+                _historyPreviewSessions[i].History.TotalCount);
+            if (_historyPreviewSessions[i].History.CurrentIndex != expected)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void RefreshHistoryOverlay()
@@ -351,6 +470,11 @@ public partial class MainWindow
             // チャンク帯をオフにするときは即 Collapse し、タイムコード側に幅を返す。
             ApplyEditorChromeTarget(HistoryStrip, showHistory, instant: true);
             ApplyEditorChromeTarget(HeaderChunkStrip, showChunks, instant: true);
+            if (!showChunks)
+            {
+                // F3 など。幅の高水位はエディタ復帰用に残す。
+                HideEditorHeaderDetailSide(forgetHeld: false);
+            }
             ApplyEditorChromeTarget(EditorPositionTimecodeHost, showTimecode, instant: true);
             SyncEditorPositionSlotMinWidth(showTimecode);
             ApplyEditorChromeTarget(VstInsertRack, showVst, instant: true);
@@ -424,6 +548,10 @@ public partial class MainWindow
         ApplyEditorChromeTarget(HistoryStrip, showHistory, instant);
         // オフ時は即 Collapse（フェード待ちだと Auto 列が幅を食い、タイムコードが広がらない）。
         ApplyEditorChromeTarget(HeaderChunkStrip, showChunks, instant: instant || !showChunks);
+        if (!showChunks)
+        {
+            HideEditorHeaderDetailSide(forgetHeld: false);
+        }
         ApplyEditorChromeTarget(EditorPositionTimecodeHost, showTimecode, instant);
         SyncEditorPositionSlotMinWidth(showTimecode);
 
@@ -579,7 +707,7 @@ public partial class MainWindow
     /// <summary>タブ選択変更からチャンク帯と修復ボタンを揃える。</summary>
     private void RefreshEditorHeaderStructureFromTabSelection()
     {
-        if (_tileMode || IsLibraryMaximized)
+        if (_tileMode || IsLibraryMaximized || IsLayerMusicCheckerActive)
         {
             return;
         }
@@ -602,7 +730,8 @@ public partial class MainWindow
         }
 
         HeaderChunkStrip.InvalidateLoadedCache();
-        RefreshEditorHeaderChunks(AppStorage.Settings.EditorShowHeaderStructure && !_tileMode);
+        RefreshEditorHeaderChunks(
+            AppStorage.Settings.EditorShowHeaderStructure && !_tileMode && !IsLayerMusicCheckerActive);
         SyncEditorHeaderDetailPlacement();
     }
 
@@ -793,7 +922,8 @@ public partial class MainWindow
         // プレイヤー復帰時にヘッダ／プレイリスト行を作業コピーへ合わせる。
         MarkLibraryPlaylistStaleFromEditor();
         HeaderChunkStrip.InvalidateLoadedCache();
-        RefreshEditorHeaderChunks(show: AppStorage.Settings.EditorShowHeaderStructure && !_tileMode);
+        RefreshEditorHeaderChunks(
+            show: AppStorage.Settings.EditorShowHeaderStructure && !_tileMode && !IsLayerMusicCheckerActive);
         SyncEditorHeaderDetailPlacement();
         ShowCenterStatusToast(UiStrings.WaveHeaderRepairEdited);
         return true;
@@ -911,7 +1041,8 @@ public partial class MainWindow
         Waveform.Refresh();
         MarkLibraryPlaylistStaleFromEditor();
         HeaderChunkStrip.InvalidateLoadedCache();
-        RefreshEditorHeaderChunks(show: AppStorage.Settings.EditorShowHeaderStructure && !_tileMode);
+        RefreshEditorHeaderChunks(
+            show: AppStorage.Settings.EditorShowHeaderStructure && !_tileMode && !IsLayerMusicCheckerActive);
         // 全画面はチャンク選択まで詳細を出さない。
         if (!IsWaveformMaximized)
         {
@@ -995,7 +1126,8 @@ public partial class MainWindow
         // プレイヤー復帰時にヘッダ／プレイリスト行を作業コピーへ合わせる。
         MarkLibraryPlaylistStaleFromEditor();
         HeaderChunkStrip.InvalidateLoadedCache();
-        RefreshEditorHeaderChunks(show: AppStorage.Settings.EditorShowHeaderStructure && !_tileMode);
+        RefreshEditorHeaderChunks(
+            show: AppStorage.Settings.EditorShowHeaderStructure && !_tileMode && !IsLayerMusicCheckerActive);
         SyncEditorHeaderDetailPlacement();
         ShowCenterStatusToast(UiStrings.WaveChunkStripEdited(Math.Max(1, chunkKinds)));
         return true;
@@ -1051,6 +1183,7 @@ public partial class MainWindow
         EnsureEditorHeaderRepairWired();
         if (_tileMode
             || IsLibraryMaximized
+            || IsLayerMusicCheckerActive
             || !AppStorage.Settings.EditorShowHeaderStructure)
         {
             HeaderChunkStrip.SetRepairTargets(Array.Empty<string>());
@@ -1083,6 +1216,7 @@ public partial class MainWindow
                     if (ticket != _editorHeaderRepairTicket
                         || _tileMode
                         || IsLibraryMaximized
+                        || IsLayerMusicCheckerActive
                         || !AppStorage.Settings.EditorShowHeaderStructure)
                     {
                         return;
@@ -1170,6 +1304,11 @@ public partial class MainWindow
         // 詳細を消すと、Visible 後まで空のままになるので触らない。
         if (HeaderChunkStrip.Visibility == Visibility.Collapsed)
         {
+            if (IsLayerMusicCheckerActive)
+            {
+                HideEditorHeaderDetailSide(forgetHeld: false);
+            }
+
             return;
         }
 
@@ -1177,6 +1316,7 @@ public partial class MainWindow
         HeaderChunkStrip.AutoSelectFirstRowDetail = !IsWaveformMaximized;
 
         var showChunks = !IsLibraryMaximized
+            && !IsLayerMusicCheckerActive
             && AppStorage.Settings.EditorShowHeaderStructure;
         var detail = showChunks ? HeaderChunkStrip.DetailText : string.Empty;
         if (!showChunks || string.IsNullOrEmpty(detail))
@@ -1239,6 +1379,7 @@ public partial class MainWindow
     {
         HeaderChunkStrip.AutoSelectFirstRowDetail = true;
         if (IsLibraryMaximized
+            || IsLayerMusicCheckerActive
             || !AppStorage.Settings.EditorShowHeaderStructure
             || HeaderChunkStrip.Visibility == Visibility.Collapsed)
         {

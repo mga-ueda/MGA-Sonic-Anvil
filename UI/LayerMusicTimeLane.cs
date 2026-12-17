@@ -16,8 +16,10 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
     private double _viewStart;
     private double _viewSpan;
     private IReadOnlyList<WaveMarker> _markers = [];
+    private IReadOnlyList<WaveRegion> _regions = [];
     private WaveSelection _sampleLoop = WaveSelection.Empty;
     private HashSet<long> _selectedMarkerFrames = [];
+    private HashSet<WaveSelection> _selectedRegions = [];
     private bool _loopStartSelected;
     private bool _loopEndSelected;
 
@@ -62,9 +64,13 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
         InvalidateVisual();
     }
 
-    public void SetCues(IReadOnlyList<WaveMarker>? markers, WaveSelection sampleLoop)
+    public void SetCues(
+        IReadOnlyList<WaveMarker>? markers,
+        WaveSelection sampleLoop,
+        IReadOnlyList<WaveRegion>? regions = null)
     {
         _markers = markers ?? [];
+        _regions = regions ?? [];
         _sampleLoop = sampleLoop.IsEmpty
             ? WaveSelection.Empty
             : sampleLoop.Clamp(_timelineFrames);
@@ -74,11 +80,15 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
     public void SetSelectedTimeline(
         IReadOnlyCollection<long>? markerFrames,
         bool loopStartSelected,
-        bool loopEndSelected)
+        bool loopEndSelected,
+        IReadOnlyCollection<WaveSelection>? selectedRegions = null)
     {
         _selectedMarkerFrames = markerFrames is null || markerFrames.Count == 0
             ? []
             : [.. markerFrames];
+        _selectedRegions = selectedRegions is null || selectedRegions.Count == 0
+            ? []
+            : [.. selectedRegions];
         _loopStartSelected = loopStartSelected;
         _loopEndSelected = loopEndSelected;
         InvalidateVisual();
@@ -105,62 +115,239 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
         var viewSpan = ResolvedViewSpan;
         var pixelsPerDip = UiDpi.Get(this).PixelsPerDip;
 
-        if (!_sampleLoop.IsEmpty
-            && MarkerRolePaint.TryGetVisibleRangeRect(
-                _sampleLoop,
-                markerLane,
-                _viewStart,
-                viewSpan,
-                out var loopBar))
+        var radius = DesignMetrics.ControlCornerRadius;
+        foreach (var region in _regions)
         {
-            var radius = DesignMetrics.ControlCornerRadius;
+            if (!MarkerRolePaint.TryGetVisibleRangeRect(
+                    region.Range,
+                    markerLane,
+                    _viewStart,
+                    viewSpan,
+                    out var regionBar))
+            {
+                continue;
+            }
+
             dc.DrawRoundedRectangle(
-                WpfControlHelpers.FrozenBrush(Theme.Get("SampleLoopTimelineBrush")),
+                WpfControlHelpers.FrozenBrush(Theme.Get("RegionTimelineBrush")),
                 null,
-                loopBar,
+                regionBar,
                 radius,
                 radius);
         }
 
-        DrawLoopEdgeHandles(dc, markerLane, viewSpan, pixelsPerDip);
+        DrawRegionFlags(dc, markerLane, viewSpan, pixelsPerDip);
         DrawMarkers(dc, markerLane, viewSpan, pixelsPerDip);
+        DrawSampleLoopBar(dc, timeLane, viewSpan);
         DrawTimeTicks(dc, timeLane, viewSpan, pixelsPerDip);
     }
 
-    private void DrawLoopEdgeHandles(DrawingContext dc, Rect lane, double viewSpan, double pixelsPerDip)
+    /// <summary>エディタの時間ゲージと同じく、ルーラー上のループ帯と端ハンドル。</summary>
+    private void DrawSampleLoopBar(DrawingContext dc, Rect lane, double viewSpan)
     {
-        if (_sampleLoop.IsEmpty || lane.Height < 2 || viewSpan <= 0)
+        if (!TryGetLoopBarRects(lane, viewSpan, out var bar, out var startHandle, out var endHandle))
         {
             return;
         }
 
-        if (_loopStartSelected)
+        WaveformView.DrawSampleLoopBarChrome(
+            dc,
+            bar,
+            startHandle,
+            endHandle,
+            _loopStartSelected,
+            _loopEndSelected,
+            DesignMetrics.ControlCornerRadius);
+    }
+
+    internal bool TryHitSampleLoopHandle(
+        Point pos,
+        double width,
+        double height,
+        double viewSpan,
+        out bool loopStart)
+    {
+        loopStart = false;
+        var markerH = DesignMetrics.MarkerLaneRowHeight;
+        if (pos.Y < markerH || pos.Y > height)
         {
-            DrawSelectedEdgeTick(dc, lane, viewSpan, pixelsPerDip, _sampleLoop.StartFrame);
+            return false;
         }
 
-        if (_loopEndSelected)
+        var lane = new Rect(0, markerH, width, Math.Max(1, height - markerH));
+        if (!TryGetLoopBarRects(lane, viewSpan, out _, out var startHandle, out var endHandle))
         {
-            DrawSelectedEdgeTick(dc, lane, viewSpan, pixelsPerDip, _sampleLoop.EndFrame);
+            return false;
+        }
+
+        return WaveformView.TryHitLoopHandle(pos, startHandle, endHandle, out loopStart);
+    }
+
+    private bool TryGetLoopBarRects(
+        Rect lane,
+        double viewSpan,
+        out Rect bar,
+        out Rect startHandle,
+        out Rect endHandle) =>
+        WaveformView.TryGetLoopBarRects(
+            _sampleLoop,
+            lane,
+            _viewStart,
+            viewSpan,
+            out bar,
+            out startHandle,
+            out endHandle);
+
+    private void DrawRegionFlags(DrawingContext dc, Rect lane, double viewSpan, double pixelsPerDip)
+    {
+        if (_regions.Count == 0 || lane.Height < 2 || viewSpan <= 0)
+        {
+            return;
+        }
+
+        var color = Theme.Get("RegionTimelineBrush");
+        var selectedColor = Theme.Get("MarkerSelectedBorderBrush");
+        var line = WpfControlHelpers.FrozenHairline(color, pixelsPerDip);
+        var selectedLine = WpfControlHelpers.FrozenHairline(selectedColor, pixelsPerDip);
+        var fill = WpfControlHelpers.FrozenBrush(color);
+        var selectedFill = WpfControlHelpers.FrozenBrush(selectedColor);
+        var selectedPen = new Pen(selectedFill, 1);
+        if (selectedPen.CanFreeze)
+        {
+            selectedPen.Freeze();
+        }
+
+        var padX = 3.0;
+        var radius = DesignMetrics.ControlCornerRadius;
+        var split = _markers.Count > 0;
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var endPass = pass == 0;
+            foreach (var region in _regions)
+            {
+                var frame = endPass ? region.EndFrame : region.StartFrame;
+                if (!TryRegionFlagBox(lane, viewSpan, pixelsPerDip, region, frame, padX, split, out var box, out var xs))
+                {
+                    continue;
+                }
+
+                var selected = _selectedRegions.Contains(region.Range);
+                var id = RegionNumber(region).ToString(CultureInfo.InvariantCulture);
+                var label = WpfControlHelpers.MonoRegularText(
+                    id,
+                    10,
+                    WpfControlHelpers.FrozenBrush(Theme.Get("MarkerLabelForeBrush")),
+                    pixelsPerDip);
+                var flag = WpfControlHelpers.FlagGeometry(box, radius, stemOnLeft: frame == region.StartFrame);
+                dc.DrawGeometry(selected ? selectedFill : fill, selected ? selectedPen : null, flag);
+                dc.PushClip(flag);
+                dc.DrawText(
+                    label,
+                    new Point(box.X + padX, box.Y + Math.Max(0, (box.Height - label.Height) * 0.5)));
+                dc.Pop();
+                dc.DrawLine(
+                    selected ? selectedLine : line,
+                    new Point(xs, box.Bottom),
+                    new Point(xs, lane.Bottom));
+            }
         }
     }
 
-    private void DrawSelectedEdgeTick(
-        DrawingContext dc,
+    internal bool TryHitRegionFlag(Point pos, double width, double viewSpan, out WaveRegion region)
+    {
+        region = WaveRegion.Empty;
+        if (_regions.Count == 0 || width < 2 || viewSpan <= 0)
+        {
+            return false;
+        }
+
+        var markerH = DesignMetrics.MarkerLaneRowHeight;
+        if (pos.Y < 0 || pos.Y > markerH)
+        {
+            return false;
+        }
+
+        var lane = new Rect(0, 0, width, markerH);
+        var pixelsPerDip = UiDpi.Get(this).PixelsPerDip;
+        var split = _markers.Count > 0;
+        for (var i = _regions.Count - 1; i >= 0; i--)
+        {
+            var item = _regions[i];
+            if (TryRegionFlagBox(lane, viewSpan, pixelsPerDip, item, item.StartFrame, 3.0, split, out var startBox, out _)
+                && startBox.Contains(pos))
+            {
+                region = item;
+                return true;
+            }
+
+            if (TryRegionFlagBox(lane, viewSpan, pixelsPerDip, item, item.EndFrame, 3.0, split, out var endBox, out _)
+                && endBox.Contains(pos))
+            {
+                region = item;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private int RegionNumber(WaveRegion region)
+    {
+        var number = 0;
+        foreach (var item in _regions)
+        {
+            number++;
+            if (item.Range == region.Range)
+            {
+                return number;
+            }
+        }
+
+        return 0;
+    }
+
+    private bool TryRegionFlagBox(
         Rect lane,
         double viewSpan,
         double pixelsPerDip,
-        long frame)
+        WaveRegion region,
+        long frame,
+        double padX,
+        bool split,
+        out Rect box,
+        out double xs)
     {
+        box = default;
+        xs = 0;
+        if (frame < 0 || frame > _timelineFrames)
+        {
+            return false;
+        }
+
         if (frame < _viewStart - 1 || frame > _viewStart + viewSpan + 1)
         {
-            return;
+            return false;
         }
 
         var x = (frame - _viewStart) / viewSpan * lane.Width;
-        var xs = WpfControlHelpers.SnapDeviceCenter(x, pixelsPerDip);
-        var pen = WpfControlHelpers.FrozenHairline(Theme.Get("MarkerSelectedBorderBrush"), pixelsPerDip);
-        dc.DrawLine(pen, new Point(xs, lane.Y), new Point(xs, lane.Bottom));
+        if (x < -24 || x > lane.Width + 24)
+        {
+            return false;
+        }
+
+        var id = RegionNumber(region).ToString(CultureInfo.InvariantCulture);
+        var label = WpfControlHelpers.MonoRegularText(
+            id,
+            10,
+            WpfControlHelpers.FrozenBrush(Theme.Get("MarkerLabelForeBrush")),
+            pixelsPerDip);
+        var boxW = Math.Ceiling(label.Width + padX * 2);
+        var growLeft = frame != region.StartFrame;
+        xs = WpfControlHelpers.SnapDeviceCenter(x, pixelsPerDip);
+        var inset = WpfControlHelpers.DeviceHairline(pixelsPerDip) * 0.5;
+        box = WaveformView.LaneFlagRect(growLeft ? x - boxW : x, boxW, lane.Height, split, top: true);
+        box = WaveformView.AlignFlagToStem(box, xs, growLeft, inset);
+        return true;
     }
 
     private void DrawMarkers(DrawingContext dc, Rect lane, double viewSpan, double pixelsPerDip)
@@ -184,6 +371,7 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
 
         var padX = 3.0;
         var radius = DesignMetrics.ControlCornerRadius;
+        var split = _regions.Count > 0;
         var viewEnd = _viewStart + viewSpan;
         foreach (var marker in _markers)
         {
@@ -215,9 +403,9 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
             // 末端のみ左向き（半分で折り返さない）。
             var growLeft = WaveformView.MarkerFlagGrowsLeft(marker.Frame, _timelineFrames);
             var left = growLeft ? x - boxW : x;
-            var box = new Rect(left, lane.Y + 1, boxW, Math.Max(2, lane.Height - 2));
             var xs = WpfControlHelpers.SnapDeviceCenter(x, pixelsPerDip);
             var inset = WpfControlHelpers.DeviceHairline(pixelsPerDip) * 0.5;
+            var box = WaveformView.LaneFlagRect(left, boxW, lane.Height, split, top: false);
             box = WaveformView.AlignFlagToStem(box, xs, growLeft, inset);
             var flag = WpfControlHelpers.FlagGeometry(box, radius, stemOnLeft: !growLeft);
             dc.DrawGeometry(selected ? selectedFill : fill, selected ? selectedPen : null, flag);
@@ -267,42 +455,70 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
             tick.Freeze();
         }
 
+        var hasLoop = !_sampleLoop.IsEmpty;
+        var loopX0 = hasLoop ? FrameToLaneX(_sampleLoop.StartFrame, lane, viewSpanFrames) : 0;
+        var loopX1 = hasLoop ? FrameToLaneX(_sampleLoop.EndFrame, lane, viewSpanFrames) : 0;
+        var loopFore = WpfControlHelpers.FrozenBrush(Theme.Get("SampleLoopTimeLabelForeBrush"));
+
         const double tickInset = 5;
         var first = Math.Floor(startSec / step) * step;
-        for (var t = first; t <= startSec + seconds + step * 0.5; t += step)
+        dc.PushClip(new RectangleGeometry(lane));
+        try
         {
-            if (t < -1e-9)
+            for (var t = first; t <= startSec + seconds + step * 0.5; t += step)
             {
-                continue;
+                if (t < -1e-9)
+                {
+                    continue;
+                }
+
+                var x = seconds <= 0 ? 0 : (t - startSec) / seconds * lane.Width;
+                var text = UiStrings.FormatDuration(Math.Max(0, t));
+                var muted = new FormattedText(
+                    text,
+                    CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    WpfControlHelpers.MonoTypeface,
+                    fontSize,
+                    fore,
+                    pixelsPerDip);
+                var onLoop = hasLoop
+                    ? new FormattedText(
+                        text,
+                        CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        WpfControlHelpers.MonoTypeface,
+                        fontSize,
+                        loopFore,
+                        pixelsPerDip)
+                    : muted;
+                WaveformView.DrawTimeLaneTickAndLabel(
+                    dc,
+                    lane,
+                    lane.X + x + 0.5,
+                    drawTick: x >= -1 && x <= lane.Width + 1,
+                    muted,
+                    onLoop,
+                    onLoop,
+                    WaveformView.TimeLabelOrigin(lane.X + x, lane, muted),
+                    tick,
+                    tickInset,
+                    hasLoop ? (loopX0, loopX1) : null);
             }
-
-            var x = seconds <= 0 ? 0 : (t - startSec) / seconds * lane.Width;
-            if (x < -1 || x > lane.Width + 1)
-            {
-                continue;
-            }
-
-            dc.DrawLine(
-                tick,
-                new Point(lane.X + x + 0.5, lane.Bottom - tickInset),
-                new Point(lane.X + x + 0.5, lane.Bottom - Math.Min(1, tickInset)));
-
-            var label = new FormattedText(
-                UiStrings.FormatDuration(Math.Max(0, t)),
-                CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,
-                WpfControlHelpers.MonoTypeface,
-                fontSize,
-                fore,
-                pixelsPerDip);
-            var lx = lane.X + x + 3;
-            if (lx >= lane.Right || lx + label.Width <= lane.X)
-            {
-                continue;
-            }
-
-            var ly = lane.Y + Math.Max(1, (lane.Height - label.Height) * 0.5);
-            dc.DrawText(label, new Point(lx, ly));
         }
+        finally
+        {
+            dc.Pop();
+        }
+    }
+
+    private double FrameToLaneX(long frame, Rect lane, double viewSpan)
+    {
+        if (viewSpan <= 0)
+        {
+            return lane.X;
+        }
+
+        return lane.X + ((frame - _viewStart) / viewSpan) * lane.Width;
     }
 }

@@ -26,14 +26,21 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
     private int _peakSourceStamp;
     private int _peakChannels = 1;
     private int _drawChannels = 1;
+    private int _peakColumnStart;
+    private int _peakColumnCount;
+    private float[] _peakScratchMins = [];
+    private float[] _peakScratchMaxs = [];
     private double _waveOpacity = 1;
     private WaveSelection _sharedLoop = WaveSelection.Empty;
+    private IReadOnlyList<WaveRegion> _sharedRegions = [];
     private WaveSelection _selection = WaveSelection.Empty;
     private WriteableBitmap? _bitmap;
     private WriteableBitmap? _invertBitmap;
     private int[] _invertPixels = [];
     private bool _waveDirty = true;
     private bool _invertDirty = true;
+    private int _invertColStart;
+    private int _invertColEnd = -1;
     private int _contentStamp;
     /// <summary>F3 スロット番号（0始まり）。レーン番号バッジと同じ ChannelSwatch。</summary>
     private int _laneIndex;
@@ -138,12 +145,16 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
     private double ResolvedViewSpan =>
         _viewSpan > 0 ? _viewSpan : Math.Max(1d, _timelineFrames);
 
-    public void SetSharedCues(IReadOnlyList<WaveMarker>? markers, WaveSelection sampleLoop)
+    public void SetSharedCues(
+        IReadOnlyList<WaveMarker>? markers,
+        WaveSelection sampleLoop,
+        IReadOnlyList<WaveRegion>? regions = null)
     {
         _ = markers;
         _sharedLoop = sampleLoop.IsEmpty
             ? WaveSelection.Empty
             : sampleLoop.Clamp(_timelineFrames);
+        _sharedRegions = regions ?? [];
         InvalidateVisual();
     }
 
@@ -200,6 +211,17 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         }
 
         var viewSpan = ResolvedViewSpan;
+        foreach (var region in _sharedRegions)
+        {
+            MarkerRolePaint.DrawRange(
+                dc,
+                region.Range,
+                bounds,
+                _viewStart,
+                viewSpan,
+                "RegionWaveFillBrush");
+        }
+
         if (!_sharedLoop.IsEmpty)
         {
             MarkerRolePaint.DrawRange(
@@ -356,7 +378,9 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
                             var amp = laneHeight * LayerMusicDbScale.WaveAmpFraction * _ampZoom;
                             var bottom = top + laneHeight;
                             var peakCh = Math.Min(ch, _peakChannels - 1);
-                            for (var x = 0; x < n; x++)
+                            var audio0 = Math.Clamp(_peakColumnStart, 0, n);
+                            var audio1 = Math.Clamp(_peakColumnStart + _peakColumnCount, audio0, n);
+                            for (var x = audio0; x < audio1; x++)
                             {
                                 var index = x * _peakChannels + peakCh;
                                 var y1 = Math.Clamp(mid - _maxs[index] * amp, top, bottom - 1);
@@ -375,11 +399,11 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
                                 _columnYLo[x] = (int)Math.Ceiling(y2);
                             }
 
-                            for (var x = 0; x < n; x++)
+                            for (var x = audio0; x < audio1; x++)
                             {
                                 var hi = _columnYHi[x];
                                 var lo = _columnYLo[x];
-                                if (connect && x + 1 < n)
+                                if (connect && x + 1 < audio1)
                                 {
                                     hi = Math.Min(hi, _columnYHi[x + 1]);
                                     lo = Math.Max(lo, _columnYLo[x + 1]);
@@ -411,7 +435,16 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
 
     private void EnsureInvertForSelection(Rect _)
     {
-        if (_selection.IsEmpty || _bitmap is null || !_invertDirty)
+        if (_selection.IsEmpty || _bitmap is null)
+        {
+            return;
+        }
+
+        SelectionInvertColumns(_bitmap.PixelWidth, out var colStart, out var colEnd);
+        if (!_invertDirty
+            && _invertBitmap is not null
+            && colStart >= _invertColStart
+            && colEnd <= _invertColEnd)
         {
             return;
         }
@@ -419,8 +452,26 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         var dpi = UiDpi.Get(this);
         var channels = Math.Max(1, _drawChannels);
         var laneGap = channels > 1 ? 4d * dpi.DpiScaleY : 0d;
-        RebuildInvertBitmap(_bitmap.PixelWidth, _bitmap.PixelHeight, dpi, channels, laneGap);
+        RebuildInvertBitmap(_bitmap.PixelWidth, _bitmap.PixelHeight, dpi, channels, laneGap, colStart, colEnd);
         _invertDirty = false;
+        _invertColStart = colStart;
+        _invertColEnd = colEnd;
+    }
+
+    private void SelectionInvertColumns(int width, out int colStart, out int colEnd)
+    {
+        var viewSpan = ResolvedViewSpan;
+        if (_selection.IsEmpty || viewSpan <= 0 || width <= 0)
+        {
+            colStart = 0;
+            colEnd = width;
+            return;
+        }
+
+        var c0 = (_selection.StartFrame - _viewStart) / viewSpan * width;
+        var c1 = (_selection.EndFrame - _viewStart) / viewSpan * width;
+        colStart = Math.Clamp((int)Math.Floor(c0) - 1, 0, width);
+        colEnd = Math.Clamp((int)Math.Ceiling(c1) + 1, colStart, width);
     }
 
     private unsafe void RasterSamplePolyline(
@@ -603,7 +654,14 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         }
     }
 
-    private void RebuildInvertBitmap(int width, int height, DpiScale dpi, int channels, double laneGap)
+    private void RebuildInvertBitmap(
+        int width,
+        int height,
+        DpiScale dpi,
+        int channels,
+        double laneGap,
+        int colStart,
+        int colEnd)
     {
         if (_bitmap is null)
         {
@@ -629,6 +687,10 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
             _invertPixels = new int[needed];
         }
 
+        var xStart = Math.Clamp(colStart, 0, width);
+        var xEnd = Math.Clamp(colEnd < 0 ? width : colEnd, xStart, width);
+
+        // 波形全体をコピーし直してから選択列だけ塗る。前回塗った列は素の波形で上書きされる。
         _bitmap.CopyPixels(new Int32Rect(0, 0, width, height), _invertPixels, width * 4, 0);
         // サラウンドと同じ反転: 波形画素→WaveSelectionWaveFill、背景→WaveSelectionBack を
         // レーン番号の ChannelSwatch で薄く色付け。縦グラデ（shadeLanes）は掛けない。
@@ -640,7 +702,7 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         for (var y = 0; y < height; y++)
         {
             var row = y * width;
-            for (var x = 0; x < width; x++)
+            for (var x = xStart; x < xEnd; x++)
             {
                 _invertPixels[row + x] = WaveformInvertPaint.InvertShaded(
                     _invertPixels[row + x],
@@ -691,18 +753,30 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
             return;
         }
 
-        var viewStart = (long)Math.Clamp(Math.Round(_viewStart), 0, timeline);
-        var viewSpan = (long)Math.Clamp(Math.Round(ResolvedViewSpan), 1, timeline);
-        var viewEnd = Math.Min(timeline, viewStart + viewSpan);
-        if (viewEnd <= viewStart)
+        var docChannels = Math.Max(1, _document.Channels);
+        var hasPcm = _document.Interleaved.Length > 0;
+        _peakColumnStart = 0;
+        _peakColumnCount = 0;
+        // センターロックの先頭／末尾は窓がファイル外へ出る。音声のある列だけ埋め、空白へ伸ばさない。
+        if (!TryMapLaneWaveColumns(
+                _viewStart,
+                ResolvedViewSpan,
+                width,
+                timeline,
+                out var viewStart,
+                out var viewEnd,
+                out var columnPixel,
+                out var columnCount))
         {
-            viewEnd = Math.Min(timeline, viewStart + 1);
+            _peakChannels = docChannels;
+            _drawChannels = docChannels;
+            ClearPackedPeaks(width, docChannels);
+            return;
         }
 
-        var docChannels = Math.Max(1, _document.Channels);
-        if (forceInterleaved && _document.Interleaved.Length > 0)
+        if (forceInterleaved && hasPcm)
         {
-            FillPeaksFromInterleaved(viewStart, viewEnd, width, docChannels);
+            FillPeaksFromInterleaved(viewStart, viewEnd, width, columnCount, columnPixel, docChannels);
             _peakChannels = docChannels;
             _drawChannels = docChannels;
             return;
@@ -711,62 +785,164 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         var peakChannels = _document.Peaks.IsEmpty
             ? docChannels
             : Math.Max(1, _document.Peaks.Channels);
-        var peaksMatch = peakChannels == docChannels;
-        _peakChannels = peakChannels;
-        _drawChannels = peaksMatch ? docChannels : 1;
-
-        WaveformRasterPeaks.EnsureBufferSize(width, peakChannels, ref _mins, ref _maxs);
-        var packedNeed = width * peakChannels;
-        Array.Clear(_mins, 0, packedNeed);
-        Array.Clear(_maxs, 0, packedNeed);
-        var count = _document.Peaks.IsEmpty
-            ? 0
-            : _document.Peaks.ReadRangePacked(viewStart, viewEnd, width, _mins, _maxs);
-        if (count <= 0)
+        // プレイヤー包絡は 1ch。不一致のまま畳むとレーンがモノラルになり、ピーク差し替えでステレオへ戻る。
+        if (ShouldFillPeaksFromInterleaved(hasPcm, _document.Peaks.IsEmpty, peakChannels, docChannels))
         {
-            FillPeaksFromInterleaved(viewStart, viewEnd, width, docChannels);
+            FillPeaksFromInterleaved(viewStart, viewEnd, width, columnCount, columnPixel, docChannels);
             _peakChannels = docChannels;
             _drawChannels = docChannels;
             return;
         }
 
-        if (count != width)
+        var peaksMatch = peakChannels == docChannels;
+        if (!peaksMatch)
         {
-            // 返却列数が幅と違うときは packed を幅へ伸ばす（稀）。
-            var srcMins = (float[])_mins.Clone();
-            var srcMaxs = (float[])_maxs.Clone();
-            for (var i = 0; i < width; i++)
+            // PCM が無くてもモノラル包絡は出さない。文書チャンネル数の空レーンを保つ。
+            _peakChannels = docChannels;
+            _drawChannels = docChannels;
+            ClearPackedPeaks(width, docChannels);
+            return;
+        }
+
+        _peakChannels = peakChannels;
+        _drawChannels = docChannels;
+        ClearPackedPeaks(width, peakChannels);
+
+        var count = ReadPackedPeaks(viewStart, viewEnd, columnCount, peakChannels);
+        if (count <= 0)
+        {
+            if (hasPcm)
             {
-                var bucket = (int)Math.Clamp((long)i * count / width, 0, count - 1);
-                var src = bucket * peakChannels;
-                var dest = i * peakChannels;
-                for (var ch = 0; ch < peakChannels; ch++)
-                {
-                    _mins[dest + ch] = srcMins[src + ch];
-                    _maxs[dest + ch] = srcMaxs[src + ch];
-                }
+                FillPeaksFromInterleaved(viewStart, viewEnd, width, columnCount, columnPixel, docChannels);
+            }
+
+            _peakChannels = docChannels;
+            _drawChannels = docChannels;
+            return;
+        }
+
+        PlacePackedPeaks(columnPixel, columnCount, peakChannels, count);
+    }
+
+    /// <summary>
+    /// レーン波形の列を表示窓へ対応づける。窓がファイル外へ出た列は空白のまま残す。
+    /// </summary>
+    internal static bool TryMapLaneWaveColumns(
+        double viewStart,
+        double viewSpan,
+        int width,
+        long timeline,
+        out long frameStart,
+        out long frameEnd,
+        out int columnPixel,
+        out int columnCount) =>
+        WaveformView.TryMapWaveColumns(
+            viewStart,
+            viewSpan,
+            width,
+            timeline,
+            0,
+            width,
+            out frameStart,
+            out frameEnd,
+            out columnPixel,
+            out columnCount);
+
+    private void ClearPackedPeaks(int width, int channels)
+    {
+        WaveformRasterPeaks.EnsureBufferSize(width, channels, ref _mins, ref _maxs);
+        var packedNeed = width * Math.Max(1, channels);
+        Array.Clear(_mins, 0, Math.Min(packedNeed, _mins.Length));
+        Array.Clear(_maxs, 0, Math.Min(packedNeed, _maxs.Length));
+    }
+
+    private int ReadPackedPeaks(long viewStart, long viewEnd, int columnCount, int peakChannels)
+    {
+        columnCount = Math.Max(1, columnCount);
+        var needed = columnCount * peakChannels;
+        if (_peakScratchMins.Length < needed)
+        {
+            _peakScratchMins = new float[needed];
+            _peakScratchMaxs = new float[needed];
+        }
+
+        return _document!.Peaks.ReadRangePacked(
+            viewStart,
+            viewEnd,
+            columnCount,
+            _peakScratchMins,
+            _peakScratchMaxs);
+    }
+
+    private void PlacePackedPeaks(int columnPixel, int columnCount, int peakChannels, int count)
+    {
+        columnCount = Math.Max(1, columnCount);
+        count = Math.Clamp(count, 1, columnCount);
+        for (var i = 0; i < columnCount; i++)
+        {
+            var bucket = count == columnCount
+                ? i
+                : (int)Math.Clamp((long)i * count / columnCount, 0, count - 1);
+            var src = bucket * peakChannels;
+            var dest = (columnPixel + i) * peakChannels;
+            if (dest < 0 || dest + peakChannels > _mins.Length)
+            {
+                continue;
+            }
+
+            for (var ch = 0; ch < peakChannels; ch++)
+            {
+                _mins[dest + ch] = _peakScratchMins[src + ch];
+                _maxs[dest + ch] = _peakScratchMaxs[src + ch];
             }
         }
 
-        if (!peaksMatch && peakChannels > 1)
-        {
-            ChannelMix.FoldPackedPeaksToUnion(_mins, _maxs, width, peakChannels);
-            _peakChannels = 1;
-            _drawChannels = 1;
-        }
+        _peakColumnStart = columnPixel;
+        _peakColumnCount = columnCount;
     }
 
-    private void FillPeaksFromInterleaved(long viewStart, long viewEnd, int width, int channels)
+    /// <summary>
+    /// ピーク無し、またはプレイヤー包絡でチャンネル数が文書と違うときは PCM 列からレーンを埋める。
+    /// </summary>
+    internal static bool ShouldFillPeaksFromInterleaved(
+        bool hasPcm,
+        bool peaksEmpty,
+        int peakChannels,
+        int documentChannels)
     {
-        WaveformRasterPeaks.EnsureBufferSize(width, channels, ref _mins, ref _maxs);
+        if (!hasPcm)
+        {
+            return false;
+        }
+
+        if (peaksEmpty)
+        {
+            return true;
+        }
+
+        return Math.Max(1, peakChannels) != Math.Max(1, documentChannels);
+    }
+
+    private void FillPeaksFromInterleaved(
+        long viewStart,
+        long viewEnd,
+        int fullWidth,
+        int columnCount,
+        int columnPixel,
+        int channels)
+    {
+        ClearPackedPeaks(fullWidth, channels);
         WaveformRasterPeaks.FillFromInterleaved(
             _document!.Interleaved,
             channels,
             viewStart,
             viewEnd,
-            width,
+            columnCount,
             _mins,
-            _maxs);
+            _maxs,
+            destColumnOffset: columnPixel);
+        _peakColumnStart = columnPixel;
+        _peakColumnCount = columnCount;
     }
 
     private void EnsureColumnEdges(int width)

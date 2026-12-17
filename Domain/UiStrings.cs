@@ -534,6 +534,7 @@ internal static partial class UiStrings
     public static string LabelToolbarHistory => WithoutAccessKey(WaveMenuHistory);
     public static string LabelToolbarLibraryMaximize => LabelLayoutPresetF10;
     public static string LabelToolbarAnalyzerMaximize => LabelLayoutPresetF12;
+    public static string LabelToolbarLayerMusic => LabelLayoutPresetF3;
     public static string LabelToolbarColorPanel => WithoutAccessKey(WaveMenuColorPanel);
     public static string LabelToolbarSettings => WithoutAccessKey(WaveMenuSettings);
     public static string LabelToolbarManual => WithoutAccessKey(WaveMenuManual);
@@ -1839,6 +1840,7 @@ internal static partial class UiStrings
     public static string TooltipHistory => Get("編集履歴 (U)", "Edit history (U)");
     public static string TooltipLibraryMaximize => LabelLayoutPresetF10;
     public static string TooltipAnalyzerMaximize => LabelLayoutPresetF12;
+    public static string TooltipLayerMusic => LabelLayoutPresetF3;
     public static string TooltipColorPanel => Get("色設定 (Ctrl+Shift+C)", "Color settings (Ctrl+Shift+C)");
 
 

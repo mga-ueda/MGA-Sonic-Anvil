@@ -460,11 +460,15 @@ public partial class MainWindow
         return character is >= '0' and <= '9';
     }
 
+    private bool IsEditingTimelineName =>
+        Waveform.IsEditingMarkerComment
+        || (IsLayerMusicCheckerActive && LayerMusicChecker.IsEditingMarkerComment);
+
     private bool IsNumpadTextInputFocused() =>
         IsLibraryGroupComboFocused
         || StatusTimes.IsTimeFocused
         || IsEditingFileName
-        || Waveform.IsEditingMarkerComment
+        || IsEditingTimelineName
         || IsTileSearchFocused
         || (IsLibraryMaximized && LibraryBrowser.IsSearchFocused);
 
@@ -557,7 +561,7 @@ public partial class MainWindow
 
         return LibraryPlayerMode.DefersShortcutToTextInput(
             IsEditingFileName,
-            Waveform.IsEditingMarkerComment,
+            IsEditingTimelineName,
             IsFocusedEditableTextInput());
     }
 
@@ -1253,6 +1257,12 @@ public partial class MainWindow
 
         if (key == Key.A && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
+            if (IsLayerMusicCheckerActive
+                && EditorModeCapabilities.BlocksLayerMusicShortcut(key, modifiers))
+            {
+                return true;
+            }
+
             // タイル表示かどうかに関係なくタブを全選択。検索フィルター中はヒットしたタブのみ。
             SelectAllTabs();
             return true;
@@ -1266,9 +1276,10 @@ public partial class MainWindow
                 return false;
             }
 
-            // タブバー、またはタイルの帯の上ではタブの全選択。
-            if (DocumentTabHost.Visibility == System.Windows.Visibility.Visible && DocumentTabHost.IsMouseOver
-                || IsPointerOverTileHeader())
+            // タブバー、またはタイルの帯の上ではタブの全選択。F3 は常に選択済みなので波形全選択のまま。
+            if (!IsLayerMusicCheckerActive
+                && (DocumentTabHost.Visibility == System.Windows.Visibility.Visible && DocumentTabHost.IsMouseOver
+                    || IsPointerOverTileHeader()))
             {
                 SelectAllTabs();
                 return true;
@@ -1928,13 +1939,13 @@ public partial class MainWindow
     {
         if (!BlocksOutsideFadeToolActions)
         {
-            toggle();
+            RunExplicitLibraryLayoutSwitch(toggle);
             return true;
         }
 
         if ((IsVolumeCurveMode || IsPitchCurveMode) && IsEditorLayoutSlot(slot))
         {
-            toggle();
+            RunExplicitLibraryLayoutSwitch(toggle);
             return true;
         }
 
@@ -2015,6 +2026,12 @@ public partial class MainWindow
         // ステータスバー系は F8／F9 でバーが隠れても、エディタ／プレイヤー共通で効かせる。
         if (key == Key.S && modifiers == LibraryPlayerMode.AltShift)
         {
+            if (IsLayerMusicCheckerActive
+                && EditorModeCapabilities.BlocksLayerMusicShortcut(key, modifiers))
+            {
+                return true;
+            }
+
             ToggleSilentSkipLatch();
             return true;
         }
@@ -2205,12 +2222,18 @@ public partial class MainWindow
             return true;
         }
 
-        // H はヘッダ情報の表示切替（プレイヤー＝構造＋情報、エディタ＝チャンクリスト）。
+        // H はヘッダ情報の表示切替（プレイヤー＝構造＋情報、エディタ＝チャンクリスト）。F3 では握りつぶす。
         if (!IsLibraryGroupComboFocused
             && !ImeComposition.IsComposing
             && !isRepeat
             && LibraryPlayerMode.IsHeaderStructureToggle(key, modifiers))
         {
+            if (IsLayerMusicCheckerActive
+                && EditorModeCapabilities.BlocksLayerMusicShortcut(key, modifiers))
+            {
+                return true;
+            }
+
             ToggleHeaderStructureVisibility();
             return true;
         }
@@ -2312,28 +2335,18 @@ public partial class MainWindow
             return true;
         }
 
-        // Ctrl+Shift+↑ … このPC展開、Ctrl+Shift+↓ … 畳む（フォーカス位置は問わない）。
-        // プレイリストフォーカスで、すでに目的の開閉状態ならグループ範囲選択へ譲る。
+        // F1 … このPCペインの開閉トグル（フォーカス位置は問わない）。
+        // Ctrl+Shift+↑↓ はプレイリストのグループ範囲選択専用（下の分岐）。
         if (IsLibraryMaximized
             && !IsLibraryGroupComboFocused
-            && LibraryPlayerMode.IsThisPcPaneCollapseChord(key, modifiers))
+            && LibraryPlayerMode.IsThisPcPaneToggle(key, modifiers))
         {
-            var collapse = key == Key.Down;
-            var yieldToPlaylistGroupSelect = LibraryBrowser.IsListKeyboardFocused
-                && !IsLibraryExplorerFocused
-                && !IsLibraryFavoritesFocused
-                && collapse == LibraryBrowser.IsThisPcCollapsed;
-            if (!yieldToPlaylistGroupSelect)
+            if (!isRepeat)
             {
-                if (!isRepeat)
-                {
-                    // ↓畳み→ライブラリツリー、↑展開→このPC。
-                    LibraryBrowser.SetThisPcCollapsed(collapsed: collapse, moveFocus: true);
-                }
-
-                return true;
+                LibraryBrowser.ToggleThisPcCollapsed(moveFocus: true);
             }
-            // 譲る場合は下のプレイリスト分岐で MoveSelectionByGroup。
+
+            return true;
         }
 
         // Ctrl+← … 直前の左ペイン（ツリー／このPC）。Ctrl+↑ … ツリー固定。
@@ -2398,7 +2411,7 @@ public partial class MainWindow
         if (!IsLibraryGroupComboFocused
             && !StatusTimes.IsTimeFocused
             && !IsEditingFileName
-            && !Waveform.IsEditingMarkerComment
+            && !IsEditingTimelineName
             && _volumeMenu is not { IsOpen: true }
             && _timeStretchMenu is not { IsOpen: true }
             && _fadeMenu is not { IsOpen: true }
@@ -3314,17 +3327,18 @@ public partial class MainWindow
         if (StatusTimes.IsEditing)
         {
             StatusTimes.CancelEdit();
-            Waveform.Focus();
+            FocusTimeEditReturnSurface();
             return true;
         }
 
         if (StatusTimes.IsTimeFocused)
         {
-            Waveform.Focus();
+            FocusTimeEditReturnSurface();
             return true;
         }
 
-        if (Waveform.CancelMarkerCommentEdit())
+        if (Waveform.CancelMarkerCommentEdit()
+            || (IsLayerMusicCheckerActive && LayerMusicChecker.CancelMarkerCommentEdit()))
         {
             return true;
         }
@@ -3340,9 +3354,15 @@ public partial class MainWindow
             return true;
         }
 
-        if (Waveform.IsScrubbing)
+        if (Overview.IsDragging)
         {
             Overview.CancelDrag();
+            ApplyOverviewViewToWaveform();
+            return true;
+        }
+
+        if (Waveform.IsScrubbing)
+        {
             Waveform.CancelScrub();
             return true;
         }
@@ -3446,6 +3466,11 @@ public partial class MainWindow
     {
         if (key == Key.F2 && modifiers == ModifierKeys.None)
         {
+            if (IsLayerMusicCheckerActive)
+            {
+                return true;
+            }
+
             if (_activeSession is not null)
             {
                 BeginFileNameEdit(_activeSession);
@@ -3455,7 +3480,7 @@ public partial class MainWindow
 
         if (key == Key.D && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            if (IsRecording)
+            if (IsRecording || IsLayerMusicCheckerActive)
             {
                 return true;
             }
@@ -3536,6 +3561,12 @@ public partial class MainWindow
 
         if (key == Key.W && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
+            if (IsLayerMusicCheckerActive
+                && EditorModeCapabilities.BlocksLayerMusicShortcut(key, modifiers))
+            {
+                return true;
+            }
+
             CloseAllTabs();
             return true;
         }
@@ -3575,7 +3606,9 @@ public partial class MainWindow
 
         if (key == Key.Tab && modifiers == ModifierKeys.None)
         {
-            if (IsLibraryMaximized)
+            if (IsLibraryMaximized
+                || (IsLayerMusicCheckerActive
+                    && EditorModeCapabilities.BlocksLayerMusicShortcut(key, modifiers)))
             {
                 return true;
             }
@@ -3586,7 +3619,9 @@ public partial class MainWindow
 
         if (key == Key.Tab && modifiers == ModifierKeys.Shift)
         {
-            if (IsLibraryMaximized)
+            if (IsLibraryMaximized
+                || (IsLayerMusicCheckerActive
+                    && EditorModeCapabilities.BlocksLayerMusicShortcut(key, modifiers)))
             {
                 return true;
             }
@@ -3798,7 +3833,13 @@ public partial class MainWindow
         {
             if (IsLayerMusicCheckerActive)
             {
-                return true;
+                var cueRegions = LayerMusicChecker.PreviewRegions.Count;
+                if (cueRegions == 0)
+                {
+                    return true;
+                }
+
+                return ApplyResolvedRegionDigitJump(digit, cueRegions);
             }
 
             if (_document is null || _document.Regions.Count == 0)
@@ -3904,7 +3945,19 @@ public partial class MainWindow
         if (seekId is int id)
         {
             _regionNumber = nextPending;
-            Waveform.SeekToRegionNumber(id);
+            if (IsLayerMusicCheckerActive)
+            {
+                var frame = FrameOfPreviewRegion(id);
+                if (frame is long target)
+                {
+                    SeekLayerMusicToFrame(target);
+                }
+            }
+            else
+            {
+                Waveform.SeekToRegionNumber(id);
+            }
+
             RestartMarkerDigitTimer();
             return true;
         }

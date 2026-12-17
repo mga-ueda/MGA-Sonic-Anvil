@@ -154,6 +154,11 @@ public partial class MainWindow
     /// <summary>メニューから配置を直接指定する。Off で解除、同じ配置なら何もしない。左右・上下が収まらなければ格子へ、それも無理なら通知。</summary>
     private void SetWaveformTileArrange(WaveformTileArrange arrange)
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            return;
+        }
+
         if (arrange == WaveformTileArrange.Off)
         {
             if (_tileMode)
@@ -266,7 +271,8 @@ public partial class MainWindow
     }
 
     private bool CanOfferTileArrange(WaveformTileArrange arrange) =>
-        _sessions.Count > 1
+        !IsLayerMusicCheckerActive
+        && _sessions.Count > 1
         && (arrange == WaveformTileArrange.Off
             || arrange == _tileArrange
             || TileArrangeFits(arrange));

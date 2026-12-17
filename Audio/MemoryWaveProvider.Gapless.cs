@@ -276,6 +276,7 @@ internal sealed partial class PlaybackSampleProvider
         }
 
         NoteGaplessAdvancedNoLock(document);
+        _pitchBoundDocument = document;
         ForgetPlaybackPitchNoLock();
         return true;
     }

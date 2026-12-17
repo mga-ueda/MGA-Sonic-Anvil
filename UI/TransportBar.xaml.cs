@@ -127,6 +127,7 @@ internal partial class TransportBar : UserControl
 
     public void SetMaximizeMode(WaveformMaximizeMode mode, WindowLayoutSlot? activeSlot = null)
     {
+        var f3 = activeSlot == WindowLayoutSlot.F3 || mode == WaveformMaximizeMode.LayerMusic;
         var f9 = activeSlot == WindowLayoutSlot.F9;
         var f10 = activeSlot == WindowLayoutSlot.F10;
         var f11 = activeSlot == WindowLayoutSlot.F11;
@@ -136,6 +137,13 @@ internal partial class TransportBar : UserControl
             f10 = mode == WaveformMaximizeMode.Library;
             f11 = mode == WaveformMaximizeMode.Waveform;
             f12 = mode == WaveformMaximizeMode.Analyzers;
+        }
+
+        if (_buttons.TryGetValue(TransportCommand.ToggleLayerMusic, out var layerMusic))
+        {
+            layerMusic.IsLatched = f3;
+            TransportToolTip.Attach(layerMusic, UiStrings.TooltipLayerMusic);
+            layerMusic.InvalidateVisual();
         }
 
         if (_buttons.TryGetValue(TransportCommand.ToggleMinimalChrome, out var minimal))
@@ -253,6 +261,7 @@ internal partial class TransportBar : UserControl
                 or TransportCommand.OpenSettings
                 or TransportCommand.OpenColorPanel
                 or TransportCommand.OpenManual
+                or TransportCommand.ToggleLayerMusic
                 or TransportCommand.ToggleMinimalChrome
                 or TransportCommand.MaximizeWaveform
                 or TransportCommand.ToggleLibraryMaximize

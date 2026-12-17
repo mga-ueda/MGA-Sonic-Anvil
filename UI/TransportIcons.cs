@@ -110,6 +110,8 @@ internal enum TransportIcon
     ForceVideoProxy,
     /// <summary>動画プロキシを保存。</summary>
     SaveVideoProxy,
+    /// <summary>重ねたレイヤー波形。Interactive Music Checker（F3）。</summary>
+    LayerMusic,
 }
 
 internal enum TransportCommand
@@ -213,6 +215,7 @@ internal enum TransportCommand
     ForceVideoProxy,
     /// <summary>動画プロキシを保存（任意フォルダへ書き出し）。</summary>
     SaveVideoProxy,
+    ToggleLayerMusic,
 }
 
 /// <summary>メニュー／リスト用のトランスポートアイコン。ツールバーと同じ <see cref="TransportIconDrawing"/> を描く。</summary>
@@ -374,7 +377,8 @@ internal sealed class TransportIconButton : Button
             or TransportCommand.ToggleMinimalChrome
             or TransportCommand.ToggleLibraryMaximize
             or TransportCommand.MaximizeWaveform
-            or TransportCommand.ToggleAnalyzerMaximize;
+            or TransportCommand.ToggleAnalyzerMaximize
+            or TransportCommand.ToggleLayerMusic;
 
     protected override void OnRender(DrawingContext dc)
     {
@@ -905,6 +909,9 @@ internal static class TransportIconDrawing
             case TransportIcon.MinimalChrome:
                 DrawMinimalChrome(dc, pen, cx, cy);
                 break;
+            case TransportIcon.LayerMusic:
+                DrawLayerMusic(dc, pen, cx, cy);
+                break;
             case TransportIcon.CopyFileName:
                 DrawNewDocument(dc, pen, cx - 1, cy);
                 dc.DrawLine(pen, new Point(cx + 2, cy + 2), new Point(cx + 9, cy + 2));
@@ -1383,6 +1390,27 @@ internal static class TransportIconDrawing
 
         play.Freeze();
         dc.DrawGeometry(null, pen, play);
+    }
+
+    /// <summary>長方形を 3 枚重ねた層。Interactive Music Checker（F3）。中の波形は小さくすると潰れるので線だけにする。</summary>
+    private static void DrawLayerMusic(DrawingContext dc, Pen pen, double cx, double cy)
+    {
+        const double width = 18;
+        const double height = 20;
+        var left = cx - width * 0.5;
+        var top = cy - height * 0.5;
+        dc.DrawRectangle(null, pen, new Rect(left, top, width, height));
+
+        // 接する辺を二重に描くとそこだけ太くなる。仕切りは 1 本ずつ、端は角の丸みで外へ出ないよう平らにする。
+        var divider = new Pen(pen.Brush, pen.Thickness)
+        {
+            StartLineCap = PenLineCap.Flat,
+            EndLineCap = PenLineCap.Flat,
+        };
+        divider.Freeze();
+        var row = height / 3;
+        dc.DrawLine(divider, new Point(left, top + row), new Point(left + width, top + row));
+        dc.DrawLine(divider, new Point(left, top + row * 2), new Point(left + width, top + row * 2));
     }
 
     /// <summary>波形。エディタへ戻す。</summary>

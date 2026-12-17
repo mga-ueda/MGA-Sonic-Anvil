@@ -148,6 +148,7 @@ public partial class MainWindow
             or TransportCommand.ToggleWaapi
             or TransportCommand.MaximizeWaveform
             or TransportCommand.ToggleAnalyzerMaximize
+            or TransportCommand.ToggleLayerMusic
             or TransportCommand.ToggleLibraryMaximize
             or TransportCommand.ToggleMinimalChrome
             or TransportCommand.Pitch

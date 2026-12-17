@@ -2,6 +2,7 @@
              x:ClassModifier="internal"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="True"
              Background="Transparent">
   <!-- 左右は全体ビュー／波形列開始に揃える（左右 8 は付けない）。上下のみ余白。 -->
   <Grid x:Name="SlotGrid" Margin="0,4,0,4" />

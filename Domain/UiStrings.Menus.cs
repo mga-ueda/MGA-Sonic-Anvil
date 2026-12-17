@@ -22,7 +22,7 @@ internal static partial class UiStrings
     public static string WaveMenuCatView => Get("表示(_V)", "_View");
     /// <summary>表示の中。波形／スペクトログラム／重ね／ラウドネス。</summary>
     public static string WaveMenuCatAnalysis => Get("解析(_A)", "_Analysis");
-    /// <summary>表示の中。F8〜F12。</summary>
+    /// <summary>表示の中。F3 と F8〜F12。</summary>
     public static string WaveMenuCatScreen => Get("表示モード(_F)", "Display Mode (_F)");
     /// <summary>トップメニュー。動画／PDF の本再生クローム（オーディオの次）。V は表示と衝突するため Q。</summary>
     public static string WaveMenuCatVideo => Get("映像(_Q)", "Video (_Q)");
@@ -177,11 +177,12 @@ internal static partial class UiStrings
     public static string WaveMenuSettings => Get("設定(_O)", "Settings (_O)");
     /// <summary>その他。GitHub(G) と重ならない R。</summary>
     public static string WaveMenuColorPanel => Get("色設定(_R)", "Colo_r Settings");
-    /// <summary>設定のレイアウト名と同じ。アクセスキーは F9→F12 を A〜D。</summary>
+    /// <summary>設定のレイアウト名と同じ。アクセスキーは F9→F12 を A〜D、F3 は E。</summary>
     public static string WaveMenuMaximizeWaveform => WithParenAccessKey(LabelLayoutPresetF11, 'C');
     public static string WaveMenuMaximizeAnalyzers => WithParenAccessKey(LabelLayoutPresetF12, 'D');
     public static string WaveMenuMaximizeLibrary => WithParenAccessKey(LabelLayoutPresetF10, 'B');
     public static string WaveMenuVideoMini => Get("動画ミニ(_M)", "Video _Mini");
+    public static string WaveMenuLayerMusic => WithParenAccessKey(LabelLayoutPresetF3, 'E');
     public static string WaveMenuMinimalChrome => WithParenAccessKey(LabelLayoutPresetF9, 'A');
     /// <summary>解析。W／S／Y／L と被らない I。ジェスチャは H。</summary>
     public static string WaveMenuHeaderStructure => Get("ヘッダ情報(_I)", "Header _Info");

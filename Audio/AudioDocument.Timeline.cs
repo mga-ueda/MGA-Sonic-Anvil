@@ -86,62 +86,8 @@ internal sealed partial class AudioDocument
     /// <summary>
     /// Double-click span: marker (and sample-loop) boundaries; expand to sample loop when inside it.
     /// </summary>
-    public WaveSelection DoubleClickSpanAt(long frame)
-    {
-        if (FrameCount <= 0)
-        {
-            return WaveSelection.Empty;
-        }
-
-        var loop = SampleLoop;
-        if (!loop.IsEmpty && frame >= loop.StartFrame && frame < loop.EndFrame)
-        {
-            return loop;
-        }
-
-        if (TryGetRegionAt(frame, out var region))
-        {
-            return region;
-        }
-
-        var cues = CueFrames();
-        if (cues.Count == 0)
-        {
-            return new WaveSelection(0, FrameCount);
-        }
-
-        var index = cues.BinarySearch(frame);
-        int left;
-        int right;
-        if (index >= 0)
-        {
-            left = index;
-            right = index + 1;
-        }
-        else
-        {
-            right = ~index;
-            left = right - 1;
-        }
-
-        var start = left < 0 ? 0 : cues[left];
-        var end = right >= cues.Count ? FrameCount : cues[right];
-        var range = end <= start ? new WaveSelection(0, FrameCount) : new WaveSelection(start, end);
-        if (!loop.IsEmpty
-            && !range.IsEmpty
-            && range.StartFrame >= loop.StartFrame
-            && range.EndFrame <= loop.EndFrame)
-        {
-            return loop;
-        }
-
-        if (TryGetRegionContaining(range, out var enclosing))
-        {
-            return enclosing;
-        }
-
-        return range;
-    }
+    public WaveSelection DoubleClickSpanAt(long frame) =>
+        TimelineDoubleClick.SpanAt(frame, FrameCount, SampleLoop, CueFrames(), _regions);
 
     public long AdjacentMarkerFrame(long from, int direction)
     {

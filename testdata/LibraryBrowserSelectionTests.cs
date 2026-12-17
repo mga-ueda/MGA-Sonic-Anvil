@@ -3090,7 +3090,7 @@ public sealed class LibraryBrowserSelectionTests
             Assert.Equal(UiStrings.LibraryThisPcPaneCollapseButton, view.ThisPcPaneToggleButtonContent);
             Assert.InRange(view.ReadFavoritesSplit(), 0.3, 0.5);
 
-            // Ctrl+Shift+↑／↓ 相当の API（ショートカット本体は MainWindow）。
+            // F1 トグル相当の API（ショートカット本体は MainWindow）。
             view.FocusThisPc();
             Flush();
             view.SetThisPcCollapsed(true, moveFocus: true);

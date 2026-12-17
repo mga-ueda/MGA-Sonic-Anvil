@@ -11,7 +11,10 @@ namespace MgaSonicAnvil.UI;
 /// </summary>
 public partial class MainWindow
 {
-    private void ExecuteWaveMenu(WaveMenuCommand command)
+    private void ExecuteWaveMenu(WaveMenuCommand command) =>
+        RunExplicitLibraryLayoutSwitch(() => ExecuteWaveMenuCore(command));
+
+    private void ExecuteWaveMenuCore(WaveMenuCommand command)
     {
         if (IsLibraryMaximized && LibraryPlayerMode.BlocksWaveMenu(command))
         {
@@ -143,16 +146,24 @@ public partial class MainWindow
                 ApplyDetectSilence();
                 break;
             case WaveMenuCommand.SelectAll:
-                Waveform.SelectAll();
+                SelectAll();
                 break;
             case WaveMenuCommand.ClearSelection:
-                Waveform.ClearSelection();
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.ClearSelection();
+                }
+                else
+                {
+                    Waveform.ClearSelection();
+                }
+
                 break;
             case WaveMenuCommand.SelectToStart:
-                Waveform.SelectToDocumentEdge(-1);
+                SelectToEdge(-1);
                 break;
             case WaveMenuCommand.SelectToEnd:
-                Waveform.SelectToDocumentEdge(1);
+                SelectToEdge(1);
                 break;
             case WaveMenuCommand.CopySelectionTime:
                 CopySelectionTimes(SelectionClipboardPathKind.FileName);
@@ -244,10 +255,10 @@ public partial class MainWindow
                 SetSampleLoopFromSelection();
                 break;
             case WaveMenuCommand.PrevMarker:
-                Waveform.SeekToMarker(-1);
+                SeekToMarker(-1);
                 break;
             case WaveMenuCommand.NextMarker:
-                Waveform.SeekToMarker(1);
+                SeekToMarker(1);
                 break;
             case WaveMenuCommand.PlaybackPitchUp:
                 ApplyPlaybackPitchStep(1);
@@ -536,6 +547,9 @@ public partial class MainWindow
                 break;
             case WaveMenuCommand.VideoMini:
                 ToggleVideoMiniPlayer();
+                break;
+            case WaveMenuCommand.LayerMusic:
+                ToggleLayerMusicChecker();
                 break;
             case WaveMenuCommand.MinimalChrome:
                 ToggleLibraryMinimalChrome();

@@ -12,6 +12,13 @@ namespace MgaSonicAnvil.UI;
 
 public partial class MainWindow
 {
+    /// <summary>
+    /// フェード等のお試し視聴ができるか。
+    /// タブ複数選択の一括編集では不可。F3 はミックス出力で試聴可（適用は全レーン）。
+    /// </summary>
+    private bool AllowsDestructiveEffectPreview =>
+        IsLayerMusicCheckerActive || !HasBatchEditTargets;
+
     private void PromptFade(bool fadeIn, FrameworkElement? placementTarget = null)
     {
         if (RejectOutsideFadeToolAction())
@@ -51,19 +58,22 @@ public partial class MainWindow
         }
 
         _fadePromptIsIn = fadeIn;
-        _fadePreview.ResumeFrame = document.CursorFrame;
+        _fadePreview.ResumeFrame = IsLayerMusicCheckerActive
+            ? _player.CursorFrame
+            : document.CursorFrame;
         _fadeReplayOnHighlight = false;
         var initial = fadeIn
             ? AppStorage.Settings.ResolvedFadeInCurve()
             : AppStorage.Settings.ResolvedFadeOutCurve();
-        // 複数ファイル編集ではお試し視聴しない（単体のみ）。
+        // タブ複数選択の一括では試聴しない。F3 はミックスで試聴可。
+        var allowPreview = AllowsDestructiveEffectPreview;
         var menu = FadeCurvePicker.Show(
             this,
             PlacementMode.Center,
             fadeIn,
             shape => ApplyFade(fadeIn, shape),
-            batch ? static _ => { } : shape => PreviewFade(fadeIn, shape),
-            batch ? static _ => { } : shape => OnFadeCurveHighlighted(fadeIn, shape),
+            allowPreview ? shape => PreviewFade(fadeIn, shape) : static _ => { },
+            allowPreview ? shape => OnFadeCurveHighlighted(fadeIn, shape) : static _ => { },
             initial);
         _fadeMenu = menu;
         LibraryBrowser.ArmContextMenuDismissGuard(menu);
@@ -1419,7 +1429,10 @@ public partial class MainWindow
     private void OnFadeCurveHighlighted(bool fadeIn, FadeShape shape)
     {
         ApplyFadeCurveVisualPreview(fadeIn, shape);
-        if (!_fadeReplayOnHighlight || _document is null || _fadePreview.Toggling)
+        if (!_fadeReplayOnHighlight
+            || _fadePreview.Toggling
+            || !AllowsDestructiveEffectPreview
+            || (!IsLayerMusicCheckerActive && _document is null))
         {
             return;
         }
@@ -1468,8 +1481,10 @@ public partial class MainWindow
 
     private void PreviewFade(bool fadeIn, FadeShape shape)
     {
-        // 複数ファイル編集ではお試し視聴しない（単体のみ）。
-        if (HasBatchEditTargets || _document is null || _fadePreview.Toggling)
+        // タブ複数選択の一括では試聴しない。F3 はミックスで可。
+        if (!AllowsDestructiveEffectPreview
+            || _fadePreview.Toggling
+            || (!IsLayerMusicCheckerActive && _document is null))
         {
             return;
         }
@@ -1507,6 +1522,12 @@ public partial class MainWindow
 
     private void StartFadePreviewPlayback(WaveSelection range, bool fadeIn, FadeShape shape)
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            StartLayerMusicFadePreviewPlayback(range, fadeIn, shape);
+            return;
+        }
+
         if (_document is null)
         {
             return;
@@ -1555,6 +1576,61 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>F3: ミックス出力へフェードゲインを掛けて試聴（ドキュメントは変更しない）。</summary>
+    private void StartLayerMusicFadePreviewPlayback(WaveSelection range, bool fadeIn, FadeShape shape)
+    {
+        var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+        if (timeline <= 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_player.IsPlaying)
+            {
+                _player.Pause();
+            }
+
+            _playTimer.Stop();
+            _meter.Reset();
+            LoudnessMeter.Reset();
+            var previewRange = FadeCurves.InclusiveSampleRange(range.Clamp(timeline), timeline);
+            if (previewRange.IsEmpty)
+            {
+                return;
+            }
+
+            var gain = (long frame) =>
+                FadeCurves.GainAtFrame(shape, fadeIn, frame, previewRange.StartFrame, previewRange.Length);
+            _player.PrepareLayers(
+                _layerMixer,
+                previewRange.StartFrame,
+                loop: false,
+                previewRange,
+                gain);
+            EffectPreviewSession.MarkStarted(_fadePreview);
+            _player.Play();
+            _playbackGeneration = _player.Generation;
+            _playTimer.Start();
+            StartMeterRendering();
+            Transport.SetPlaying(true);
+            var rate = Math.Max(1, _layerMixer.SampleRate);
+            SyncLayerMusicTimecode(previewRange.StartFrame, timeline, rate);
+            LayerMusicChecker.SetTransportTime(
+                previewRange.StartFrame / (double)rate,
+                timeline / (double)rate);
+        }
+        catch (Exception ex)
+        {
+            EffectPreviewSession.Fail(
+                this,
+                _fadePreview,
+                ex,
+                () => PausePlaybackSoft());
+        }
+    }
+
     private void StopFadePreview(bool restoreCursor)
     {
         if (!_fadePreview.Previewing)
@@ -1565,12 +1641,27 @@ public partial class MainWindow
         var resume = _fadePreview.ResumeFrame;
         _fadePreview.Previewing = false;
         PausePlaybackSoft();
-        if (restoreCursor && _document is not null)
+        if (restoreCursor)
         {
-            SeekFrame(resume);
+            ResumeAfterEffectPreview(resume);
         }
 
         RestoreFadeVisualIfMenuOpen();
+    }
+
+    private void ResumeAfterEffectPreview(long resumeFrame)
+    {
+        if (IsLayerMusicCheckerActive)
+        {
+            _player.SetFrameGain(null);
+            SeekLayerMusicToFrame(resumeFrame);
+            return;
+        }
+
+        if (_document is not null)
+        {
+            SeekFrame(resumeFrame);
+        }
     }
 
     private void ReleaseStuckScrub()
@@ -1640,13 +1731,42 @@ public partial class MainWindow
 
     private void ApplyFadeAroundPlayhead()
     {
-        if (RejectOutsideFadeToolAction() || _document is null)
+        if (RejectOutsideFadeToolAction())
         {
             return;
         }
 
-        var visible = new WaveSelection(Waveform.ViewLeftFrame, Waveform.ViewRightFrame);
-        var command = ProcessEdits.FadeAroundPlayhead(_document, visible, Waveform.PlayheadFrame, channelMask: EditMask());
+        // F3: 表示中の窓と再生位置で、持ち込み全レーンへ同じ前後フェード（他の破壊編集と同じ）。
+        if (IsLayerMusicCheckerActive)
+        {
+            var visible = new WaveSelection(
+                LayerMusicChecker.ViewLeftFrame,
+                LayerMusicChecker.ViewRightFrame);
+            var playhead = LayerMusicChecker.PlayheadFrame;
+            if (TryRunBatchEdit(
+                    UiStrings.OverlayApplySelected,
+                    (session, _) => ProcessEdits.FadeAroundPlayhead(
+                        session.Document,
+                        visible.Clamp(session.Document.FrameCount),
+                        playhead,
+                        channelMask: TabBatchEditMask(session)),
+                    appliedToast: "Fade Around"))
+            {
+                return;
+            }
+        }
+
+        if (_document is null)
+        {
+            return;
+        }
+
+        var editorVisible = new WaveSelection(Waveform.ViewLeftFrame, Waveform.ViewRightFrame);
+        var command = ProcessEdits.FadeAroundPlayhead(
+            _document,
+            editorVisible,
+            Waveform.PlayheadFrame,
+            channelMask: EditMask());
         if (command is null)
         {
             return;
@@ -2080,6 +2200,16 @@ public partial class MainWindow
 
     private void RenameMarkerAtPosition()
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            if (!LayerMusicChecker.TryBeginRenameMarker())
+            {
+                TryRenameLayerMusicRegionAtPlayhead();
+            }
+
+            return;
+        }
+
         if (_document is null)
         {
             return;
@@ -2249,6 +2379,23 @@ public partial class MainWindow
 
     private void ApplyDelete()
     {
+        if (IsLayerMusicCheckerActive
+            && (LayerMusicChecker.HasSelectedMarkers || LayerMusicChecker.HasSelectedRegions))
+        {
+            if (RejectOutsideFadeToolAction(allowDuringVolumeCurve: true))
+            {
+                return;
+            }
+
+            if (LayerMusicChecker.HasSelectedMarkers)
+            {
+                TryDeleteLayerMusicMarker();
+            }
+
+            TryDeleteLayerMusicSelectedRegions();
+            return;
+        }
+
         if (Waveform.HasSelectedMarkers || Waveform.HasSelectedRegions)
         {
             if (RejectOutsideFadeToolAction(allowDuringVolumeCurve: true))
@@ -2683,6 +2830,12 @@ public partial class MainWindow
 
     private void ApplyDeleteSelectedRegions()
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            TryDeleteLayerMusicSelectedRegions();
+            return;
+        }
+
         if (_document is null || !Waveform.HasSelectedRegions)
         {
             return;
@@ -3511,6 +3664,7 @@ public partial class MainWindow
             Overview.SetSelectedMarkerFrames(LayerMusicChecker.SelectedMarkerFrames);
             Overview.Refresh();
             SyncLayerMusicOverviewView();
+            RefreshStatus();
             RefreshHistoryStrip();
             RefreshTransportCommandsEnabled();
             return;

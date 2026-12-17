@@ -212,6 +212,11 @@ public sealed class WaveformContextMenuTests
             Assert.Contains(WaveMenuCommand.TileHorizontal, commands);
             Assert.Contains(WaveMenuCommand.TileVertical, commands);
             Assert.Contains(WaveMenuCommand.TileGrid, commands);
+            Assert.Contains(WaveMenuCommand.LayerMusic, commands);
+            var layerMusic = Find(tree, WaveMenuCommand.LayerMusic);
+            Assert.True(layerMusic?.Checkable);
+            Assert.False(layerMusic?.Checked);
+            Assert.Equal("F3", layerMusic?.Gesture);
             Assert.Contains(WaveMenuCommand.MaximizeWaveform, commands);
             var maximize = Find(tree, WaveMenuCommand.MaximizeWaveform);
             Assert.True(maximize?.Checkable);
@@ -340,6 +345,8 @@ public sealed class WaveformContextMenuTests
             Assert.Contains(WaveMenuCommand.ViewSpectrogram, CommandsIn(view, UiStrings.WaveMenuCatAnalysis));
             Assert.Contains(WaveMenuCommand.HeaderStructure, CommandsIn(view, UiStrings.WaveMenuCatAnalysis));
             Assert.DoesNotContain(WaveMenuCommand.HeaderStructure, CommandsIn(view, UiStrings.WaveMenuCatScreen));
+            Assert.Contains(WaveMenuCommand.LayerMusic, CommandsIn(tree, UiStrings.WaveMenuCatView));
+            Assert.Equal("F3", Find(tree, WaveMenuCommand.LayerMusic)?.Gesture);
             Assert.Contains(WaveMenuCommand.VideoMini, CommandsIn(tree, UiStrings.WaveMenuCatView));
             Assert.Equal("F8", Find(tree, WaveMenuCommand.VideoMini)?.Gesture);
             Assert.Contains(WaveMenuCommand.MinimalChrome, CommandsIn(tree, UiStrings.WaveMenuCatView));
@@ -546,6 +553,81 @@ public sealed class WaveformContextMenuTests
         Assert.False(Find(ready, WaveMenuCommand.MergeTabs)?.Enabled);
         Assert.False(Find(ready, WaveMenuCommand.Bounce)?.Enabled);
         Assert.True(Find(ready, WaveMenuCommand.DeleteFile)?.Enabled);
+        var layerMusic = WaveformContextMenuBuilder.Build(new WaveformContextMenuModel
+        {
+            HasDocument = true,
+            CanEdit = true,
+            CanNavigate = true,
+            HasSelection = true,
+            HasAnySelection = true,
+            HasSelectedTabs = true,
+            HasMultipleTabs = true,
+            CanCloseOtherTabs = true,
+            CanCloseTabsToRight = true,
+            CanCloseTabsToLeft = true,
+            CanTileHorizontal = true,
+            CanTileVertical = true,
+            CanTileGrid = true,
+            RestrictLayerMusicHardOps = true,
+        });
+        Assert.False(Find(layerMusic, WaveMenuCommand.DuplicateFile)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.DeleteFile)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.RenameFile)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.HeaderStructure)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.SoloNext)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.SoloPrev)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.SoloClear)?.Enabled);
+        Assert.True(Find(layerMusic, WaveMenuCommand.SelectAll)?.Enabled);
+        Assert.True(Find(layerMusic, WaveMenuCommand.ClearSelection)?.Enabled);
+        Assert.True(Find(layerMusic, WaveMenuCommand.SelectToStart)?.Enabled);
+        Assert.True(Find(layerMusic, WaveMenuCommand.SelectToEnd)?.Enabled);
+        Assert.True(Find(layerMusic, WaveMenuCommand.LayerMusic)?.Enabled);
+        Assert.True(Find(layerMusic, WaveMenuCommand.CloseTab)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.CloseOthers)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.CloseTabsRight)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.CloseTabsLeft)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.CloseAll)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.TileOff)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.TileHorizontal)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.TileVertical)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.TileGrid)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.SelectAllTabs)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.SilentSkip)?.Enabled);
+        Assert.False(Find(layerMusic, WaveMenuCommand.RenameMarker)?.Enabled);
+        var layerRename = WaveformContextMenuBuilder.Build(new WaveformContextMenuModel
+        {
+            HasDocument = true,
+            CanEdit = true,
+            CanEditMarkers = true,
+            CanNavigate = true,
+            HasMarkers = true,
+            CanRenameMarker = true,
+            RestrictLayerMusicHardOps = true,
+        });
+        Assert.True(Find(layerRename, WaveMenuCommand.RenameMarker)?.Enabled);
+        var layerRegions = WaveformContextMenuBuilder.Build(new WaveformContextMenuModel
+        {
+            HasDocument = true,
+            CanEdit = true,
+            CanEditMarkers = true,
+            CanNavigate = true,
+            HasSelection = true,
+            HasAnySelection = true,
+            HasSelectedTabs = true,
+            HasRegions = true,
+            HasSelectedRegions = true,
+            SelectedTabsHaveRegions = true,
+            AllowsRegionsAndLoops = true,
+            CanRenameRegion = true,
+            RestrictLayerMusicHardOps = true,
+        });
+        Assert.True(Find(layerRegions, WaveMenuCommand.SetRegion)?.Enabled);
+        Assert.True(Find(layerRegions, WaveMenuCommand.RenameRegion)?.Enabled);
+        Assert.True(Find(layerRegions, WaveMenuCommand.DeleteRegions)?.Enabled);
+        Assert.True(Find(layerRegions, WaveMenuCommand.DeleteAllRegions)?.Enabled);
+        Assert.True(Find(layerRegions, WaveMenuCommand.ExportByRegions)?.Enabled);
+        Assert.False(Find(layerRegions, WaveMenuCommand.NormalizePerRegion)?.Enabled);
+        Assert.False(Find(layerRegions, WaveMenuCommand.ExportWave)?.Enabled);
         var canMerge = WaveformContextMenuBuilder.Build(new WaveformContextMenuModel
         {
             HasDocument = true,
@@ -667,6 +749,7 @@ public sealed class WaveformContextMenuTests
         Assert.False(Find(tree, WaveMenuCommand.Save)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.SaveAs)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.MaximizeLibrary)?.Enabled);
+        Assert.True(Find(tree, WaveMenuCommand.LayerMusic)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.SilentSkip)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.HeaderStructure)?.Enabled);
         Assert.Equal("H", Find(tree, WaveMenuCommand.HeaderStructure)?.Gesture);
@@ -721,6 +804,7 @@ public sealed class WaveformContextMenuTests
         Assert.True(Find(tree, WaveMenuCommand.Open)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.Settings)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.MaximizeLibrary)?.Enabled);
+        Assert.True(Find(tree, WaveMenuCommand.LayerMusic)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.SilentSkip)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.AutoPlay)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.Shuffle)?.Enabled);

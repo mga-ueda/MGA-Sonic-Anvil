@@ -461,6 +461,19 @@ public sealed class DocumentSessionStoreTests
     }
 
     [Fact]
+    public void ShouldDeferStartupRestoreForPlayer_OnlyWhenPlayerLaunchAndClean()
+    {
+        var clean = new OpenDocumentSnapshot { SourcePath = @"D:\src\tone.wav", Dirty = false };
+        var dirty = new OpenDocumentSnapshot { SourcePath = @"D:\src\tone.wav", Dirty = true };
+
+        Assert.False(DocumentSessionStore.ShouldDeferStartupRestoreForPlayer(false, [clean]));
+        Assert.True(DocumentSessionStore.ShouldDeferStartupRestoreForPlayer(true, [clean]));
+        Assert.False(DocumentSessionStore.ShouldDeferStartupRestoreForPlayer(true, [dirty]));
+        Assert.False(DocumentSessionStore.ShouldDeferStartupRestoreForPlayer(true, [clean, dirty]));
+        Assert.True(DocumentSessionStore.ShouldDeferStartupRestoreForPlayer(true, []));
+    }
+
+    [Fact]
     public void CanRestoreDeferredForPlayer_TrueForCleanSourceFile()
     {
         var root = NewTempDir("defer-player");

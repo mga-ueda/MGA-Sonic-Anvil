@@ -159,6 +159,10 @@ public partial class MainWindow
     /// リスト右クリック表示中。
     /// </summary>
     private bool _listContextMenuOpen;
+    /// <summary>
+    /// メニュー／ショートカットからの明示レイアウト切替。dismiss 貫通ガードでプレイヤー離脱を捨てない。
+    /// </summary>
+    private bool _explicitLibraryLayoutSwitch;
     private bool _playlistVideoFullscreen;
     /// <summary>F 全画面中に動画寸法の適用を先送りしたか。解除時に Apply する。</summary>
     private bool _videoLaunchPlacementDeferred;
@@ -273,6 +277,20 @@ public partial class MainWindow
         }
 
         ApplyLayoutPreset(WindowLayoutSlot.F10, fromUserShortcut: true);
+    }
+
+    private void RunExplicitLibraryLayoutSwitch(Action action)
+    {
+        var previous = _explicitLibraryLayoutSwitch;
+        _explicitLibraryLayoutSwitch = true;
+        try
+        {
+            action();
+        }
+        finally
+        {
+            _explicitLibraryLayoutSwitch = previous;
+        }
     }
 
     private void LibraryBrowser_ListContextMenuOpened(object? sender, EventArgs e)
@@ -1300,7 +1318,84 @@ public partial class MainWindow
             return;
         }
 
-        var document = active.Document;
+        UpgradeDocumentPeaksForEditorSync(active.Document);
+    }
+
+    /// <summary>
+    /// F3 進入の初回描画より前に、持ち込み全レーンのプレイヤー包絡をエディタ粒度へ揃える。
+    /// アクティブだけ揃えても、他レーンはモノラルのまま先に塗られてしまう。
+    /// </summary>
+    private void UpgradeLayerMusicPeaksForEnterSync()
+    {
+        var pending = new List<(AudioDocument Document, float[] Interleaved, int Channels, int SampleCount)>();
+        foreach (var session in _layerEnterSessions)
+        {
+            var document = session.Document;
+            if (!LibraryPlayerMode.NeedsEditorPeakUpgrade(document)
+                || document.IsDeferredLoad
+                || document.IsStreamPlayback
+                || document.Interleaved.Length == 0
+                || document.SampleCount <= 0)
+            {
+                continue;
+            }
+
+            pending.Add((document, document.Interleaved, document.Channels, document.SampleCount));
+        }
+
+        if (pending.Count == 0)
+        {
+            return;
+        }
+
+        var tasks = pending.Select(job => Task.Run(() =>
+        {
+            try
+            {
+                return (job.Document, Peaks: PeakPyramid.Build(job.Interleaved, job.Channels, job.SampleCount), Failed: false);
+            }
+            catch (OutOfMemoryException)
+            {
+                return (job.Document, Peaks: PeakPyramid.Empty, Failed: true);
+            }
+            catch
+            {
+                return (job.Document, Peaks: PeakPyramid.Empty, Failed: true);
+            }
+        })).ToArray();
+
+        try
+        {
+            Task.WaitAll(tasks);
+        }
+        catch (AggregateException)
+        {
+        }
+
+        foreach (var task in tasks)
+        {
+            if (!task.IsCompletedSuccessfully)
+            {
+                continue;
+            }
+
+            var (document, peaks, failed) = task.Result;
+            if (failed)
+            {
+                // 不一致モノラルを出さない。空ピークなら PCM 列でレーン分割できる。
+                document.ReplacePeaks(PeakPyramid.Empty);
+                continue;
+            }
+
+            document.ReplacePeaks(peaks);
+        }
+    }
+
+    /// <summary>
+    /// PCM がある文書のプレイヤー包絡を、エディタ／F3 のレーン分割用ピークへ同期で作り直す。
+    /// </summary>
+    private static void UpgradeDocumentPeaksForEditorSync(AudioDocument document)
+    {
         if (!LibraryPlayerMode.NeedsEditorPeakUpgrade(document)
             || document.IsDeferredLoad
             || document.IsStreamPlayback
@@ -1381,6 +1476,12 @@ public partial class MainWindow
         document.ReplacePeaks(peaks);
     }
 
+    /// <summary>範囲ドラッグ中はメニュー／ツールバー再構築を離すまで遅らせる。</summary>
+    private bool DeferChromeForRangeSelect() =>
+        IsLayerMusicCheckerActive
+            ? LayerMusicChecker.IsSelectingRange
+            : Waveform.IsSelectingRange;
+
     private void RefreshTransportCommandsEnabled()
     {
         var doc = _document;
@@ -1388,7 +1489,9 @@ public partial class MainWindow
         var editor = !IsLibraryMaximized && !layerMusic;
         // F3 はエディタ同等のツールバー／破壊編集を出す（プラグインはミックス出力）。
         var allowEdit = editor || layerMusic;
-        var allowsRegions = editor && doc is { AllowsRegionsAndLoops: true };
+        var allowsRegions = layerMusic
+            ? AnyLayerMusicAllowsRegions()
+            : editor && doc is { AllowsRegionsAndLoops: true };
         var hasSampleLoop = layerMusic
             ? LayerMusicChecker.HasPreviewSampleLoop
             : allowsRegions && doc is { SampleLoop.IsEmpty: false };
@@ -1400,13 +1503,17 @@ public partial class MainWindow
             allowEdit: allowEdit,
             new TransportBar.CommandAvailability(
                 HasMarkers: TransportHasMarkers(),
-                HasRegions: allowsRegions && doc is { Regions.Count: > 0 },
-                HasSelectedRegions: allowsRegions && Waveform.HasSelectedRegions,
+                HasRegions: layerMusic
+                    ? AnyLayerMusicHasRegions()
+                    : allowsRegions && doc is { Regions.Count: > 0 },
+                HasSelectedRegions: layerMusic
+                    ? LayerMusicChecker.HasSelectedRegions
+                    : allowsRegions && Waveform.HasSelectedRegions,
                 HasSampleLoop: hasSampleLoop,
                 HasSelection: layerMusic
                     ? !LayerMusicChecker.PreviewSelection.IsEmpty
                     : doc is not null && !doc.Selection.IsEmpty,
-                AllowsRegionsAndLoops: allowsRegions || layerMusic,
+                AllowsRegionsAndLoops: allowsRegions,
                 CanBounce: CanBounceSelectedVstInserts(),
                 CanMergeTabs: CanMergeSelectedTabs()));
         Transport.SetSampleLoopPresent(hasSampleLoop);
@@ -1437,7 +1544,7 @@ public partial class MainWindow
             var hasMarkers = LayerMusicChecker.HasPreviewMarkers;
             var hasLoop = LayerMusicChecker.HasPreviewSampleLoop;
             var hasSelection = !LayerMusicChecker.PreviewSelection.IsEmpty;
-            var hasCues = hasMarkers || hasLoop;
+            var hasCues = hasMarkers || hasLoop || LayerMusicChecker.HasPreviewRegions;
             var hasTargets = ResolveLayerMusicEditTargets().Length > 0;
             var canUndo = AnySessionCanUndo(ResolveLayerMusicEditTargets());
             var canRedo = AnySessionCanRedo(ResolveLayerMusicEditTargets());
@@ -1457,6 +1564,18 @@ public partial class MainWindow
             EnableLayerMusicTransport(TransportCommand.DeleteMarkers, hasMarkers);
             EnableLayerMusicTransport(TransportCommand.DeleteAllMarkers, hasMarkers);
             EnableLayerMusicTransport(TransportCommand.SetLoop, hasSelection || hasLoop);
+            EnableLayerMusicTransport(
+                TransportCommand.SetRegion,
+                allowsRegions && hasSelection);
+            EnableLayerMusicTransport(
+                TransportCommand.DeleteRegions,
+                LayerMusicChecker.HasSelectedRegions);
+            EnableLayerMusicTransport(
+                TransportCommand.DeleteAllRegions,
+                AnyLayerMusicHasRegions());
+            EnableLayerMusicTransport(
+                TransportCommand.ExportByRegions,
+                AnyLayerMusicHasRegions());
             EnableLayerMusicTransport(TransportCommand.Undo, canUndo);
             EnableLayerMusicTransport(TransportCommand.Redo, canRedo);
             EnableLayerMusicTransport(TransportCommand.PreviousPage, true);
@@ -1474,7 +1593,7 @@ public partial class MainWindow
             EnableLayerMusicTransport(TransportCommand.CenterPlayhead, true);
             EnableLayerMusicTransport(TransportCommand.CenterLock, true);
             EnableLayerMusicTransport(TransportCommand.RangeClick, true);
-            EnableLayerMusicTransport(TransportCommand.SilentSkip, true);
+            EnableLayerMusicTransport(TransportCommand.SilentSkip, false);
             EnableLayerMusicTransport(TransportCommand.CopySelectionTime, hasSelection);
             EnableLayerMusicTransport(TransportCommand.CopyFilePath, hasTargets);
             EnableLayerMusicTransport(TransportCommand.CopyFileName, hasTargets);
@@ -3931,15 +4050,22 @@ public partial class MainWindow
         SyncSelectionLoudness(measureMissing: true);
     }
 
-    /// <summary>現モードのヘッダ情報オンオフ（プレイヤー／エディタは別記憶）。</summary>
+    /// <summary>現モードのヘッダ情報オンオフ（プレイヤー／エディタは別記憶）。F3 は常にオフ。</summary>
     private bool IsHeaderStructureVisibleForCurrentMode() =>
-        IsLibraryMaximized
-            ? LibraryBrowser.HeaderStructureVisible
-            : AppStorage.Settings.EditorShowHeaderStructure;
+        IsLayerMusicCheckerActive
+            ? false
+            : IsLibraryMaximized
+                ? LibraryBrowser.HeaderStructureVisible
+                : AppStorage.Settings.EditorShowHeaderStructure;
 
-    /// <summary>プレイヤーは構造＋情報、エディタはチャンク＋情報。設定はモード別。</summary>
+    /// <summary>プレイヤーは構造＋情報、エディタはチャンク＋情報。設定はモード別。F3 では切り替えない。</summary>
     private void ToggleHeaderStructureVisibility()
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            return;
+        }
+
         if (IsLibraryMaximized)
         {
             LibraryBrowser.ToggleHeaderStructureVisible(focusWhenShown: true);
