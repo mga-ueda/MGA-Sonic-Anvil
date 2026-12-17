@@ -22,6 +22,8 @@ public partial class MainWindow
     /// <summary>L／再生中ダブルクリックのループ確認。選択一通より優先。</summary>
     private bool _layerMusicLoopConfirm;
     private DispatcherTimer? _layerMusicUiTimer;
+    private DispatcherTimer? _layerMusicLoudnessDebounce;
+    private int _layerMusicLoudnessGeneration;
     private bool _layerMusicFromLibrary;
     /// <summary>F3 選択範囲のマーカー等分。エディタの <see cref="_markerDivide"/> 相当。</summary>
     private (long Start, long End, int Parts)? _layerMusicMarkerDivide;
@@ -202,8 +204,8 @@ public partial class MainWindow
         PrepareLayerMusicAt(0);
         _lastPlaybackStart = 0;
         _player.Pause();
-        LoudnessMeter.Document = null;
         LoudnessMeter.ResetLive();
+        ScheduleLayerMusicStoppedLoudness(immediate: true);
         ShowLayerMusicFade(true);
         LayerMusicChecker.BindMixer(
             _layerMixer,
@@ -702,6 +704,7 @@ public partial class MainWindow
         SelectLayerMusicEnterTabs(preferredCaret);
         LayerMusicChecker.FitLaneControlsToHost();
         RefreshTransportCommandsEnabled();
+        ScheduleLayerMusicStoppedLoudness(immediate: true);
     }
 
     /// <summary>F3 履歴表示用セッション。アクティブが持ち込みにいればそれ、無ければ先頭。</summary>
@@ -755,6 +758,11 @@ public partial class MainWindow
         SyncVstInsertEngine();
         SyncEditorChromeFade();
         ApplyChannelSolo();
+        // ミックス用オフライン計測を止め、アクティブ波形の計測へ戻す。
+        _layerMusicLoudnessGeneration++;
+        _layerMusicLoudnessDebounce?.Stop();
+        LoudnessMeter.Document = _document;
+        LoudnessMeter.ResetLive();
     }
 
     private void BindLayerMusicOverview()
@@ -871,6 +879,8 @@ public partial class MainWindow
             _layerMixer.TimelineFrames,
             Math.Max(1, _layerMixer.SampleRate));
         RefreshTransportCommandsEnabled();
+        // ノーマライズ等のあと、停止中ラウドネスをミックスから測り直す。
+        ScheduleLayerMusicStoppedLoudness(immediate: true);
     }
 
     private void EnsureLayerDocumentsLoaded()
@@ -1185,6 +1195,10 @@ public partial class MainWindow
             LayerMusicChecker.TimelineDragCancelled += LayerMusicChecker_TimelineDragCancelled;
             LayerMusicChecker.MarkerSelectionChanged -= LayerMusicChecker_MarkerSelectionChanged;
             LayerMusicChecker.MarkerSelectionChanged += LayerMusicChecker_MarkerSelectionChanged;
+            LayerMusicChecker.SlotStateChanged -= LayerMusicChecker_SlotStateChanged;
+            LayerMusicChecker.SlotStateChanged += LayerMusicChecker_SlotStateChanged;
+            LayerMusicChecker.LaneVolumeChanged -= LayerMusicChecker_LaneVolumeChanged;
+            LayerMusicChecker.LaneVolumeChanged += LayerMusicChecker_LaneVolumeChanged;
             LayerMusicChecker.ApplySelectedTimelineDelta = ApplyLayerMusicTimelineRelativeDelta;
             LayerMusicChecker.ApplyTimelineDragDelta = ApplyLayerMusicTimelineDragDelta;
         }
@@ -1202,6 +1216,8 @@ public partial class MainWindow
             LayerMusicChecker.TimelineLayoutCommitted -= LayerMusicChecker_TimelineLayoutCommitted;
             LayerMusicChecker.TimelineDragCancelled -= LayerMusicChecker_TimelineDragCancelled;
             LayerMusicChecker.MarkerSelectionChanged -= LayerMusicChecker_MarkerSelectionChanged;
+            LayerMusicChecker.SlotStateChanged -= LayerMusicChecker_SlotStateChanged;
+            LayerMusicChecker.LaneVolumeChanged -= LayerMusicChecker_LaneVolumeChanged;
             LayerMusicChecker.ApplySelectedTimelineDelta = null;
             LayerMusicChecker.ApplyTimelineDragDelta = null;
         }
@@ -1224,6 +1240,108 @@ public partial class MainWindow
 
     private void LayerMusicChecker_TimelineDragCancelled(object? sender, EventArgs e) =>
         AbandonLayerMusicTimelineNudgeSession();
+
+    private void LayerMusicChecker_SlotStateChanged(object? sender, EventArgs e) =>
+        // MAX／MIN／S／M はラウドネス／ミックスダウンに使わない。ツールバー更新のみ。
+        // Vol. 変更は LaneVolumeChanged で再計測する。
+        RefreshTransportCommandsEnabled();
+
+    private void LayerMusicChecker_LaneVolumeChanged(object? sender, EventArgs e)
+    {
+        RefreshTransportCommandsEnabled();
+        // Vol. は停止中ラウドネスに効く。連続操作向けに 1 秒待ってから測り直す。
+        if (!_player.IsPlaying && !_player.IsScrubbing)
+        {
+            LoudnessMeter.HoldLiveAsOffline();
+            ScheduleLayerMusicStoppedLoudness(immediate: false);
+        }
+    }
+
+    /// <summary>
+    /// F3 停止中ラウドネス。全レーンの Vol. 付きミックスを背景で測る（MAX／MIN／S／M は見ない）。
+    /// immediate=false は Vol. 変更用（1 秒デバウンス）。
+    /// </summary>
+    private void ScheduleLayerMusicStoppedLoudness(bool immediate)
+    {
+        if (!IsLayerMusicCheckerActive || _player.IsPlaying || _player.IsScrubbing)
+        {
+            return;
+        }
+
+        _layerMusicLoudnessDebounce ??= new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(1),
+        };
+        _layerMusicLoudnessDebounce.Stop();
+        _layerMusicLoudnessDebounce.Tick -= LayerMusicLoudnessDebounce_Tick;
+        if (immediate)
+        {
+            StartLayerMusicStoppedLoudnessAsync();
+            return;
+        }
+
+        _layerMusicLoudnessDebounce.Tick += LayerMusicLoudnessDebounce_Tick;
+        _layerMusicLoudnessDebounce.Start();
+    }
+
+    private void LayerMusicLoudnessDebounce_Tick(object? sender, EventArgs e)
+    {
+        _layerMusicLoudnessDebounce?.Stop();
+        StartLayerMusicStoppedLoudnessAsync();
+    }
+
+    private void StartLayerMusicStoppedLoudnessAsync()
+    {
+        if (!IsLayerMusicCheckerActive || _player.IsPlaying || _player.IsScrubbing)
+        {
+            return;
+        }
+
+        var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+        if (timeline <= 0)
+        {
+            _layerMusicLoudnessGeneration++;
+            LoudnessMeter.ApplyOfflineSnapshot(
+                LoudnessSnapshot.Idle with { TargetLufs = AppStorage.Settings.ResolvedLoudnessTargetLufs() });
+            return;
+        }
+
+        var gen = ++_layerMusicLoudnessGeneration;
+        var mixer = _layerMixer;
+        var range = new WaveSelection(0, timeline);
+        var target = AppStorage.Settings.ResolvedLoudnessTargetLufs();
+        _ = Task.Run(() =>
+            {
+                var mixed = mixer.MixRangeInterleaved(range);
+                if (mixed is null || mixed.Length == 0)
+                {
+                    return LoudnessSnapshot.Idle with { TargetLufs = target };
+                }
+
+                var channels = Math.Max(1, mixer.Channels);
+                var rate = Math.Max(1, mixer.SampleRate);
+                return LoudnessMeterEngine.MeasureFile(mixed, channels, rate, target);
+            })
+            .ContinueWith(
+                task =>
+                {
+                    if (gen != _layerMusicLoudnessGeneration
+                        || !IsLayerMusicCheckerActive
+                        || _player.IsPlaying
+                        || _player.IsScrubbing)
+                    {
+                        return;
+                    }
+
+                    if (!task.IsCompletedSuccessfully)
+                    {
+                        return;
+                    }
+
+                    LoudnessMeter.ApplyOfflineSnapshot(task.Result);
+                },
+                TaskScheduler.FromCurrentSynchronizationContext());
+    }
 
     private void LayerMusicChecker_MarkerSelectionChanged(object? sender, EventArgs e)
     {

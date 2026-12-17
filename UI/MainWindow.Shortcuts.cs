@@ -1632,8 +1632,13 @@ public partial class MainWindow
 
         if (key == Key.L && modifiers == ModifierKeys.Control)
         {
-            // 音量／ラウドネス（トグル）。同モード解除は PromptVolume 側で許容。
-            PromptVolume();
+            // 音量／ラウドネス（トグル）。F3 はラウドネスビュー無しなので無効。
+            if (!(IsLayerMusicCheckerActive
+                    && EditorModeCapabilities.BlocksLayerMusicShortcut(key, modifiers)))
+            {
+                PromptVolume();
+            }
+
             return true;
         }
 
@@ -3337,6 +3342,12 @@ public partial class MainWindow
             return true;
         }
 
+        // F3 Vol. は文字入力扱いになるので、Esc で確定してチェッカーへフォーカスを戻す。
+        if (IsLayerMusicCheckerActive && LayerMusicChecker.TryReleaseVolKeyboardFocus())
+        {
+            return true;
+        }
+
         if (Waveform.CancelMarkerCommentEdit()
             || (IsLayerMusicCheckerActive && LayerMusicChecker.CancelMarkerCommentEdit()))
         {
@@ -3509,8 +3520,8 @@ public partial class MainWindow
 
         if (key == Key.X && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
-            // メニュー／ツールバーと同じく、2 本以上のときだけ実行する。F3 では無効。
-            if (!IsLayerMusicCheckerActive && CanMergeSelectedTabs())
+            // メニュー／ツールバーと同じく、可聴レーン／選択が 2 本以上のときだけ実行する。
+            if (CanMergeSelectedTabs())
             {
                 MergeSelectedTabs();
             }

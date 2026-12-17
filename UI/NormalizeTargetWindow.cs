@@ -18,7 +18,10 @@ internal readonly record struct NormalizeTargets(
     double RmsDb,
     double Lufs);
 
-internal readonly record struct NormalizeTargetResult(bool Accepted, NormalizeTargets Targets);
+internal readonly record struct NormalizeTargetResult(
+    bool Accepted,
+    NormalizeTargets Targets,
+    bool PreserveBalance);
 
 /// <summary>N 用。選択／全体の Peak・RMS・LKFS を出し、ターゲットへノーマライズするモーダル。</summary>
 internal sealed class NormalizeTargetWindow : Window
@@ -45,6 +48,7 @@ internal sealed class NormalizeTargetWindow : Window
     private readonly RoundedButton _deleteButton;
     private readonly RoundedButton _acceptButton;
     private readonly RoundedButton _cancelButton;
+    private readonly CheckBox? _preserveBalanceBox;
     private WaveformGainReading _current = new(
         float.NegativeInfinity,
         float.NegativeInfinity,
@@ -74,9 +78,10 @@ internal sealed class NormalizeTargetWindow : Window
         Window owner,
         NormalizeTargets initial,
         double trafficTargetLufs,
-        Action<NormalizeTargetWindow>? prepare = null)
+        Action<NormalizeTargetWindow>? prepare = null,
+        bool showPreserveBalance = false)
     {
-        var dialog = new NormalizeTargetWindow(initial, trafficTargetLufs)
+        var dialog = new NormalizeTargetWindow(initial, trafficTargetLufs, showPreserveBalance)
         {
             Owner = owner,
         };
@@ -85,7 +90,8 @@ internal sealed class NormalizeTargetWindow : Window
         AcrylicDialogChrome.ShowDialog(dialog);
         return new NormalizeTargetResult(
             dialog._accepted,
-            new NormalizeTargets(dialog._mode, dialog._targetPeakDb, dialog._targetRmsDb, dialog._targetLufs));
+            new NormalizeTargets(dialog._mode, dialog._targetPeakDb, dialog._targetRmsDb, dialog._targetLufs),
+            dialog._preserveBalanceBox?.IsChecked == true);
     }
 
     public void SetReading(WaveformGainReading reading)
@@ -94,7 +100,10 @@ internal sealed class NormalizeTargetWindow : Window
         PaintReadings();
     }
 
-    private NormalizeTargetWindow(NormalizeTargets initial, double trafficTargetLufs)
+    private NormalizeTargetWindow(
+        NormalizeTargets initial,
+        double trafficTargetLufs,
+        bool showPreserveBalance)
     {
         Title = UiStrings.LabelNormalize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -196,6 +205,15 @@ internal sealed class NormalizeTargetWindow : Window
         gain.HorizontalAlignment = HorizontalAlignment.Center;
         gain.Margin = new Thickness(0, 8, 0, 0);
         root.Children.Add(gain);
+
+        if (showPreserveBalance)
+        {
+            _preserveBalanceBox = PickerChrome.Option(UiStrings.LabelPreserveLaneBalance);
+            _preserveBalanceBox.IsChecked = true;
+            _preserveBalanceBox.HorizontalAlignment = HorizontalAlignment.Center;
+            _preserveBalanceBox.Margin = new Thickness(0, 10, 0, 0);
+            root.Children.Add(_preserveBalanceBox);
+        }
 
         _acceptButton = CreateDialogButton(UiStrings.ButtonOkMnemonic, accept: true, accent: true, isDefault: true);
         _cancelButton = CreateDialogButton(UiStrings.ButtonCancelMnemonic, accept: false);

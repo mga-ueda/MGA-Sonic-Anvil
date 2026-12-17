@@ -1148,7 +1148,8 @@ public partial class MainWindow
 
     /// <summary>
     /// ミックスダウンをメニュー／ツールバーで受け付けるか。
-    /// 選択（プレイヤーはプレイリスト選択）が 2 本以上あるときだけ有効。録音中・処理中は押せない。
+    /// 選択（プレイヤーはプレイリスト選択）が 2 本以上あるときだけ有効。
+    /// F3 は持ち込みレーンが 2 本以上（MAX／MIN／S／M は見ない。Vol. は反映）。録音中・処理中は押せない。
     /// </summary>
     private bool CanMergeSelectedTabs() =>
         !IsUiBusy

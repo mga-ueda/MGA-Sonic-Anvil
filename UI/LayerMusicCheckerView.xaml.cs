@@ -181,6 +181,9 @@ internal partial class LayerMusicCheckerView : UserControl
     public event EventHandler<double>? SeekRatioChanged;
     public event EventHandler<int>? FadeSecondsChanged;
     public event EventHandler? SlotStateChanged;
+
+    /// <summary>レーン Vol. が変わったとき（停止中ラウドネス再計測用）。</summary>
+    public event EventHandler? LaneVolumeChanged;
     public event EventHandler? CueChanged;
     public event EventHandler? SelectionChanged;
     public event EventHandler? ViewChanged;
@@ -1424,6 +1427,17 @@ internal partial class LayerMusicCheckerView : UserControl
 
             var volRow = MakeVolRow(out var volBox);
             volRow.VerticalAlignment = VerticalAlignment.Center;
+            // IN／OUT 等は Focusable=false なので、欄外クリックで Vol. からフォーカスを外す。
+            controls.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                if (e.OriginalSource is DependencyObject source
+                    && (ReferenceEquals(source, volBox) || IsDescendantOf(source, volBox)))
+                {
+                    return;
+                }
+
+                TryReleaseVolKeyboardFocus();
+            };
             volRow.MouseEnter += (_, _) => _volFocusSlot = index;
             volBox.GotKeyboardFocus += (_, _) => _volFocusSlot = index;
             volBox.PreviewMouseLeftButtonDown += (_, e) =>
@@ -1459,6 +1473,16 @@ internal partial class LayerMusicCheckerView : UserControl
                 if (key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
                 {
                     CommitVolBox(index);
+                    ReleaseVolKeyboardFocus(index);
+                    e.Handled = true;
+                    return;
+                }
+
+                if (key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
+                {
+                    // Esc は MainWindow の Preview が先に見るので、ここは補助。
+                    CommitVolBox(index);
+                    ReleaseVolKeyboardFocus(index);
                     e.Handled = true;
                 }
             };
@@ -1609,6 +1633,7 @@ internal partial class LayerMusicCheckerView : UserControl
         _mixer.SetBalance(slot, linear);
         WriteVolBox(_slots[slot], linear);
         _volFocusSlot = slot;
+        LaneVolumeChanged?.Invoke(this, EventArgs.Empty);
         SlotStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1630,6 +1655,68 @@ internal partial class LayerMusicCheckerView : UserControl
         }
 
         ApplyVolume(slot, LayerMusicMixer.BalanceFromDb((float)db));
+    }
+
+    /// <summary>Vol. 欄にキーボードフォーカスがあれば確定してチェッカー本体へ戻す。</summary>
+    public bool TryReleaseVolKeyboardFocus()
+    {
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            var box = _slots[i].VolBox;
+            if (!box.IsKeyboardFocusWithin)
+            {
+                continue;
+            }
+
+            CommitVolBox(i);
+            ReleaseVolKeyboardFocus(i);
+            return true;
+        }
+
+        return false;
+    }
+
+    private void ReleaseVolKeyboardFocus(int slot)
+    {
+        if ((uint)slot >= _slots.Length)
+        {
+            return;
+        }
+
+        var box = _slots[slot].VolBox;
+        if (!box.IsKeyboardFocusWithin && !ReferenceEquals(Keyboard.FocusedElement, box))
+        {
+            return;
+        }
+
+        // TextBox は Focus() だけではキーボードフォーカスが残りやすいので一度 Focusable を切る。
+        box.Focusable = false;
+        try
+        {
+            Focus();
+            Keyboard.Focus(this);
+        }
+        finally
+        {
+            box.Focusable = true;
+        }
+    }
+
+    private static bool IsDescendantOf(DependencyObject? source, DependencyObject ancestor)
+    {
+        while (source is not null)
+        {
+            if (ReferenceEquals(source, ancestor))
+            {
+                return true;
+            }
+
+            source = source is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(source)
+                : LogicalTreeHelper.GetParent(source);
+        }
+
+        return false;
     }
 
     private void WriteVolBox(SlotChrome chrome, float linear)
@@ -1727,6 +1814,9 @@ internal partial class LayerMusicCheckerView : UserControl
         {
             return;
         }
+
+        // 波形ホストは Focusable=false。Vol. に残ったフォーカスをここで戻す。
+        TryReleaseVolKeyboardFocus();
 
         var pos = e.GetPosition(host);
         if (ReferenceEquals(host, _seekHost)

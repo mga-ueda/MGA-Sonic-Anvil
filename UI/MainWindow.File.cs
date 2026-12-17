@@ -1833,6 +1833,8 @@ public partial class MainWindow
             return;
         }
 
+        var layerMusic = IsLayerMusicCheckerActive;
+        // F3 も持ち込み全レーン（MAX／MIN／S／M は見ない。Vol. は反映）。
         var sources = ResolveBatchEditTargets();
         if (sources.Length < 2)
         {
@@ -1899,6 +1901,10 @@ public partial class MainWindow
 
         documents = sources.Select(session => session.Document).ToArray();
         var names = sources.Select(session => session.DisplayName).ToArray();
+        // F3: 各レーンの Vol. を線形ゲインとしてミックスに掛ける（MAX／MIN／S／M は無視）。
+        var layerGains = layerMusic
+            ? documents.Select(doc => _layerMixer.VolumeForDocument(doc)).ToArray()
+            : null;
         try
         {
             TabMerge.EnsureSameFormat(documents, names);
@@ -1967,7 +1973,7 @@ public partial class MainWindow
             TabMerge.BounceClipInfo clip = default;
             var merged = await Task.Run(() =>
                 {
-                    var mix = TabMerge.Mix(documents, out var measured, progress, names);
+                    var mix = TabMerge.Mix(documents, out var measured, progress, names, layerGains);
                     clip = measured;
                     return mix;
                 })
@@ -1995,9 +2001,14 @@ public partial class MainWindow
                 .ConfigureAwait(true);
             merged.MarkSaved(destPath, AudioFileKind.Wave);
 
-            var selectedIndices = sources.Select(session => _sessions.IndexOf(session)).ToArray();
-            var insertAt = TabMerge.InsertIndex(_sessions.Count, selectedIndices);
-            InsertSessionAt(insertAt, new DocumentSession(merged));
+            // F3: ファイルへ書くだけ（タブ／レーンには載せない）。通常は右隣タブで開く。
+            if (!layerMusic)
+            {
+                var selectedIndices = sources.Select(session => _sessions.IndexOf(session)).ToArray();
+                var insertAt = TabMerge.InsertIndex(_sessions.Count, selectedIndices);
+                InsertSessionAt(insertAt, new DocumentSession(merged));
+            }
+
             if (merged.SourcePath is { } opened)
             {
                 RememberOpenedPath(opened);

@@ -442,11 +442,67 @@ internal sealed class LayerMusicMixer
         dest.Clear();
         lock (_gate)
         {
-            MixFrameNoLock(frame, dest, respectMuteSolo: true);
+            MixFrameNoLock(frame, dest, respectMuteSolo: true, applyFaderAndMaster: true);
         }
     }
 
-    private void MixFrameNoLock(long frame, Span<float> dest, bool respectMuteSolo)
+    /// <summary>
+    /// 全レーンを Vol. 付きで足したインターリーブ PCM（MAX／MIN／S／M／Master は見ない）。
+    /// 停止中ラウドネスとバランス維持の Peak／RMS／LKFS 計測用。
+    /// </summary>
+    public float[]? MixRangeInterleaved(WaveSelection range)
+    {
+        lock (_gate)
+        {
+            var timeline = Math.Max(0, _timelineFrames);
+            range = range.Clamp(timeline);
+            if (range.IsEmpty)
+            {
+                return null;
+            }
+
+            var ch = Math.Max(1, _outChannels);
+            if (range.Length > int.MaxValue / ch)
+            {
+                return null;
+            }
+
+            var interleaved = new float[checked((int)range.Length * ch)];
+            Span<float> frame = ch <= 8 ? stackalloc float[ch] : new float[ch];
+            for (var i = 0; i < range.Length; i++)
+            {
+                frame.Clear();
+                MixFrameNoLock(range.StartFrame + i, frame, respectMuteSolo: false, applyFaderAndMaster: false);
+                var dest = i * ch;
+                for (var c = 0; c < ch; c++)
+                {
+                    interleaved[dest + c] = frame[c];
+                }
+            }
+
+            return interleaved;
+        }
+    }
+
+    /// <summary>ドキュメントに対応するレーン Vol.（線形）。未バインドなら 1。</summary>
+    public float VolumeForDocument(AudioDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        lock (_gate)
+        {
+            for (var i = 0; i < MaxSlots; i++)
+            {
+                if (ReferenceEquals(_slots[i].Document, document))
+                {
+                    return Math.Clamp(_slots[i].Balance, 0f, BalanceMax);
+                }
+            }
+
+            return BalanceUnity;
+        }
+    }
+
+    private void MixFrameNoLock(long frame, Span<float> dest, bool respectMuteSolo, bool applyFaderAndMaster)
     {
         if (frame < 0 || frame >= _timelineFrames || dest.Length <= 0)
         {
@@ -483,7 +539,10 @@ internal sealed class LayerMusicMixer
                 }
             }
 
-            var gain = SlotGainNoLock(ref slot);
+            // オフライン計測／ミックスダウン用: Vol. のみ。再生はフェーダー＋Vol.＋Master。
+            var gain = applyFaderAndMaster
+                ? SlotGainNoLock(ref slot)
+                : Math.Clamp(slot.Balance, 0f, BalanceMax);
             if (gain <= 0f || frame >= slot.Frames)
             {
                 continue;

@@ -53,6 +53,8 @@ internal sealed class LoudnessMeterView : Grid
     private bool _hasSelectionLoudness;
     private FileLoudness _selectionLoudness;
     private bool _paintedSelectionAverage;
+    /// <summary>Document 無しでも停止表示を Idle に戻さない（F3 ミックス計測用）。</summary>
+    private bool _heldOfflineWithoutDocument;
     private AudioDocument? _displayDocument;
     private AudioDocument? _document;
     private Brush _safeBrush = Brushes.Transparent;
@@ -129,10 +131,27 @@ internal sealed class LoudnessMeterView : Grid
             }
 
             _document = value;
+            _heldOfflineWithoutDocument = false;
             _previewLinear = 1f;
             InvalidateOffline();
             RefreshOffline();
         }
+    }
+
+    /// <summary>再生中の最終値を停止表示として残す（再計測しない）。</summary>
+    public void HoldLiveAsOffline()
+    {
+        _heldOfflineWithoutDocument = true;
+        ApplySnapshot(_lastSnap, offline: true);
+    }
+
+    /// <summary>Document 無しで停止中スナップショットを載せる（F3 の Vol. 付きミックスなど）。</summary>
+    public void ApplyOfflineSnapshot(LoudnessSnapshot snap)
+    {
+        _document = null;
+        _heldOfflineWithoutDocument = true;
+        InvalidateOffline();
+        ApplySnapshot(snap, offline: true);
     }
 
     /// <summary>停止中メーターを今の波形で測り直す。同じバッファへの上書きも SampleRevision で検知する。</summary>
@@ -467,6 +486,12 @@ internal sealed class LoudnessMeterView : Grid
         var document = _document;
         if (document is null)
         {
+            if (_heldOfflineWithoutDocument)
+            {
+                PaintSnapshot(_lastSnap, offline: true);
+                return;
+            }
+
             InvalidateOffline();
             _previewLinear = 1f;
             ApplySnapshot(LoudnessSnapshot.Idle, offline: true);

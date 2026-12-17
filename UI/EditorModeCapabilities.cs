@@ -18,7 +18,6 @@ internal static class EditorModeCapabilities
         TransportCommand.CrossfadeEdit,
         TransportCommand.NormalizePerRegion,
         TransportCommand.SelectSameColor,
-        TransportCommand.MergeTabs,
         TransportCommand.Bounce,
         TransportCommand.Pitch,
         TransportCommand.DetectSilence,
@@ -54,7 +53,6 @@ internal static class EditorModeCapabilities
             or WaveMenuCommand.CrossfadeEdit
             or WaveMenuCommand.NormalizePerRegion
             or WaveMenuCommand.SelectSameColor
-            or WaveMenuCommand.MergeTabs
             or WaveMenuCommand.Bounce
             or WaveMenuCommand.Pitch
             or WaveMenuCommand.DetectSilence
@@ -128,11 +126,6 @@ internal static class EditorModeCapabilities
             return BlocksLayerMusicTransport(TransportCommand.Bounce);
         }
 
-        if (key == Key.X && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
-        {
-            return BlocksLayerMusicTransport(TransportCommand.MergeTabs);
-        }
-
         if (key == Key.D && modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
         {
             return BlocksLayerMusicWaveMenu(WaveMenuCommand.DuplicateFile);
@@ -156,6 +149,12 @@ internal static class EditorModeCapabilities
         if (key == Key.E && modifiers == ModifierKeys.None)
         {
             // Loudness pen。Transport に無いが解析系として拒否。
+            return true;
+        }
+
+        if (key == Key.L && modifiers == ModifierKeys.Control)
+        {
+            // Ctrl+L はラウドネス曲線＋音量。F3 はラウドネスビュー無しなので無効（揃えは Ctrl+Shift+V）。
             return true;
         }
 

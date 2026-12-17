@@ -46,6 +46,11 @@ public sealed class EditorModeCapabilitiesTests
         Assert.False(EditorModeCapabilities.BlocksLayerMusicShortcut(Key.D5, ModifierKeys.Shift));
         Assert.True(EditorModeCapabilities.BlocksLayerMusicTransport(TransportCommand.NormalizePerRegion));
         Assert.True(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.NormalizePerRegion));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicTransport(TransportCommand.MergeTabs));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.MergeTabs));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicShortcut(
+            Key.X,
+            ModifierKeys.Control | ModifierKeys.Shift));
         Assert.True(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.CloseOthers));
         Assert.True(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.CloseTabsRight));
         Assert.True(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.CloseTabsLeft));
@@ -69,5 +74,13 @@ public sealed class EditorModeCapabilitiesTests
         Assert.True(EditorModeCapabilities.BlocksLayerMusicShortcut(
             Key.S,
             ModifierKeys.Alt | ModifierKeys.Shift));
+        Assert.True(EditorModeCapabilities.BlocksLayerMusicShortcut(Key.L, ModifierKeys.Control));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicShortcut(
+            Key.V,
+            ModifierKeys.Control | ModifierKeys.Shift));
+        Assert.True(EditorModeCapabilities.BlocksLayerMusicTransport(TransportCommand.ToggleLoudnessView));
+        Assert.True(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.ViewLoudness));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicTransport(TransportCommand.Volume));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.Volume));
     }
 }

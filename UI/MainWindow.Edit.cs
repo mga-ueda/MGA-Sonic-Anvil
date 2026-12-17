@@ -118,6 +118,13 @@ public partial class MainWindow
             return;
         }
 
+        // F3: ラウドネスビューは出さない。揃えのみ（レーンごと。バランス維持はノーマライズ側）。
+        if (IsLayerMusicCheckerActive)
+        {
+            PromptMatchLoudnessTarget(ResolveLayerMusicEditTargets());
+            return;
+        }
+
         // プレイヤー：プレイリスト選択の Wave / AIFF をターゲットへ揃える（確認のみ）。
         if (IsLibraryMaximized)
         {
@@ -252,7 +259,10 @@ public partial class MainWindow
             return;
         }
 
-        _ = MatchLoudnessTargetAsync(eligible, result.TargetLufs, saveAfter);
+        _ = MatchLoudnessTargetAsync(
+            eligible,
+            result.TargetLufs,
+            saveAfter);
     }
 
     /// <summary>
@@ -360,15 +370,22 @@ public partial class MainWindow
                             try
                             {
                                 var document = session.Document;
-                                var mask = TabBatchEditMask(session);
                                 var tabProgress = perTabProgress[i];
                                 // 計測が本体。ゲイン適用は後半の短い区間。
-                                if (!LoudnessMeterEngine.TryGainDbToMatchTarget(
+                                if (!LoudnessMeterEngine.TryMeasureIntegratedLufs(
                                         document,
-                                        targetLufs,
-                                        out var db,
                                         out var integrated,
                                         progress: ScaleBusyProgress(tabProgress, 0, 0.8)))
+                                {
+                                    integratedBefore[i] = float.NaN;
+                                    gainDb[i] = double.NaN;
+                                    tabProgress?.Report(1);
+                                    return;
+                                }
+
+                                integratedBefore[i] = integrated;
+                                gainDb[i] = WaveformGainAnalyzer.SnapGainDb(targetLufs - integrated);
+                                if (WaveformGainAnalyzer.IsNoOp(gainDb[i]))
                                 {
                                     tabProgress?.Report(1);
                                     return;
@@ -377,11 +394,9 @@ public partial class MainWindow
                                 commands[i] = ProcessEdits.Gain(
                                     document,
                                     TabBatchRange(document),
-                                    db,
-                                    channelMask: mask,
+                                    gainDb[i],
+                                    channelMask: TabBatchEditMask(session),
                                     progress: ScaleBusyProgress(tabProgress, 0.8, 0.99));
-                                integratedBefore[i] = integrated;
-                                gainDb[i] = db;
                                 tabProgress?.Report(0.99);
                             }
                             catch (Exception ex)
@@ -1866,17 +1881,18 @@ public partial class MainWindow
                             });
                         },
                         TaskScheduler.Default);
-            });
+            },
+            showPreserveBalance: IsLayerMusicCheckerActive);
 
         if (!result.Accepted)
         {
             return;
         }
 
-        ApplyNormalize(result.Targets);
+        ApplyNormalize(result.Targets, result.PreserveBalance);
     }
 
-    private void ApplyNormalize(NormalizeTargets targets)
+    private void ApplyNormalize(NormalizeTargets targets, bool preserveBalance = false)
     {
         if (RejectOutsideFadeToolAction() || IsUiBusy)
         {
@@ -1896,6 +1912,13 @@ public partial class MainWindow
             targets.RmsDb,
             targets.Lufs);
         var toast = UiStrings.FormatNormalizeToast(targets.Mode, targetDb);
+
+        // F3 でバランス維持：Vol. 付きミックス計測から共通ゲインを全レーンへ適用。
+        if (IsLayerMusicCheckerActive && preserveBalance && HasBatchEditTargets)
+        {
+            _ = ApplyLayerMusicBalanceNormalizeAsync(targets.Mode, targetDb, toast);
+            return;
+        }
 
         // タブ／プレイリスト選択中はファイル全体を一括ノーマライズする（選択範囲は見ない）。
         if (TryRunBatchEdit(
@@ -1946,6 +1969,109 @@ public partial class MainWindow
 
         AfterTransform();
         ShowEditAppliedToast(toast);
+    }
+
+    /// <summary>
+    /// F3: Vol. 付き全レーンミックスの Peak／RMS／LKFS から共通ゲインを決め、相対レベルを保ったままノーマライズする。
+    /// </summary>
+    private async Task ApplyLayerMusicBalanceNormalizeAsync(
+        NormalizeMode mode,
+        double targetDb,
+        string toast)
+    {
+        var targets = ResolveLayerMusicEditTargets();
+        if (targets.Length == 0 || IsUiBusy)
+        {
+            return;
+        }
+
+        Exception? error = null;
+        var sharedGain = 0d;
+        var hasGain = false;
+        _tabBatchEditBusy = true;
+        RefreshExportEnabled();
+        try
+        {
+            StopPlaybackForEdit();
+            ShowBusyGlass(UiStrings.OverlayApplySelected);
+            var mixRange = ResolveLayerMusicMixRange();
+            await Task.Run(() =>
+            {
+                hasGain = LayerMusicBalanceGain.TryMixGainDb(
+                    _layerMixer,
+                    mixRange,
+                    mode,
+                    targetDb,
+                    out sharedGain,
+                    out _);
+            }).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            error = ex;
+        }
+        finally
+        {
+            _tabBatchEditBusy = false;
+            RefreshExportEnabled();
+        }
+
+        if (error is not null || !IsLoaded)
+        {
+            _busyGlass.HideOverlay();
+            if (error is not null && IsLoaded)
+            {
+                OwnerCenteredMessageBox.Show(
+                    this,
+                    error.Message,
+                    UiStrings.AppName,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+
+            return;
+        }
+
+        if (!hasGain)
+        {
+            _busyGlass.BeginFadeOut();
+            return;
+        }
+
+        await RunBatchEditAsync(
+            targets,
+            UiStrings.OverlayApplySelected,
+            (session, progress) =>
+            {
+                if (session.Document.FrameCount == 0)
+                {
+                    return null;
+                }
+
+                return ProcessEdits.Gain(
+                    session.Document,
+                    TabBatchRange(session.Document),
+                    sharedGain,
+                    channelMask: TabBatchEditMask(session),
+                    progress: progress);
+            },
+            saveAfter: false,
+            ensurePcm: false,
+            warnIfSkipped: true,
+            appliedToast: toast).ConfigureAwait(true);
+    }
+
+    /// <summary>F3 の Vol. 付きミックス計測用の範囲（選択があればそれ、無ければ持ち込み尺）。</summary>
+    private WaveSelection ResolveLayerMusicMixRange()
+    {
+        var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+        if (timeline <= 0)
+        {
+            return WaveSelection.Empty;
+        }
+
+        var selection = LayerMusicChecker.PreviewSelection.Clamp(timeline);
+        return selection.IsEmpty ? new WaveSelection(0, timeline) : selection;
     }
 
     private void ApplyReverse()
@@ -4065,7 +4191,16 @@ public partial class MainWindow
         Waveform.PruneMarkerSelection();
         Waveform.InvalidateSpectrogramCache();
         Waveform.Refresh();
-        LoudnessMeter.RefreshOffline();
+        // F3 は Document 無しの Vol. 付きミックス停止表示。RefreshOffline では測り直されない。
+        if (IsLayerMusicCheckerActive)
+        {
+            ScheduleLayerMusicStoppedLoudness(immediate: true);
+        }
+        else
+        {
+            LoudnessMeter.RefreshOffline();
+        }
+
         Overview.SetSelectedMarkerFrames(Waveform.SelectedMarkerFrames);
         Overview.Refresh();
         SyncViewChrome();

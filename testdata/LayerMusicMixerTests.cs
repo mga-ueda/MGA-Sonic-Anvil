@@ -49,6 +49,27 @@ public sealed class LayerMusicMixerTests
     }
 
     [Fact]
+    public void MixRangeInterleaved_IgnoresMinMuteSolo_ButAppliesVol()
+    {
+        var a = MakeDoc(frames: 8, fill: 0.25f);
+        var b = MakeDoc(frames: 8, fill: 0.5f);
+        var mixer = new LayerMusicMixer();
+        mixer.Bind([a, b]);
+        // Bind 後スロット1は MIN。ミュートしてもミックスには含める。Vol. は反映。
+        mixer.SetMute(0, true);
+        mixer.SetSolo(1, true);
+        mixer.SetBalance(1, 0.5f);
+
+        var mixed = mixer.MixRangeInterleaved(new WaveSelection(0, 8));
+        Assert.NotNull(mixed);
+        Assert.Equal(16, mixed!.Length);
+        // 0.25 + 0.5*0.5 = 0.5
+        Assert.Equal(0.5f, mixed[0], 3);
+        Assert.Equal(0.5f, mixed[1], 3);
+        Assert.Equal(0.5f, mixer.VolumeForDocument(b), 5);
+    }
+
+    [Fact]
     public void MixFrame_RespectsMuteSoloAndPracticalGain()
     {
         var a = MakeDoc(frames: 8, fill: 1f);

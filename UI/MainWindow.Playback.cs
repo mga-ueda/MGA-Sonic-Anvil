@@ -1203,7 +1203,16 @@ public partial class MainWindow
         BeginMeterRelease();
         // 再生中 Tick は止まっているので、停止時に波形全体のオフライン計測へ戻す。
         // センターロックはここでは外さない。オフは Z／メニュー／再生中の中央ボタンだけ。
-        LoudnessMeter.RefreshOffline();
+        // F3 は直近のライブ値を残し、Vol. 付きミックス計測は背景で更新する（MAX／MIN／S／M は見ない）。
+        if (IsLayerMusicCheckerActive)
+        {
+            LoudnessMeter.HoldLiveAsOffline();
+            ScheduleLayerMusicStoppedLoudness(immediate: true);
+        }
+        else
+        {
+            LoudnessMeter.RefreshOffline();
+        }
     }
 
     /// <summary>停止して再生開始位置へ戻す。<see cref="HaltPlaybackToStart"/> の別名。</summary>

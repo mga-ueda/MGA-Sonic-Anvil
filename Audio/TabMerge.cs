@@ -30,7 +30,8 @@ internal static class TabMerge
         IReadOnlyList<AudioDocument> sources,
         out BounceClipInfo clip,
         IProgress<double>? progress = null,
-        IReadOnlyList<string>? names = null)
+        IReadOnlyList<string>? names = null,
+        IReadOnlyList<float>? gains = null)
     {
         ArgumentNullException.ThrowIfNull(sources);
         if (sources.Count == 0)
@@ -55,11 +56,28 @@ internal static class TabMerge
         }
 
         var interleaved = new float[checked(maxFrames * destChannels)];
-        foreach (var chunk in chunks)
+        for (var i = 0; i < chunks.Length; i++)
         {
-            for (var s = 0; s < chunk.Length; s++)
+            var chunk = chunks[i];
+            var gain = gains is null || i >= gains.Count ? 1f : gains[i];
+            if (!(gain > 0f) || !float.IsFinite(gain))
             {
-                interleaved[s] += chunk[s];
+                continue;
+            }
+
+            if (gain == 1f)
+            {
+                for (var s = 0; s < chunk.Length; s++)
+                {
+                    interleaved[s] += chunk[s];
+                }
+            }
+            else
+            {
+                for (var s = 0; s < chunk.Length; s++)
+                {
+                    interleaved[s] += chunk[s] * gain;
+                }
             }
         }
 

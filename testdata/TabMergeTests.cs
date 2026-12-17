@@ -28,6 +28,19 @@ public sealed class TabMergeTests
     }
 
     [Fact]
+    public void Mix_AppliesPerSourceGains()
+    {
+        var first = Document([1f, 1f], channels: 2);
+        var second = Document([1f, 1f], channels: 2);
+
+        var merged = TabMerge.Mix([first, second], out _, gains: [1f, 0.5f]);
+
+        Assert.Equal(1, merged.FrameCount);
+        Assert.Equal(1.5f, merged.Interleaved[0], 5);
+        Assert.Equal(1.5f, merged.Interleaved[1], 5);
+    }
+
+    [Fact]
     public void Mix_LengthIsLongestTab()
     {
         var shortDoc = Document([1f, 1f], channels: 2);

@@ -978,13 +978,13 @@ internal static class WaveformContextMenuBuilder
             SingleFileOnly(m) && m.CanEdit && m.AllowsRegionsAndLoops && !m.LibraryMaximized),
         WaveMenuSeparatorEntry.Instance,
         Cmd(
-            m.LibraryMaximized
-                ? (m.HasMultipleSelectedTabs
+            m.LibraryMaximized || m.LayerMusic
+                ? (m.HasMultipleSelectedTabs || m.LayerMusic
                     ? UiStrings.LibraryMenuMatchLoudnessSelected
                     : UiStrings.LibraryMenuMatchLoudness)
                 : (m.HasSelectedTabs ? UiStrings.WaveMenuVolumeSelected : UiStrings.WaveMenuVolume),
             WaveMenuCommand.Volume,
-            MenuGestures.Volume,
+            m.LibraryMaximized || m.LayerMusic ? MenuGestures.VolumePlayer : MenuGestures.Volume,
             CanEditOpenFile(m)),
         Cmd(
             m.HasSelectedTabs ? UiStrings.WaveMenuDetectSilenceSelected : UiStrings.WaveMenuDetectSilence,

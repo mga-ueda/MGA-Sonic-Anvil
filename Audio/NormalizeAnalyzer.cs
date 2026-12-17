@@ -103,6 +103,18 @@ internal static class NormalizeAnalyzer
         WaveformGainReading current,
         NormalizeMode mode,
         double targetDb,
+        out double gainDb) =>
+        TryRequiredGainDb(current, mode, targetDb, out gainDb)
+        && !WaveformGainAnalyzer.IsNoOp(gainDb);
+
+    /// <summary>
+    /// 計測できるならターゲットへ必要なゲインを返す（実質 0 dB でも true）。
+    /// F3 のバランス維持でミックス計測から共通ゲインを決めるときに使う。
+    /// </summary>
+    public static bool TryRequiredGainDb(
+        WaveformGainReading current,
+        NormalizeMode mode,
+        double targetDb,
         out double gainDb)
     {
         gainDb = 0;
@@ -114,7 +126,17 @@ internal static class NormalizeAnalyzer
             }
 
             var peak = WaveformGainAnalyzer.LinearFromDb(current.PeakDb);
-            return TryPeakLinearGain(peak, targetDb, out gainDb);
+            if (!(peak > 1e-8))
+            {
+                return false;
+            }
+
+            var target = Math.Pow(10d, SnapLevelDb(targetDb) / 20d);
+            var linear = target / peak;
+            gainDb = Math.Abs(linear - 1d) < 1e-6
+                ? 0
+                : 20d * Math.Log10(linear);
+            return double.IsFinite(gainDb);
         }
 
         var currentDb = mode == NormalizeMode.Rms ? current.RmsDb : current.IntegratedLufs;
@@ -123,11 +145,11 @@ internal static class NormalizeAnalyzer
             return false;
         }
 
-        var target = mode == NormalizeMode.Loudness
+        var snappedTarget = mode == NormalizeMode.Loudness
             ? SnapLufs(targetDb)
             : SnapLevelDb(targetDb);
-        gainDb = WaveformGainAnalyzer.SnapGainDb(target - currentDb);
-        return !WaveformGainAnalyzer.IsNoOp(gainDb);
+        gainDb = WaveformGainAnalyzer.SnapGainDb(snappedTarget - currentDb);
+        return true;
     }
 
     /// <summary>Peak は Sound Forge 互換で線形比（ゲイン dB の 0.1 丸めはしない）。</summary>

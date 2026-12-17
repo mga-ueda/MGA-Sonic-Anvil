@@ -1613,6 +1613,8 @@ internal static partial class UiStrings
     public static string LabelDb => Get("dB", "dB");
     public static string LabelSilentSkipFloorNote => Get("（谷の平均）", "(avg. floor)");
     public static string LabelLoudnessTarget => Get("ラウドネスターゲット", "Loudness Target");
+    /// <summary>F3 ノーマライズ。オン＝Vol. 付き全レーンミックスの Peak／RMS／LKFS から共通ゲイン。</summary>
+    public static string LabelPreserveLaneBalance => Get("バランスを保つ(_B)", "Preserve _balance");
     public static string ErrorLoudnessTargetRange => Get(
         "ラウドネスターゲットは -70 から 0 の LKFS で入力してください。",
         "Enter a loudness target between -70 and 0 LKFS.");

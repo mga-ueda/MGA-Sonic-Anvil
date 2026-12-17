@@ -8,7 +8,9 @@ using MgaSonicAnvil.Domain;
 
 namespace MgaSonicAnvil.UI;
 
-internal readonly record struct MatchLoudnessTargetResult(bool Accepted, double TargetLufs);
+internal readonly record struct MatchLoudnessTargetResult(
+    bool Accepted,
+    double TargetLufs);
 
 /// <summary>
 /// ラウドネス揃えの簡易調整。既定ターゲットを上下／ホイールで 0.1／1 LKFS 刻み変更。
@@ -27,16 +29,24 @@ internal sealed class MatchLoudnessTargetWindow : Window
         double initialTargetLufs,
         bool saveAfter)
     {
-        var dialog = new MatchLoudnessTargetWindow(fileCount, initialTargetLufs, saveAfter)
+        var dialog = new MatchLoudnessTargetWindow(
+            fileCount,
+            initialTargetLufs,
+            saveAfter)
         {
             Owner = owner,
         };
         WindowPaintReveal.EnsureRevealedForDialog(owner);
         AcrylicDialogChrome.ShowDialog(dialog);
-        return new MatchLoudnessTargetResult(dialog._accepted, dialog.TargetLufs);
+        return new MatchLoudnessTargetResult(
+            dialog._accepted,
+            dialog.TargetLufs);
     }
 
-    private MatchLoudnessTargetWindow(int fileCount, double initialTargetLufs, bool saveAfter)
+    private MatchLoudnessTargetWindow(
+        int fileCount,
+        double initialTargetLufs,
+        bool saveAfter)
     {
         Title = UiStrings.LabelLoudnessTarget;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

@@ -1267,7 +1267,7 @@ public partial class MainWindow
             CanCloseOtherTabs = hasDoc && !busy && !recording && _sessions.Count > 1,
             CanCloseTabsToRight = CanCloseTabsFromActive(rightSide: true, hasDoc, busy, recording),
             CanCloseTabsToLeft = CanCloseTabsFromActive(rightSide: false, hasDoc, busy, recording),
-            CanMergeTabs = !browsePreview && !layerMusic && CanMergeSelectedTabs(),
+            CanMergeTabs = !browsePreview && CanMergeSelectedTabs(),
             CanBounce = !browsePreview && !layerMusic && CanBounceSelectedVstInserts(),
             HasSelectedTabs = browsePreview
                 ? false
