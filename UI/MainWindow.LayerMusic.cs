@@ -741,12 +741,14 @@ public partial class MainWindow
         Overview.SeekTrailSource = null;
         Overview.Document = doc;
         SyncLayerMusicOverviewView();
+        SyncLayerMusicOverviewSelection();
         SyncLayerMusicOverviewPlayhead(_player.CursorFrame);
     }
 
     private void ClearLayerMusicOverview()
     {
         Overview.ClearPlayheadOverride();
+        Overview.SetSelectionOverride(null);
         Overview.SeekTrailSource = Waveform;
         if (!IsLayerMusicCheckerActive)
         {
@@ -792,7 +794,18 @@ public partial class MainWindow
         // 全プレビューを選択扱いにすると MarkerSelectedBorderBrush（シアン）になる。
         // F3 はエディタ未選択相当のまま MarkerBrush（橙）で描く。
         Overview.SetSelectedMarkerFrames(null);
+        SyncLayerMusicOverviewSelection();
         // SetView／SetSelectedMarkerFrames が Invalidate 済み。Refresh の二重再描画はしない。
+    }
+
+    private void SyncLayerMusicOverviewSelection()
+    {
+        if (!IsLayerMusicCheckerActive)
+        {
+            return;
+        }
+
+        Overview.SetSelectionOverride(LayerMusicChecker.PreviewSelection);
     }
 
     private void SyncLayerMusicOverviewPlayhead(long frame)
@@ -1423,6 +1436,7 @@ public partial class MainWindow
 
         _layerMusicMarkerDivide = null;
         RefreshTransportCommandsEnabled();
+        SyncLayerMusicOverviewSelection();
         if (LayerMusicChecker.PreviewSelection.IsEmpty)
         {
             _layerMusicLoopConfirm = false;

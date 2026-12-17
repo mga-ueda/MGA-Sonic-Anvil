@@ -3,6 +3,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using MgaSonicAnvil.Audio;
+using MgaSonicAnvil.Domain;
 
 namespace MgaSonicAnvil.UI;
 
@@ -23,6 +24,8 @@ internal sealed class OverviewView : FrameworkElement
     private int _waveBgra;
     private int _zeroBgra;
     private HashSet<long>? _selectedMarkerFrames;
+    /// <summary>F3 など Document.Selection 以外の時間選択。null でドキュメント側。</summary>
+    private WaveSelection? _selectionOverride;
     private long _exitPlayheadFrame = -1;
     /// <summary>F3 など SeekTrailSource を使わないときの再生ヘッド。null で通常経路。</summary>
     private long? _playheadOverride;
@@ -74,6 +77,7 @@ internal sealed class OverviewView : FrameworkElement
             _viewStart = 0;
             _viewSpan = value?.FrameCount ?? 1;
             _selectedMarkerFrames = null;
+            _selectionOverride = null;
             _exitPlayheadFrame = -1;
             _waveDirty = true;
             InvalidateVisual();
@@ -363,18 +367,45 @@ internal sealed class OverviewView : FrameworkElement
         return new Rect(x, 0, w, ActualHeight);
     }
 
+    /// <summary>
+    /// 全体ビューの反転選択。null でドキュメントの Selection に戻す。
+    /// </summary>
+    public void SetSelectionOverride(WaveSelection? selection)
+    {
+        if (_selectionOverride is { } current
+            && selection is { } next
+            && current.StartFrame == next.StartFrame
+            && current.EndFrame == next.EndFrame
+            && current.IsEmpty == next.IsEmpty)
+        {
+            return;
+        }
+
+        if (_selectionOverride is null && selection is null)
+        {
+            return;
+        }
+
+        _selectionOverride = selection;
+        InvalidateVisual();
+    }
+
+    private WaveSelection ResolvedSelection =>
+        _selectionOverride ?? _document?.Selection ?? WaveSelection.Empty;
+
     private void DrawInvertedSelection(DrawingContext dc, Rect bounds)
     {
+        var selection = ResolvedSelection;
         if (_document is null
-            || _document.Selection.IsEmpty
+            || selection.IsEmpty
             || _document.FrameCount <= 0)
         {
             return;
         }
 
         var frames = (double)_document.FrameCount;
-        var x0 = _document.Selection.StartFrame / frames * bounds.Width;
-        var x1 = _document.Selection.EndFrame / frames * bounds.Width;
+        var x0 = selection.StartFrame / frames * bounds.Width;
+        var x1 = selection.EndFrame / frames * bounds.Width;
         if (x1 < 0 || x0 > bounds.Width)
         {
             return;
