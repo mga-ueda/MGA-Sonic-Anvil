@@ -604,7 +604,7 @@ public sealed class WaveformContextMenuTests
         Assert.False(Find(tree, WaveMenuCommand.Undo)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.FadeIn)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.FadeOut)?.Enabled);
-        Assert.True(Find(tree, WaveMenuCommand.InsertSilence)?.Enabled);
+        Assert.Null(Find(tree, WaveMenuCommand.InsertSilence));
         Assert.True(Find(tree, WaveMenuCommand.DetectSilence)?.Enabled);
         Assert.False(Find(tree, WaveMenuCommand.FadeAround)?.Enabled);
         Assert.True(Find(tree, WaveMenuCommand.AddMarker)?.Enabled);
@@ -648,7 +648,7 @@ public sealed class WaveformContextMenuTests
         Assert.True(string.IsNullOrEmpty(Find(tree, WaveMenuCommand.SampleRate)?.Gesture));
         Assert.True(string.IsNullOrEmpty(Find(tree, WaveMenuCommand.BitDepth)?.Gesture));
         Assert.True(string.IsNullOrEmpty(Find(tree, WaveMenuCommand.Channels)?.Gesture));
-        Assert.True(string.IsNullOrEmpty(Find(tree, WaveMenuCommand.InsertSilence)?.Gesture));
+        Assert.Null(Find(tree, WaveMenuCommand.InsertSilence));
         Assert.True(string.IsNullOrEmpty(Find(tree, WaveMenuCommand.DetectSilence)?.Gesture));
         Assert.Equal("Ctrl+Shift+X", Find(tree, WaveMenuCommand.MergeTabs)?.Gesture);
         var mp3Only = WaveformContextMenuBuilder.Build(new WaveformContextMenuModel
@@ -695,7 +695,7 @@ public sealed class WaveformContextMenuTests
         });
         Assert.False(Find(tree, WaveMenuCommand.FadeIn)?.Enabled);
         Assert.False(Find(tree, WaveMenuCommand.FadeOut)?.Enabled);
-        Assert.False(Find(tree, WaveMenuCommand.InsertSilence)?.Enabled);
+        Assert.Null(Find(tree, WaveMenuCommand.InsertSilence));
         Assert.False(Find(tree, WaveMenuCommand.DetectSilence)?.Enabled);
         Assert.False(Find(tree, WaveMenuCommand.Volume)?.Enabled);
         Assert.False(Find(tree, WaveMenuCommand.Normalize)?.Enabled);

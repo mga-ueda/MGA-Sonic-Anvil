@@ -729,6 +729,7 @@ public sealed class TransportToolbarSettingsTests
         Assert.True(bounce);
         Assert.True(TransportBar.TryMenuEnabled(player, TransportCommand.Cut, playerMode: true, out var cut));
         Assert.False(cut);
+        Assert.False(TransportBar.TryMenuEnabled(player, TransportCommand.InsertSilence, playerMode: true, out _));
         Assert.True(TransportBar.TryMenuEnabled(player, TransportCommand.Save, playerMode: true, out var save));
         Assert.False(save);
         Assert.True(TransportBar.TryMenuEnabled(player, TransportCommand.SaveAs, playerMode: true, out var saveAs));
@@ -759,8 +760,7 @@ public sealed class TransportToolbarSettingsTests
         Assert.False(emptyVolume);
         Assert.True(TransportBar.TryMenuEnabled(emptyPlaylist, TransportCommand.SampleRate, playerMode: true, out var emptyRate));
         Assert.False(emptyRate);
-        Assert.True(TransportBar.TryMenuEnabled(emptyPlaylist, TransportCommand.InsertSilence, playerMode: true, out var emptySilence));
-        Assert.False(emptySilence);
+        Assert.False(TransportBar.TryMenuEnabled(emptyPlaylist, TransportCommand.InsertSilence, playerMode: true, out _));
         Assert.True(TransportBar.TryMenuEnabled(emptyPlaylist, TransportCommand.AddMarker, playerMode: true, out var emptyMarker));
         Assert.False(emptyMarker);
         Assert.True(TransportBar.TryMenuEnabled(emptyPlaylist, TransportCommand.Open, playerMode: true, out var emptyOpen));

@@ -2302,6 +2302,28 @@ public sealed class LibraryBrowserSelectionTests
             Assert.Equal(UiStrings.WaveMenuSelectSameExtension, (string)((MenuItem)listPlaylist.Items[^1]).Header);
             Assert.Equal(MenuGestures.PitchUp, listPlayback.Items.OfType<MenuItem>()
                 .First(item => item.InputGestureText == MenuGestures.PitchUp).InputGestureText);
+            // 編集はプレイリスト操作だけ。波形編集と無音挿入は出さない。
+            Assert.Equal(
+            [
+                UiStrings.LibraryMenuCopy,
+                UiStrings.LibraryMenuCut,
+                UiStrings.LibraryMenuPaste,
+                UiStrings.LibraryMenuRename,
+                UiStrings.LibraryMenuDelete,
+            ],
+            listEdit.Items.OfType<MenuItem>().Take(5).Select(item => (string)item.Header).ToArray());
+            Assert.DoesNotContain(
+                UiStrings.WaveMenuUndoSelected,
+                listEdit.Items.OfType<MenuItem>().Select(item => (string)item.Header));
+            Assert.DoesNotContain(
+                UiStrings.WaveMenuInsertSilenceSelected,
+                listEdit.Items.OfType<MenuItem>().Select(item => (string)item.Header));
+            Assert.DoesNotContain(
+                UiStrings.WaveMenuInsertSilence,
+                listEdit.Items.OfType<MenuItem>().Select(item => (string)item.Header));
+            Assert.DoesNotContain(
+                UiStrings.WaveMenuHistory,
+                listEdit.Items.OfType<MenuItem>().Select(item => (string)item.Header));
             // 編集末尾はシェル操作＋プレイリストからクリア。
             Assert.Equal(UiStrings.LibraryMenuClearFromPlaylist, (string)((MenuItem)listEdit.Items[^1]).Header);
             Assert.Equal(MenuGestures.Delete, ((MenuItem)listEdit.Items[^1]).InputGestureText);

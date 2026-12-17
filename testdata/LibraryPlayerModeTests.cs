@@ -77,7 +77,7 @@ public sealed class LibraryPlayerModeTests
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.ExportByRegions));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.FadeIn));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.FadeOut));
-        Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.InsertSilence));
+        Assert.True(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.InsertSilence));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.DetectSilence));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.PlaybackPitchUp));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.PlaybackPitchDown));
@@ -335,6 +335,7 @@ public sealed class LibraryPlayerModeTests
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.FadeIn));
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.FadeOut));
         Assert.True(LibraryPlayerMode.BlocksTransport(TransportCommand.FadeAround));
+        Assert.True(LibraryPlayerMode.BlocksTransport(TransportCommand.InsertSilence));
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.Normalize));
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.Volume));
         Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.Pitch));
