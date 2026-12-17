@@ -196,6 +196,9 @@ internal partial class LayerMusicCheckerView : UserControl
     /// </summary>
     public Func<long[], bool, bool, WaveSelection, long, long>? ApplyTimelineDragDelta { get; set; }
 
+    /// <summary>再生ヘッドのフレーム。メニューバー「この位置」の基準。</summary>
+    public long PlayheadFrame => FrameFromRatio(_playRatio);
+
     /// <summary>共有ビュー窓の先頭フレーム（全レーン波形／タイムレーン／オーバーレイで共通）。</summary>
     public double ViewStart => _viewStart;
 

@@ -943,8 +943,15 @@ public partial class MainWindow
     }
 
     /// <summary>メニューバーはクリック位置が無いので再生ヘッド基準（キーボード右クリックと同趣旨）。</summary>
-    private WaveformContextHit CaptureMenuBarHit() =>
-        Waveform.CaptureContextHitAtPlayhead();
+    private WaveformContextHit CaptureMenuBarHit()
+    {
+        if (IsLayerMusicCheckerActive)
+        {
+            return new WaveformContextHit { Frame = LayerMusicChecker.PlayheadFrame };
+        }
+
+        return Waveform.CaptureContextHitAtPlayhead();
+    }
 
     private void OpenWaveformContextMenu(WaveformContextHit hit)
     {
@@ -1033,15 +1040,25 @@ public partial class MainWindow
             return true;
         }
 
+        if (IsLayerMusicCheckerActive)
+        {
+            LayerMusicChecker_ContextMenuRequested(this, LayerMusicChecker.PlayheadFrame);
+            return true;
+        }
+
         return Waveform.TryRequestContextMenuFromKeyboard();
     }
 
     private void OpenOverviewContextMenu(double x)
     {
-        OpenWaveformContextMenu(new WaveformContextHit
+        var frame = (long)Math.Round(Overview.FrameAt(x));
+        if (IsLayerMusicCheckerActive)
         {
-            Frame = (long)Math.Round(Overview.FrameAt(x)),
-        });
+            LayerMusicChecker_ContextMenuRequested(this, frame);
+            return;
+        }
+
+        OpenWaveformContextMenu(new WaveformContextHit { Frame = frame });
     }
 
     private bool TryOpenTabContextMenuUnderPointer()
@@ -1416,6 +1433,21 @@ public partial class MainWindow
 
     private void PlayFromFrame(long frame)
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            SeekLayerMusicToFrame(frame);
+            if (!IsPlaybackActive())
+            {
+                RememberLayerMusicPlaybackStart(frame);
+                PrepareLayerMusicAt(frame);
+                _player.Play();
+                Transport.SetPlaying(true);
+                StartMeterRendering();
+            }
+
+            return;
+        }
+
         if (_document is null)
         {
             return;

@@ -64,7 +64,15 @@ public partial class MainWindow
                 PlayFromFrame(_waveMenuHit.Frame);
                 break;
             case WaveMenuCommand.SeekHere:
-                SeekFrame(_waveMenuHit.Frame);
+                if (IsLayerMusicCheckerActive)
+                {
+                    SeekLayerMusicToFrame(_waveMenuHit.Frame);
+                }
+                else
+                {
+                    SeekFrame(_waveMenuHit.Frame);
+                }
+
                 break;
             case WaveMenuCommand.AddMarkerHere:
                 if (IsLibraryMaximized)
@@ -82,7 +90,15 @@ public partial class MainWindow
 
                 break;
             case WaveMenuCommand.SelectSpanHere:
-                Waveform.SelectSpanAt(_waveMenuHit.Frame);
+                if (IsLayerMusicCheckerActive)
+                {
+                    LayerMusicChecker.SelectSpanAtFrame(_waveMenuHit.Frame);
+                }
+                else
+                {
+                    Waveform.SelectSpanAt(_waveMenuHit.Frame);
+                }
+
                 break;
             case WaveMenuCommand.Undo:
                 UndoEdit();
