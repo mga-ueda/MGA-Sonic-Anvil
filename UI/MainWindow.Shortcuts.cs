@@ -4156,7 +4156,12 @@ public partial class MainWindow
                 ToggleTransportPlayPause();
                 break;
             case LibraryNumpadCommand.Restart:
-                if (IsLibraryMaximized)
+                if (IsLayerMusicCheckerActive)
+                {
+                    // 単一文書の StartPlayback だと Bind がレイヤーを外し 1 本めだけ鳴る。
+                    StartLayerMusicPlaybackAt(0);
+                }
+                else if (IsLibraryMaximized)
                 {
                     RestartLibraryTrack();
                 }

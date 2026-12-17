@@ -2529,6 +2529,33 @@ public partial class MainWindow
         SeekLayerMusicByFrames((long)Math.Round(deltaSeconds * rate));
     }
 
+    /// <summary>
+    /// 指定フレームからレイヤーミックスを再生する。
+    /// テンキー 5／Alt+Enter などが単一文書の <c>StartPlayback</c> に落ちると
+    /// <c>Bind</c> がレイヤーを外し 1 本めだけ鳴るため、必ずこちらを使う。
+    /// </summary>
+    private void StartLayerMusicPlaybackAt(long frame)
+    {
+        if (!IsLayerMusicCheckerActive)
+        {
+            return;
+        }
+
+        var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+        frame = Math.Clamp(frame, 0, Math.Max(0, timeline - 1));
+        RememberLayerMusicPlaybackStart(frame);
+        if (IsPlaybackActive() && _player.HasLayerMixer)
+        {
+            SeekLayerMusicToFrame(frame);
+            return;
+        }
+
+        PrepareLayerMusicAt(frame);
+        _player.Play();
+        Transport.SetPlaying(true);
+        StartMeterRendering();
+    }
+
     /// <summary>エディタの Ctrl+Space 相当。現在位置の 3 秒前から再生。</summary>
     private void StartLayerMusicPrerollPlayback()
     {
@@ -2546,11 +2573,7 @@ public partial class MainWindow
             return;
         }
 
-        RememberLayerMusicPlaybackStart(frame);
-        PrepareLayerMusicAt(frame);
-        _player.Play();
-        Transport.SetPlaying(true);
-        StartMeterRendering();
+        StartLayerMusicPlaybackAt(frame);
     }
 
     /// <summary>時間欄の Enter／Esc 後。エディタは波形、F3 はチェッカーへ戻す。</summary>

@@ -284,7 +284,15 @@ public partial class MainWindow
                 PausePlaybackHere();
                 break;
             case WaveMenuCommand.Preroll:
-                StartPrerollPlayback();
+                if (IsLayerMusicCheckerActive)
+                {
+                    StartLayerMusicPrerollPlayback();
+                }
+                else
+                {
+                    StartPrerollPlayback();
+                }
+
                 break;
             case WaveMenuCommand.Restart:
                 RestartFromLastPlaybackStart();

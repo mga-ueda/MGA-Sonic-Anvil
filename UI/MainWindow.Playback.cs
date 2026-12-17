@@ -920,6 +920,12 @@ public partial class MainWindow
 
     private void RestartFromLastPlaybackStart()
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            StartLayerMusicPlaybackAt(_lastPlaybackStart);
+            return;
+        }
+
         if (_document is null)
         {
             return;
