@@ -79,7 +79,7 @@ internal sealed class LicenseNoticesWindow : Window
         root.Children.Add(ok);
         AcrylicDialogChrome.SetBody(this, root, new Thickness(24, 8, 24, 18));
 
-        AppDialogKeys.Attach(this, Close);
+        AppDialogKeys.Attach(this, Close, closeOnEscape: true);
         Loaded += (_, _) => ok.Focus();
     }
 

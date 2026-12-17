@@ -323,7 +323,7 @@ internal sealed class SilenceDetectDialog : Window
         scopeRow.Children.Add(_entireRadio);
 
         _applyButton = CreateButton(UiStrings.ButtonOkMnemonic, accept: true, accent: true, isDefault: true);
-        var cancel = CreateButton(UiStrings.ButtonCancelMnemonic, accept: false);
+        var cancel = CreateButton(UiStrings.ButtonCancelMnemonic, accept: false, isCancel: true);
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -360,7 +360,7 @@ internal sealed class SilenceDetectDialog : Window
 
         AcrylicDialogChrome.SetBody(this, root, DesignMetrics.AudioPad);
         PreviewMouseLeftButtonDown += OnBlankClickReleaseFieldFocus;
-        AppDialogKeys.Attach(this, () => Close());
+        AppDialogKeys.Attach(this, () => Close(), closeOnEscape: true);
         Closing += (_, _) =>
         {
             _openWheelPreviewTimer.Stop();

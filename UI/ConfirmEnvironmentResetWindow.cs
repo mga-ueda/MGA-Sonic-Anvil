@@ -69,7 +69,7 @@ internal sealed class ConfirmEnvironmentResetWindow : Window
             IsCancel = true,
         };
         ActionButtonLooks.ApplyClear(cancel);
-        AppDialogKeys.PrepareActionButton(cancel);
+        AppDialogKeys.PrepareActionButton(cancel, isCancel: true);
         cancel.Click += (_, _) =>
         {
             Confirmed = false;
@@ -91,11 +91,14 @@ internal sealed class ConfirmEnvironmentResetWindow : Window
         root.Children.Add(buttons);
 
         AcrylicDialogChrome.SetBody(this, root, DesignMetrics.AudioPad);
-        AppDialogKeys.Attach(this, () =>
-        {
-            Confirmed = false;
-            Close();
-        });
+        AppDialogKeys.Attach(
+            this,
+            () =>
+            {
+                Confirmed = false;
+                Close();
+            },
+            closeOnEscape: true);
         OwnerCenteredMessageBox.PlayFor(MessageBoxImage.Warning);
     }
 }

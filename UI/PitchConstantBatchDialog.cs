@@ -44,7 +44,7 @@ internal static class PitchConstantBatchDialog
             Margin = new Thickness(8, 0, 0, 0),
         };
         ActionButtonLooks.ApplyClear(cancel);
-        AppDialogKeys.PrepareActionButton(cancel);
+        AppDialogKeys.PrepareActionButton(cancel, isCancel: true);
         cancel.Click += (_, _) => window.Close();
         var accept = new RoundedButton
         {
@@ -83,7 +83,7 @@ internal static class PitchConstantBatchDialog
         root.Children.Add(box);
         root.Children.Add(buttons);
         AcrylicDialogChrome.SetBody(window, root, DesignMetrics.AudioPad);
-        AppDialogKeys.Attach(window, () => window.Close());
+        AppDialogKeys.Attach(window, () => window.Close(), closeOnEscape: true);
         WindowPaintReveal.EnsureRevealedForDialog(owner);
         AcrylicDialogChrome.ShowDialog(window);
         semitones = chosen;

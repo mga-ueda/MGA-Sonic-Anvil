@@ -47,7 +47,7 @@ internal sealed class NewDocumentWindow : Window
         AudioFormatComboFill.Fill(_rateCombo, _bitsCombo, _layoutCombo, current, _visibleIds, _presets);
 
         var ok = CreateButton(UiStrings.ButtonOkMnemonic, accept: true, accent: true, isDefault: true);
-        var cancel = CreateButton(UiStrings.ButtonCancelMnemonic, accept: false);
+        var cancel = CreateButton(UiStrings.ButtonCancelMnemonic, accept: false, isCancel: true);
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -67,7 +67,7 @@ internal sealed class NewDocumentWindow : Window
             ComboBoxFit.Apply(_bitsCombo);
             ComboBoxFit.Apply(_layoutCombo);
         };
-        AppDialogKeys.Attach(this, Close);
+        AppDialogKeys.Attach(this, Close, closeOnEscape: true);
     }
 
     private void Accept()

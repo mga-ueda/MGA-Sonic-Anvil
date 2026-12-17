@@ -97,7 +97,7 @@ internal sealed class MatchLoudnessTargetWindow : Window
         row.Children.Add(unit);
 
         var ok = CreateButton(UiStrings.ButtonOkMnemonic, accept: true, accent: true, isDefault: true);
-        var cancel = CreateButton(UiStrings.ButtonCancelMnemonic, accept: false);
+        var cancel = CreateButton(UiStrings.ButtonCancelMnemonic, accept: false, isCancel: true);
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -113,7 +113,7 @@ internal sealed class MatchLoudnessTargetWindow : Window
 
         AcrylicDialogChrome.SetBody(this, root, DesignMetrics.AudioPad);
         PickerChrome.ReleaseInputOnBlankClick(this);
-        AppDialogKeys.Attach(this, CancelAndClose);
+        AppDialogKeys.Attach(this, CancelAndClose, closeOnEscape: true);
         PreviewKeyDown += OnWindowPreviewKeyDown;
         Loaded += (_, _) =>
         {

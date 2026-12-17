@@ -638,7 +638,8 @@ internal sealed class SampleRateConvertWindow : Window
             Height = DesignMetrics.AudioDialogButtonHeight,
             Margin = new Thickness(8, 0, 0, 0),
         };
-        AppDialogKeys.PrepareActionButton(button, isDefault, isCancel: !accept);
+        // Esc では閉じない（マニュアルどおり）。キャンセルは Alt+C／Cancel クリック。
+        AppDialogKeys.PrepareActionButton(button, isDefault, isCancel: false);
         if (accent)
         {
             ActionButtonLooks.ApplyAccent(button);

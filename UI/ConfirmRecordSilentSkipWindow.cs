@@ -104,7 +104,10 @@ internal sealed class ConfirmRecordSilentSkipWindow : Window
         Loaded += (_, _) => SyncAddRegionEnabled();
 
         var ok = CreateButton(UiStrings.ButtonOkMnemonic, ConfirmRecordSilentSkipChoice.Record, accent: true, isDefault: true);
-        var cancel = CreateButton(UiStrings.ButtonCancelMnemonic, ConfirmRecordSilentSkipChoice.Cancel);
+        var cancel = CreateButton(
+            UiStrings.ButtonCancelMnemonic,
+            ConfirmRecordSilentSkipChoice.Cancel,
+            isCancel: true);
 
         var buttons = new StackPanel
         {
@@ -121,11 +124,14 @@ internal sealed class ConfirmRecordSilentSkipWindow : Window
         root.Children.Add(buttons);
 
         AcrylicDialogChrome.SetBody(this, root, DesignMetrics.AudioPad);
-        AppDialogKeys.Attach(this, () =>
-        {
-            Choice = ConfirmRecordSilentSkipChoice.Cancel;
-            Close();
-        });
+        AppDialogKeys.Attach(
+            this,
+            () =>
+            {
+                Choice = ConfirmRecordSilentSkipChoice.Cancel;
+                Close();
+            },
+            closeOnEscape: true);
         OwnerCenteredMessageBox.PlayFor(MessageBoxImage.Question);
     }
 

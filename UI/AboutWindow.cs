@@ -134,7 +134,7 @@ internal sealed class AboutWindow : Window
             }
         };
 
-        AppDialogKeys.Attach(this, Close);
+        AppDialogKeys.Attach(this, Close, closeOnEscape: true);
     }
 
     private TextBlock CreateReleasesLink()

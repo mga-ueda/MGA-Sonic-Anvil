@@ -116,7 +116,7 @@ internal sealed class TransportToolbarCustomizeWindow : Window
         ActionButtonLooks.ApplyClear(resetButton);
 
         var ok = CreateDialogButton(UiStrings.ButtonOkMnemonic, accept: true, accent: true, isDefault: true);
-        var cancel = CreateDialogButton(UiStrings.ButtonCancelMnemonic, accept: false);
+        var cancel = CreateDialogButton(UiStrings.ButtonCancelMnemonic, accept: false, isCancel: true);
 
         var midButtons = new StackPanel
         {
@@ -186,7 +186,7 @@ internal sealed class TransportToolbarCustomizeWindow : Window
         root.Children.Add(bottom);
         root.Children.Add(lists);
         AcrylicDialogChrome.SetBody(this, root, DesignMetrics.AudioPad);
-        AppDialogKeys.Attach(this, Close);
+        AppDialogKeys.Attach(this, Close, closeOnEscape: true);
 
         LoadLayout(initial);
         _ready = true;

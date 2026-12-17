@@ -75,7 +75,10 @@ internal sealed class ConfirmSaveWindow : Window
         var discardAll = CreateButton(
             closing ? UiStrings.ButtonDiscardAllAndClose : UiStrings.ButtonDiscardAll,
             ConfirmSaveChoice.DiscardAll);
-        var cancel = CreateButton(UiStrings.ButtonCancelMnemonic, ConfirmSaveChoice.Cancel);
+        var cancel = CreateButton(
+            UiStrings.ButtonCancelMnemonic,
+            ConfirmSaveChoice.Cancel,
+            isCancel: true);
 
         var first = new StackPanel
         {
@@ -101,11 +104,14 @@ internal sealed class ConfirmSaveWindow : Window
         root.Children.Add(second);
 
         AcrylicDialogChrome.SetBody(this, root, DesignMetrics.AudioPad);
-        AppDialogKeys.Attach(this, () =>
-        {
-            Choice = ConfirmSaveChoice.Cancel;
-            Close();
-        });
+        AppDialogKeys.Attach(
+            this,
+            () =>
+            {
+                Choice = ConfirmSaveChoice.Cancel;
+                Close();
+            },
+            closeOnEscape: true);
         // RoundedButton は AccessKeyManager に載らないので、N／S／D を明示で拾う（O／C は AppDialogKeys）。
         PreviewKeyDown += OnChoicePreviewKeyDown;
         OwnerCenteredMessageBox.PlayFor(MessageBoxImage.Question);

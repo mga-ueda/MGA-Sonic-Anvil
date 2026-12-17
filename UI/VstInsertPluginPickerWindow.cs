@@ -110,7 +110,7 @@ internal sealed class VstInsertPluginPickerWindow : Window
         var ok = CreateButton(UiStrings.ButtonOkMnemonic, accent: true, isDefault: true);
         ok.Click += (_, _) => TryAcceptSelected();
         buttons.Children.Add(ok);
-        var cancel = CreateButton(UiStrings.ButtonCancelMnemonic, accent: false);
+        var cancel = CreateButton(UiStrings.ButtonCancelMnemonic, accent: false, isCancel: true);
         cancel.Click += (_, _) => Close();
         buttons.Children.Add(cancel);
 
@@ -135,7 +135,7 @@ internal sealed class VstInsertPluginPickerWindow : Window
         Closed += (_, _) => ClearTypeahead();
         PreviewKeyDown += Window_PreviewKeyDown;
         PreviewTextInput += Window_PreviewTextInput;
-        AppDialogKeys.Attach(this, Close, interceptEscape: TryInterceptEscape);
+        AppDialogKeys.Attach(this, Close, interceptEscape: TryInterceptEscape, closeOnEscape: true);
         // Attach の Loaded がボタンへフォーカスするため、その後で検索窓へ寄せる。
         Loaded += (_, _) => Dispatcher.BeginInvoke(FocusSearchInitial, DispatcherPriority.Input);
     }
