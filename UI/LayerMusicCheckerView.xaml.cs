@@ -2125,6 +2125,8 @@ internal partial class LayerMusicCheckerView : UserControl
             FontWeight = FontWeights.SemiBold,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
+            // クリックでフォーカスが残ると Clear の FocusFill が乗り、M オフでも赤塗りに見える。
+            Focusable = false,
         };
         if (accent)
         {
@@ -2365,6 +2367,8 @@ internal partial class LayerMusicCheckerView : UserControl
         else
         {
             ActionButtonLooks.ApplyClear(chrome.MuteButton);
+            // クリック後フォーカスが残っても、オフの M は塗りなしのままにする。
+            chrome.MuteButton.FocusBackColor = Theme.Get("ClearButtonFillBrush");
         }
         chrome.FadeToast.FontSize = DesignMetrics.LayerMusicFadeToastFontSize;
     }
