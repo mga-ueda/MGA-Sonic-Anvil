@@ -47,6 +47,9 @@ internal partial class LayerMusicCheckerView : UserControl
     private readonly LayerMusicScratchCues _scratch = new();
     private bool _pendingSelectionPrerollJump;
     private const int DragThresholdPx = 3;
+    /// <summary>MIN（フェーダー 0）と同じ波形の濃さ。ミュート／ソロ外もここへ揃える。</summary>
+    internal const double WaveMinOpacity = 0.22;
+    private const double WaveMaxOpacity = 1;
     private readonly TimelineSelectionModel _markerSelection = new();
     private bool _markerDragging;
     private bool _markerDragMoved;
@@ -2199,18 +2202,16 @@ internal partial class LayerMusicCheckerView : UserControl
         }
 
         var audible = !mute && (!anySolo || solo);
-        double opacity;
-        if (!audible)
-        {
-            opacity = 0.18;
-        }
-        else
-        {
-            var gain = LayerMusicMixer.PracticalGain(fader);
-            opacity = 0.22 + (0.78 * Math.Clamp(gain, 0, 1));
-        }
+        _slots[i].Wave.WaveOpacity = WaveOpacityFor(fader, audible);
+    }
 
-        _slots[i].Wave.WaveOpacity = opacity;
+    /// <summary>
+    /// 可聴レーンはフェード音量、無効レーン（ミュート／ソロ外）は MIN と同じ濃さ。
+    /// </summary>
+    internal static double WaveOpacityFor(float fader, bool audible)
+    {
+        var gain = audible ? LayerMusicMixer.PracticalGain(fader) : 0f;
+        return WaveMinOpacity + ((WaveMaxOpacity - WaveMinOpacity) * Math.Clamp(gain, 0, 1));
     }
 
     private void TickFades()
