@@ -2407,7 +2407,9 @@ internal partial class LayerMusicCheckerView : UserControl
         }
 
         _commentEditFrame = marker.Frame;
+        _timeLane?.SetCommentEditFrame(marker.Frame);
         _commentEditor.Text = marker.Comment ?? string.Empty;
+        SyncMarkerCommentEditorRoleFore(_commentEditor);
         PlaceMarkerCommentEditor(marker.Frame);
         _commentEditor.Visibility = Visibility.Visible;
         _commentEditor.Focus();
@@ -2480,6 +2482,13 @@ internal partial class LayerMusicCheckerView : UserControl
         _commentEditor.VerticalAlignment = VerticalAlignment.Top;
     }
 
+    private static void SyncMarkerCommentEditorRoleFore(TextBox editor)
+    {
+        var brushKey = MarkerRolePaint.CommentForeBrushKey(editor.Text);
+        editor.SetResourceReference(Control.ForegroundProperty, brushKey);
+        editor.SetResourceReference(TextBox.CaretBrushProperty, brushKey);
+    }
+
     private TextBox CreateMarkerCommentEditor()
     {
         var editor = new TextBox
@@ -2498,6 +2507,7 @@ internal partial class LayerMusicCheckerView : UserControl
         editor.SetResourceReference(Control.BackgroundProperty, "TimelineWellBackBrush");
         editor.SetResourceReference(Control.BorderBrushProperty, "MarkerBrush");
         editor.SetResourceReference(TextBox.CaretBrushProperty, "PrimaryForeBrush");
+        editor.TextChanged += (_, _) => SyncMarkerCommentEditorRoleFore(editor);
         editor.KeyDown += (_, e) =>
         {
             if (ImeComposition.IsComposing)
@@ -2540,6 +2550,7 @@ internal partial class LayerMusicCheckerView : UserControl
             var text = _commentEditor.Text;
             _commentEditor.Visibility = Visibility.Collapsed;
             _commentEditFrame = -1;
+            _timeLane?.SetCommentEditFrame(-1);
             if (commit && frame >= 0)
             {
                 MarkerCommentCommitted?.Invoke(this, (frame, text.Trim()));

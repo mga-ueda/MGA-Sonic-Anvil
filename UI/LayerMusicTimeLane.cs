@@ -22,6 +22,8 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
     private HashSet<WaveSelection> _selectedRegions = [];
     private bool _loopStartSelected;
     private bool _loopEndSelected;
+    private long _commentEditFrame = -1;
+    private readonly List<Rect> _flagBoxes = [];
 
     public LayerMusicTimeLane()
     {
@@ -96,6 +98,18 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
 
     public void RefreshAppearance() => InvalidateVisual();
 
+    /// <summary>コメント編集中のフレーム。ラベル二重表示を避ける。</summary>
+    public void SetCommentEditFrame(long frame)
+    {
+        if (_commentEditFrame == frame)
+        {
+            return;
+        }
+
+        _commentEditFrame = frame;
+        InvalidateVisual();
+    }
+
     private double ResolvedViewSpan =>
         _viewSpan > 0 ? _viewSpan : Math.Max(1d, _timelineFrames);
 
@@ -136,6 +150,7 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
                 radius);
         }
 
+        _flagBoxes.Clear();
         DrawRegionFlags(dc, markerLane, viewSpan, pixelsPerDip);
         DrawMarkers(dc, markerLane, viewSpan, pixelsPerDip);
         DrawSampleLoopBar(dc, timeLane, viewSpan);
@@ -249,6 +264,21 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
                     selected ? selectedLine : line,
                     new Point(xs, box.Bottom),
                     new Point(xs, lane.Bottom));
+                _flagBoxes.Add(box);
+
+                // 開始旗の右にリージョン名（エディタと同じ）。
+                if (!endPass
+                    && !string.IsNullOrEmpty(region.Name))
+                {
+                    DrawCueLabel(
+                        dc,
+                        lane,
+                        box,
+                        growLeft: false,
+                        region.Name,
+                        selected,
+                        pixelsPerDip);
+                }
             }
         }
     }
@@ -420,7 +450,70 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
                 selected ? selectedLine : line,
                 new Point(xs, box.Bottom),
                 new Point(xs, lane.Bottom));
+            _flagBoxes.Add(box);
+
+            if (marker.Frame == _commentEditFrame
+                || string.IsNullOrEmpty(marker.Comment))
+            {
+                continue;
+            }
+
+            DrawCueLabel(
+                dc,
+                lane,
+                box,
+                growLeft,
+                marker.Comment,
+                selected,
+                pixelsPerDip);
         }
+    }
+
+    private void DrawCueLabel(
+        DrawingContext dc,
+        Rect lane,
+        Rect flagBox,
+        bool growLeft,
+        string text,
+        bool selected,
+        double pixelsPerDip)
+    {
+        var label = new FormattedText(
+            MarkerRolePaint.TruncateComment(text),
+            CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            new Typeface(new FontFamily("Consolas"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
+            10,
+            WpfControlHelpers.FrozenBrush(Theme.Get(MarkerRolePaint.CommentForeBrushKey(text, selected))),
+            pixelsPerDip);
+        const double gap = 2;
+        var x = growLeft
+            ? flagBox.X - gap - label.Width
+            : flagBox.Right + gap;
+        var y = flagBox.Y + Math.Max(0, (flagBox.Height - label.Height) * 0.5);
+        var visible = growLeft
+            ? x + label.Width > lane.X && x < lane.Right
+            : x + label.Width <= lane.Right && x >= lane.X;
+        if (!visible || TextOverlapsFlag(x, label.Width, y, label.Height, flagBox))
+        {
+            return;
+        }
+
+        dc.DrawText(label, new Point(x, y));
+    }
+
+    private bool TextOverlapsFlag(double x, double width, double y, double height, Rect except)
+    {
+        var text = new Rect(x, y, width, height);
+        foreach (var box in _flagBoxes)
+        {
+            if (box != except && box.IntersectsWith(text))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void DrawTimeTicks(DrawingContext dc, Rect lane, double viewSpanFrames, double pixelsPerDip)

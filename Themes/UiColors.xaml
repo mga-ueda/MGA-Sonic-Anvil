@@ -103,6 +103,11 @@
     <SolidColorBrush x:Key="RegionWaveFillLoopBrush" Color="#334A9AE8" />
     <SolidColorBrush x:Key="RegionWaveFillExitBrush" Color="#33E85858" />
     <SolidColorBrush x:Key="RegionWaveFillExcludedBrush" Color="#33686870" />
+    <!-- コメント／リージョン名の役割文字（下塗りと同 RGB・不透明）。 -->
+    <SolidColorBrush x:Key="MarkerRoleForeAnacrusisBrush" Color="#FF9CCC84" />
+    <SolidColorBrush x:Key="MarkerRoleForeLoopBrush" Color="#FF4A9AE8" />
+    <SolidColorBrush x:Key="MarkerRoleForeExitBrush" Color="#FFE85858" />
+    <SolidColorBrush x:Key="MarkerRoleForeExcludedBrush" Color="#FF686870" />
 
     <SolidColorBrush x:Key="LevelMeterTrackBackBrush" Color="#FF242629" />
     <SolidColorBrush x:Key="LevelMeterTrackBorderBrush" Color="#FF1A221A" />

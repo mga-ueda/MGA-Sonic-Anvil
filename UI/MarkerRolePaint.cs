@@ -13,16 +13,25 @@ internal static class MarkerRolePaint
         AudioDocument document,
         Rect wave,
         double viewStart,
+        double viewSpan) =>
+        DrawBackgrounds(dc, document.Markers, document.FrameCount, wave, viewStart, viewSpan);
+
+    /// <summary>F3 共有尺など、マーカー一覧と終端フレームを直指定する経路。</summary>
+    public static void DrawBackgrounds(
+        DrawingContext dc,
+        IReadOnlyList<WaveMarker> markers,
+        long frameCount,
+        Rect wave,
+        double viewStart,
         double viewSpan)
     {
-        if (wave.Width <= 1 || wave.Height <= 1 || viewSpan <= 0)
+        if (wave.Width <= 1 || wave.Height <= 1 || viewSpan <= 0 || markers.Count == 0)
         {
             return;
         }
 
         var radius = DesignMetrics.ControlCornerRadius;
-        var markers = document.Markers;
-        var frames = document.FrameCount;
+        var frames = Math.Max(0, frameCount);
         for (var i = 0; i < markers.Count; i++)
         {
             var role = MarkerRoles.FromComment(markers[i].Comment);
@@ -57,6 +66,9 @@ internal static class MarkerRolePaint
                 radius);
         }
     }
+
+    public static string TruncateComment(string comment) =>
+        comment.Length <= 24 ? comment : comment[..23] + "…";
 
     public static void DrawSampleLoop(
         DrawingContext dc,
@@ -129,6 +141,22 @@ internal static class MarkerRolePaint
         bar = new Rect(x0, lane.Y, Math.Max(1, x1 - x0), lane.Height);
         return true;
     }
+
+    /// <summary>コメント／リージョン名の前景ブラシキー。役割なしは null。</summary>
+    public static string? ForeBrushKeyOf(MarkerRole role) =>
+        role switch
+        {
+            MarkerRole.Anacrusis => "MarkerRoleForeAnacrusisBrush",
+            MarkerRole.Loop => "MarkerRoleForeLoopBrush",
+            MarkerRole.Exit => "MarkerRoleForeExitBrush",
+            MarkerRole.Remove => "MarkerRoleForeExcludedBrush",
+            _ => null,
+        };
+
+    /// <summary>-A/-L/-E/-R は役割色。無ければ選択シアン／通常前景。</summary>
+    public static string CommentForeBrushKey(string? text, bool selected = false) =>
+        ForeBrushKeyOf(MarkerRoles.FromComment(text))
+        ?? (selected ? "AccentCyanBrush" : "PrimaryForeBrush");
 
     private static Brush BrushOf(MarkerRole role) =>
         WpfControlHelpers.FrozenBrush(Theme.Get(role switch

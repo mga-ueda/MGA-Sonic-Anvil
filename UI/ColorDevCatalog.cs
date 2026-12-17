@@ -134,6 +134,10 @@ internal static class ColorDevCatalog
             ("MarkerSelectedBrush", ColorDevGroup.Marker),
             ("MarkerSelectedBorderBrush", ColorDevGroup.Marker),
             ("MarkerLabelForeBrush", ColorDevGroup.Marker),
+            ("MarkerRoleForeAnacrusisBrush", ColorDevGroup.Marker),
+            ("MarkerRoleForeLoopBrush", ColorDevGroup.Marker),
+            ("MarkerRoleForeExitBrush", ColorDevGroup.Marker),
+            ("MarkerRoleForeExcludedBrush", ColorDevGroup.Marker),
 
             ("LoudnessWaveFillBrush", ColorDevGroup.Loudness),
             ("LoudnessGridBrush", ColorDevGroup.Loudness),

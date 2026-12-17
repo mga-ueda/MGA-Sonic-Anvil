@@ -31,6 +31,7 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
     private float[] _peakScratchMins = [];
     private float[] _peakScratchMaxs = [];
     private double _waveOpacity = 1;
+    private IReadOnlyList<WaveMarker> _sharedMarkers = [];
     private WaveSelection _sharedLoop = WaveSelection.Empty;
     private IReadOnlyList<WaveRegion> _sharedRegions = [];
     private WaveSelection _selection = WaveSelection.Empty;
@@ -150,7 +151,7 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         WaveSelection sampleLoop,
         IReadOnlyList<WaveRegion>? regions = null)
     {
-        _ = markers;
+        _sharedMarkers = markers ?? [];
         _sharedLoop = sampleLoop.IsEmpty
             ? WaveSelection.Empty
             : sampleLoop.Clamp(_timelineFrames);
@@ -232,6 +233,14 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
                 viewSpan,
                 "SampleLoopWaveFillBrush");
         }
+
+        MarkerRolePaint.DrawBackgrounds(
+            dc,
+            _sharedMarkers,
+            _timelineFrames,
+            bounds,
+            _viewStart,
+            viewSpan);
 
         EnsureWaveform(bounds);
         if (_bitmap is not null)
