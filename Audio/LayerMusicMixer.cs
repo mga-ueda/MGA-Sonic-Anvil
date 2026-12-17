@@ -185,6 +185,26 @@ internal sealed class LayerMusicMixer
     }
 
     /// <summary>
+    /// フェードトースト用。桁を揃え、文字数が変わって枠が揺れないようにする。
+    /// </summary>
+    public static string FormatFadeToastDisplay(float linearGain)
+    {
+        var g = Math.Max(0f, linearGain);
+        var pct = (int)Math.Round(g * 100f);
+        var dbStr = g <= 0f
+            ? "-∞"
+            : FormatFadeToastDb(20.0 * Math.Log10(g));
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{pct,3}% ({dbStr,5} dB)");
+    }
+
+    private static string FormatFadeToastDb(double db) =>
+        db > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"+{db:0.0}")
+            : db.ToString("0.0", CultureInfo.InvariantCulture);
+
+    /// <summary>
     /// 選択順のドキュメントをスロットへ載せる。フォーマット不一致は例外。
     /// タイムライン尺は最短トラック。フェードは 1 本目 MAX・他 MIN、バランスは全本 0 dB。
     /// </summary>

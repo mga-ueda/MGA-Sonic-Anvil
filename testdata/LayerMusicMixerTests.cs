@@ -118,6 +118,19 @@ public sealed class LayerMusicMixerTests
     }
 
     [Fact]
+    public void FormatFadeToastDisplay_KeepsFixedWidth()
+    {
+        var full = LayerMusicMixer.FormatFadeToastDisplay(1f);
+        var mid = LayerMusicMixer.FormatFadeToastDisplay(0.5f);
+        var silent = LayerMusicMixer.FormatFadeToastDisplay(0f);
+        Assert.Equal(full.Length, mid.Length);
+        Assert.Equal(full.Length, silent.Length);
+        Assert.Contains("100%", full);
+        Assert.Contains("-∞", silent);
+        Assert.Contains("dB", mid);
+    }
+
+    [Fact]
     public void FormatBalanceBox_AndBalanceFromDb_RoundTripUnity()
     {
         Assert.Equal("0.0", LayerMusicMixer.FormatBalanceBox(LayerMusicMixer.BalanceUnity));

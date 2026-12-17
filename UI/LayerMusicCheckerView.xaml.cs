@@ -1206,6 +1206,7 @@ internal partial class LayerMusicCheckerView : UserControl
             {
                 PlacementTarget = waveHost,
                 Placement = System.Windows.Controls.Primitives.PlacementMode.Center,
+                FontFamily = new FontFamily("Consolas"),
                 FontSize = DesignMetrics.LayerMusicFadeToastFontSize,
                 Padding = DesignMetrics.PlaylistPdfPageNumberPadding,
             };
@@ -2273,7 +2274,7 @@ internal partial class LayerMusicCheckerView : UserControl
         }
 
         _fadeToastHoldUntilUtc[slot] = DateTime.MinValue;
-        var text = LayerMusicMixer.FormatMasterVolDisplay(LayerMusicMixer.PracticalGain(fader));
+        var text = LayerMusicMixer.FormatFadeToastDisplay(LayerMusicMixer.PracticalGain(fader));
         _slots[slot].FadeToast.ShowSticky(text);
     }
 
@@ -2284,7 +2285,7 @@ internal partial class LayerMusicCheckerView : UserControl
             return;
         }
 
-        var text = LayerMusicMixer.FormatMasterVolDisplay(LayerMusicMixer.PracticalGain(fader));
+        var text = LayerMusicMixer.FormatFadeToastDisplay(LayerMusicMixer.PracticalGain(fader));
         var toast = _slots[slot].FadeToast;
         if (toast.IsOpen)
         {
@@ -2373,6 +2374,7 @@ internal partial class LayerMusicCheckerView : UserControl
             // クリック後フォーカスが残っても、オフの M は塗りなしのままにする。
             chrome.MuteButton.FocusBackColor = Theme.Get("ClearButtonFillBrush");
         }
+        chrome.FadeToast.FontFamily = new FontFamily("Consolas");
         chrome.FadeToast.FontSize = DesignMetrics.LayerMusicFadeToastFontSize;
     }
 

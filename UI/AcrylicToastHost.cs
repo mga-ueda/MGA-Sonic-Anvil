@@ -87,6 +87,16 @@ internal sealed class AcrylicToastHost
         }
     }
 
+    public FontFamily FontFamily
+    {
+        get => _text.FontFamily;
+        set
+        {
+            _text.FontFamily = value;
+            _subText.FontFamily = value;
+        }
+    }
+
     public UIElement? PlacementTarget
     {
         get => _glass.PlacementTarget;
