@@ -934,11 +934,17 @@ internal static class WaveformContextMenuBuilder
             WaveMenuCommand.SilenceSelection,
             "Shift+Delete",
             SingleFileOnly(m) && m.CanEdit && m.HasSelection),
-        Cmd(
-            m.HasSelectedTabs ? UiStrings.WaveMenuInsertSilenceSelected : UiStrings.WaveMenuInsertSilence,
-            WaveMenuCommand.InsertSilence,
-            "Ctrl+Ins",
-            CanEditOpenFile(m)),
+        // プレイヤーでは無音挿入を無効にし、メニューにも出さない。
+        ..(m.LibraryMaximized
+            ? Array.Empty<WaveMenuEntry>()
+            :
+            [
+                Cmd(
+                    m.HasSelectedTabs ? UiStrings.WaveMenuInsertSilenceSelected : UiStrings.WaveMenuInsertSilence,
+                    WaveMenuCommand.InsertSilence,
+                    "Ctrl+Ins",
+                    CanEditOpenFile(m)),
+            ]),
         WaveMenuSeparatorEntry.Instance,
         Cmd(UiStrings.WaveMenuSelectAll, WaveMenuCommand.SelectAll, "Ctrl+A", SingleFileOnly(m) && m.CanNavigate),
         Cmd(
@@ -1616,6 +1622,11 @@ internal static class WaveformContextMenuBuilder
             if (item.Gesture is not null)
             {
                 menuItem.InputGestureText = item.Gesture;
+            }
+
+            if (item.Command is { } tagged)
+            {
+                menuItem.Tag = tagged;
             }
 
             if (item.Children is { Count: > 0 })

@@ -880,7 +880,8 @@ public partial class MainWindow
 
     private void PromptInsertSilenceAt(long frame)
     {
-        if (RejectOutsideFadeToolAction() || IsUiBusy)
+        // プレイヤーでは無音挿入を使わない（メニュー・ツールバーとも無効）。
+        if (IsLibraryMaximized || RejectOutsideFadeToolAction() || IsUiBusy)
         {
             return;
         }

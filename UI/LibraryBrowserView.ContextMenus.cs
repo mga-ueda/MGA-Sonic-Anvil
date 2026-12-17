@@ -291,6 +291,7 @@ internal sealed partial class LibraryBrowserView
     /// <summary>
     /// ウィンドウメニューと同じ <see cref="WaveformContextMenuBuilder.Build"/> ツリー。
     /// 先頭にカラー、編集／その他へプレイリスト固有項目を足す。実行不可カテゴリは非表示にせずグレーアウト。
+    /// 編集のうち波形編集（プレイリスト操作ではないもの）と無音挿入は出さない。
     /// </summary>
     private void RebuildListContextMenuItems(ContextMenu menu)
     {
@@ -348,7 +349,12 @@ internal sealed partial class LibraryBrowserView
         // ライブラリ固有: 編集は末尾へ。その他のコピー／エクスプローラーは先頭（例外配置）。
         if (FindMenuCategory(menu, UiStrings.WaveMenuCatEdit) is { } edit)
         {
-            edit.Items.Add(new Separator());
+            HidePlaylistUnrelatedEditItems(edit);
+            if (edit.Items.Count > 0)
+            {
+                edit.Items.Add(new Separator());
+            }
+
             edit.Items.Add(copy);
             edit.Items.Add(cut);
             edit.Items.Add(paste);
@@ -428,6 +434,62 @@ internal sealed partial class LibraryBrowserView
             CanUndo = hasSelection,
             CanRedo = hasSelection,
         };
+    }
+
+    /// <summary>
+    /// プレイリストの「編集」から、波形編集と無音挿入を外す。
+    /// ファイルのコピー等は、このあと別項目として足す。
+    /// </summary>
+    private static void HidePlaylistUnrelatedEditItems(MenuItem edit)
+    {
+        for (var i = edit.Items.Count - 1; i >= 0; i--)
+        {
+            if (edit.Items[i] is MenuItem { Tag: WaveMenuCommand command }
+                && IsPlaylistUnrelatedEditCommand(command))
+            {
+                edit.Items.RemoveAt(i);
+            }
+        }
+
+        CollapseMenuSeparators(edit.Items);
+    }
+
+    private static bool IsPlaylistUnrelatedEditCommand(WaveMenuCommand command) =>
+        command is WaveMenuCommand.Undo
+            or WaveMenuCommand.Redo
+            or WaveMenuCommand.Cut
+            or WaveMenuCommand.Copy
+            or WaveMenuCommand.Paste
+            or WaveMenuCommand.PasteHistory
+            or WaveMenuCommand.Delete
+            or WaveMenuCommand.Trim
+            or WaveMenuCommand.SilenceSelection
+            or WaveMenuCommand.InsertSilence
+            or WaveMenuCommand.SelectAll
+            or WaveMenuCommand.ClearSelection
+            or WaveMenuCommand.SelectToStart
+            or WaveMenuCommand.SelectToEnd
+            or WaveMenuCommand.CopySelectionTime
+            or WaveMenuCommand.CopySelectionTimePath
+            or WaveMenuCommand.History;
+
+    private static void CollapseMenuSeparators(ItemCollection items)
+    {
+        for (var i = items.Count - 1; i >= 0; i--)
+        {
+            if (items[i] is not Separator)
+            {
+                continue;
+            }
+
+            var leading = i == 0;
+            var trailing = i == items.Count - 1;
+            var doubled = i > 0 && items[i - 1] is Separator;
+            if (leading || trailing || doubled)
+            {
+                items.RemoveAt(i);
+            }
+        }
     }
 
     private static MenuItem? FindMenuCategory(ContextMenu menu, string header)

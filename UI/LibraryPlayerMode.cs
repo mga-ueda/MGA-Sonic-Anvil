@@ -140,7 +140,6 @@ internal static class LibraryPlayerMode
             or WaveMenuCommand.Channels
             or WaveMenuCommand.FadeIn
             or WaveMenuCommand.FadeOut
-            or WaveMenuCommand.InsertSilence
             or WaveMenuCommand.DetectSilence
             or WaveMenuCommand.MergeTabs
             or WaveMenuCommand.Bounce
@@ -351,7 +350,6 @@ internal static class LibraryPlayerMode
             or WaveMenuCommand.SampleRate
             or WaveMenuCommand.BitDepth
             or WaveMenuCommand.Channels
-            or WaveMenuCommand.InsertSilence
             or WaveMenuCommand.DetectSilence
             => true,
         _ => false,
