@@ -3343,7 +3343,8 @@ public partial class MainWindow
         }
 
         // F3 Vol. は文字入力扱いになるので、Esc で確定してチェッカーへフォーカスを戻す。
-        if (IsLayerMusicCheckerActive && LayerMusicChecker.TryReleaseVolKeyboardFocus())
+        if (IsLayerMusicCheckerActive
+            && (LayerMusicChecker.TryReleaseVolKeyboardFocus() || TryReleaseLayerMusicFadeBoxFocus()))
         {
             return true;
         }

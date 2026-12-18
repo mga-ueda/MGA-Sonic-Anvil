@@ -947,8 +947,22 @@ public partial class MainWindow
             }
 
             CommitLayerMusicFadeBox();
+            TryReleaseLayerMusicFadeBoxFocus();
             e.Handled = true;
         };
+        // Fade 欄の外をクリックしたら、チェッカー本体へフォーカスを戻す（他のボタンは Focusable=false）。
+        AddHandler(
+            UIElement.PreviewMouseLeftButtonDownEvent,
+            new MouseButtonEventHandler((_, e) =>
+            {
+                if (e.OriginalSource is DependencyObject source && IsDescendantOfElement(source, LayerMusicFadeBox))
+                {
+                    return;
+                }
+
+                TryReleaseLayerMusicFadeBoxFocus();
+            }),
+            handledEventsToo: true);
         LayerMusicFadeHost.PreviewMouseWheel += (_, e) =>
         {
             if (!IsLayerMusicCheckerActive)
@@ -2577,6 +2591,46 @@ public partial class MainWindow
     }
 
     /// <summary>時間欄の Enter／Esc 後。エディタは波形、F3 はチェッカーへ戻す。</summary>
+    /// <summary>Fade 欄にキーボードフォーカスがあれば確定してチェッカー本体へ戻す。</summary>
+    private bool TryReleaseLayerMusicFadeBoxFocus()
+    {
+        if (!LayerMusicFadeBox.IsKeyboardFocused)
+        {
+            return false;
+        }
+
+        CommitLayerMusicFadeBox();
+        // TextBox は Focus() だけではキーボードフォーカスが残りやすいので一度 Focusable を切る。
+        LayerMusicFadeBox.Focusable = false;
+        try
+        {
+            FocusTimeEditReturnSurface();
+        }
+        finally
+        {
+            LayerMusicFadeBox.Focusable = true;
+        }
+
+        return true;
+    }
+
+    private static bool IsDescendantOfElement(DependencyObject? source, DependencyObject ancestor)
+    {
+        while (source is not null)
+        {
+            if (ReferenceEquals(source, ancestor))
+            {
+                return true;
+            }
+
+            source = source is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(source)
+                : LogicalTreeHelper.GetParent(source);
+        }
+
+        return false;
+    }
+
     private void FocusTimeEditReturnSurface()
     {
         if (IsLayerMusicCheckerActive)
