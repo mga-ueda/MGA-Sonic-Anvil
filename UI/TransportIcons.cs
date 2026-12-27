@@ -80,6 +80,8 @@ internal enum TransportIcon
     Preroll,
     CopySelectionTime,
     CopyFilePath,
+    CopyGoogleDriveLink,
+    CopyGoogleDriveLinkPath,
     CloseTab,
     WaveformMaximize,
     WaveformRestore,
@@ -190,6 +192,8 @@ internal enum TransportCommand
     Preroll,
     CopySelectionTime,
     CopyFilePath,
+    CopyGoogleDriveLink,
+    CopyGoogleDriveLinkPath,
     CloseTab,
     MaximizeWaveform,
     ToggleMinimalChrome,
@@ -1029,6 +1033,22 @@ internal static class TransportIconDrawing
                 dc.DrawLine(pen, new Point(cx + 4, cy + 1), new Point(cx - 9, cy + 1));
                 dc.DrawLine(pen, new Point(cx - 3, cy + 5), new Point(cx + 9, cy + 5));
                 dc.DrawLine(pen, new Point(cx - 3, cy + 9), new Point(cx + 9, cy + 9));
+                break;
+            case TransportIcon.CopyGoogleDriveLink:
+                // Google Drive 三角＋右下にリンク鎖。
+                DrawGoogleDriveTriangle(dc, pen, cx - 2.5, cy - 3);
+                dc.DrawRoundedRectangle(null, pen, new Rect(cx - 2.5, cy + 4.5, 6.2, 4.5), 2.2, 2.2);
+                dc.DrawRoundedRectangle(null, pen, new Rect(cx + 3.0, cy + 4.5, 6.2, 4.5), 2.2, 2.2);
+                break;
+            case TransportIcon.CopyGoogleDriveLinkPath:
+                // Google Drive 三角＋右下にフォルダ（フルパス付き）。
+                DrawGoogleDriveTriangle(dc, pen, cx - 2.5, cy - 3);
+                dc.DrawLine(pen, new Point(cx - 1.0, cy + 9.2), new Point(cx - 1.0, cy + 2.8));
+                dc.DrawLine(pen, new Point(cx - 1.0, cy + 2.8), new Point(cx + 2.8, cy + 2.8));
+                dc.DrawLine(pen, new Point(cx + 2.8, cy + 2.8), new Point(cx + 4.0, cy + 4.2));
+                dc.DrawLine(pen, new Point(cx + 4.0, cy + 4.2), new Point(cx + 9.2, cy + 4.2));
+                dc.DrawLine(pen, new Point(cx + 9.2, cy + 4.2), new Point(cx + 9.2, cy + 9.2));
+                dc.DrawLine(pen, new Point(cx + 9.2, cy + 9.2), new Point(cx - 1.0, cy + 9.2));
                 break;
             case TransportIcon.CloseTab:
                 dc.DrawRectangle(null, pen, new Rect(cx - 9, cy - 7, 14, 14));
@@ -2072,6 +2092,34 @@ internal static class TransportIconDrawing
             brush,
             1.0);
         dc.DrawText(mark, new Point(cx - mark.Width * 0.5, cy - mark.Height * 0.52));
+    }
+
+    private static void DrawGoogleDriveTriangle(DrawingContext dc, Pen pen, double tx, double ty)
+    {
+        var outer = new StreamGeometry();
+        using (var ctx = outer.Open())
+        {
+            ctx.BeginFigure(new Point(tx - 2.0, ty - 6.0), isFilled: false, isClosed: true);
+            ctx.LineTo(new Point(tx + 2.0, ty - 6.0), isStroked: true, isSmoothJoin: false);
+            ctx.LineTo(new Point(tx + 7.2, ty + 3.0), isStroked: true, isSmoothJoin: false);
+            ctx.LineTo(new Point(tx + 5.2, ty + 5.5), isStroked: true, isSmoothJoin: false);
+            ctx.LineTo(new Point(tx - 5.2, ty + 5.5), isStroked: true, isSmoothJoin: false);
+            ctx.LineTo(new Point(tx - 7.2, ty + 3.0), isStroked: true, isSmoothJoin: false);
+        }
+
+        outer.Freeze();
+        dc.DrawGeometry(null, pen, outer);
+
+        var inner = new StreamGeometry();
+        using (var ctx = inner.Open())
+        {
+            ctx.BeginFigure(new Point(tx, ty - 2.0), isFilled: false, isClosed: true);
+            ctx.LineTo(new Point(tx + 2.6, ty + 2.2), isStroked: true, isSmoothJoin: false);
+            ctx.LineTo(new Point(tx - 2.6, ty + 2.2), isStroked: true, isSmoothJoin: false);
+        }
+
+        inner.Freeze();
+        dc.DrawGeometry(null, pen, inner);
     }
 
     private static void DrawWaapiGlyph(DrawingContext dc, Pen pen, Brush brush, double cx, double cy)

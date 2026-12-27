@@ -80,16 +80,20 @@ internal sealed partial class LibraryBrowserView
             InputGestureText = "Ctrl+F5",
         };
         rebuild.Click += (_, _) => LibraryCatalogRebuildRequested?.Invoke(this, EventArgs.Empty);
-        AddCopyAndExplorerMenuItems(
+        AddEditAndExplorerMenuItems(
             LibraryPane.Explorer,
             out var copy,
             out var cut,
             out var paste,
             out var rename,
             out var delete,
+            out var explorer);
+        AddTreePathCopyMenuItems(
+            LibraryPane.Explorer,
             out var copyNames,
             out var copyPaths,
-            out var explorer);
+            out var copyGoogleDriveLinks,
+            out var copyGoogleDriveLinkPaths);
         var newFolder = new MenuItem
         {
             Header = UiStrings.LibraryMenuNewFolder,
@@ -116,6 +120,8 @@ internal sealed partial class LibraryBrowserView
             new Separator(),
             copyNames,
             copyPaths,
+            copyGoogleDriveLinks,
+            copyGoogleDriveLinkPaths,
             explorer);
         menu.Items.Add(playlist);
         menu.Items.Add(edit);
@@ -144,6 +150,9 @@ internal sealed partial class LibraryBrowserView
             delete.IsEnabled = SelectionCanRegisterExplorerRoot();
             copyNames.IsEnabled = transfer.Length > 0;
             copyPaths.IsEnabled = transfer.Length > 0;
+            var hasDriveLink = GoogleDriveLinks.HasAnyLink(transfer);
+            copyGoogleDriveLinks.IsEnabled = hasDriveLink;
+            copyGoogleDriveLinkPaths.IsEnabled = hasDriveLink;
             explorer.IsEnabled = existing.Length > 0;
             SyncSubmenuEnabled(playlist, edit, tree, other);
         };
@@ -193,16 +202,20 @@ internal sealed partial class LibraryBrowserView
         var collapsePane = new MenuItem { Header = UiStrings.LibraryMenuCollapseThisPcPane };
         collapsePane.Click += (_, _) => ToggleThisPcCollapsed();
         // InputGestureText は Opened で展開／畳みに合わせて差し替える。
-        AddCopyAndExplorerMenuItems(
+        AddEditAndExplorerMenuItems(
             LibraryPane.ThisPc,
             out var copy,
             out var cut,
             out var paste,
             out var rename,
             out var delete,
+            out var explorer);
+        AddTreePathCopyMenuItems(
+            LibraryPane.ThisPc,
             out var copyNames,
             out var copyPaths,
-            out var explorer);
+            out var copyGoogleDriveLinks,
+            out var copyGoogleDriveLinkPaths);
         var newFolder = new MenuItem
         {
             Header = UiStrings.LibraryMenuNewFolder,
@@ -221,7 +234,13 @@ internal sealed partial class LibraryBrowserView
             new Separator(),
             refresh,
             collapsePane);
-        var other = Submenu(UiStrings.LibraryMenuCatOther, copyNames, copyPaths, explorer);
+        var other = Submenu(
+            UiStrings.LibraryMenuCatOther,
+            copyNames,
+            copyPaths,
+            copyGoogleDriveLinks,
+            copyGoogleDriveLinkPaths,
+            explorer);
         menu.Items.Add(playlist);
         menu.Items.Add(edit);
         menu.Items.Add(tree);
@@ -245,6 +264,9 @@ internal sealed partial class LibraryBrowserView
             delete.IsEnabled = canMutate;
             copyNames.IsEnabled = paths.Length > 0;
             copyPaths.IsEnabled = paths.Length > 0;
+            var hasDriveLink = GoogleDriveLinks.HasAnyLink(paths);
+            copyGoogleDriveLinks.IsEnabled = hasDriveLink;
+            copyGoogleDriveLinkPaths.IsEnabled = hasDriveLink;
             explorer.IsEnabled = paths.Length > 0;
             collapsePane.Header = IsThisPcCollapsed
                 ? UiStrings.LibraryMenuExpandThisPcPane
@@ -308,23 +330,19 @@ internal sealed partial class LibraryBrowserView
         var hasSelection = _browsePreviewActive
             ? browsePaths.Length > 0
             : SelectedSessions.Length > 0;
-        AddCopyAndExplorerMenuItems(
+        AddEditAndExplorerMenuItems(
             LibraryPane.List,
             out var copy,
             out var cut,
             out var paste,
             out var rename,
             out var delete,
-            out var copyNames,
-            out var copyPaths,
             out var explorer);
         copy.IsEnabled = !_browsePreviewActive && filePaths.Length > 0;
         cut.IsEnabled = !_browsePreviewActive && filePaths.Length > 0;
         paste.IsEnabled = !_browsePreviewActive;
         rename.IsEnabled = !_browsePreviewActive && hasSelection;
         delete.IsEnabled = !_browsePreviewActive && hasSelection;
-        copyNames.IsEnabled = viewPaths.Length > 0;
-        copyPaths.IsEnabled = viewPaths.Length > 0;
         explorer.IsEnabled = viewPaths.Length > 0;
 
         var clear = new MenuItem
@@ -363,12 +381,11 @@ internal sealed partial class LibraryBrowserView
             SyncSubmenuEnabled(edit);
         }
 
+        // コピー系は「ファイル」カテゴリへ一本化し、その他にはエクスプローラーで開くだけ置く。
         if (FindMenuCategory(menu, UiStrings.WaveMenuCatOther) is { } other)
         {
             other.Items.Insert(0, new Separator());
             other.Items.Insert(0, explorer);
-            other.Items.Insert(0, copyPaths);
-            other.Items.Insert(0, copyNames);
             SyncSubmenuEnabled(other);
         }
     }
@@ -406,14 +423,22 @@ internal sealed partial class LibraryBrowserView
             }
         }
 
+        var browsePaths = SelectedBrowsePreviewPaths();
+        var viewPaths = _browsePreviewActive
+            ? browsePaths
+            : selected.Select(static s => s.Document.SourcePath).ToArray();
         return new WaveformContextMenuModel
         {
             LibraryMaximized = true,
             // 簡易表示は裏にセッションが無くても行がある。編集扱いにしない。再生ボタンも出さない。
             HasDocument = !_browsePreviewActive && (hasSelection || hasRows),
+            CanCopyFilePaths = _browsePreviewActive && browsePaths.Length > 0,
+            CanCopyGoogleDriveLink = GoogleDriveLinks.HasAnyLink(viewPaths),
             CanToggleCheckSelect = !_browsePreviewActive,
             HasSelectedTabs = !_browsePreviewActive && hasSelection,
-            HasMultipleSelectedTabs = !_browsePreviewActive && selected.Length >= 2,
+            HasMultipleSelectedTabs = _browsePreviewActive
+                ? browsePaths.Length >= 2
+                : selected.Length >= 2,
             SelectedTabsHaveMarkers = !_browsePreviewActive && hasMarkers,
             SelectedTabsHaveRegions = !_browsePreviewActive && hasRegions,
             SelectedTabsHaveSampleLoop = !_browsePreviewActive && hasLoop,
@@ -721,15 +746,13 @@ internal sealed partial class LibraryBrowserView
         }
     }
 
-    private void AddCopyAndExplorerMenuItems(
+    private void AddEditAndExplorerMenuItems(
         LibraryPane pane,
         out MenuItem copy,
         out MenuItem cut,
         out MenuItem paste,
         out MenuItem rename,
         out MenuItem delete,
-        out MenuItem copyNames,
-        out MenuItem copyPaths,
         out MenuItem explorer)
     {
         copy = new MenuItem
@@ -762,12 +785,25 @@ internal sealed partial class LibraryBrowserView
             InputGestureText = "Ctrl+Delete",
         };
         delete.Click += (_, _) => LibraryDeleteRequested?.Invoke(this, pane);
+        explorer = new MenuItem { Header = UiStrings.LibraryMenuOpenInExplorer };
+        explorer.Click += (_, _) => LibraryShellFiles.TryOpenInExplorer(RevealPathsFor(pane));
+    }
+
+    private void AddTreePathCopyMenuItems(
+        LibraryPane pane,
+        out MenuItem copyNames,
+        out MenuItem copyPaths,
+        out MenuItem copyGoogleDriveLinks,
+        out MenuItem copyGoogleDriveLinkPaths)
+    {
         copyNames = new MenuItem { Header = UiStrings.LibraryMenuCopyFileName };
         copyNames.Click += (_, _) => CopyPathTexts(ViewPathsFor(pane), fullPath: false);
         copyPaths = new MenuItem { Header = UiStrings.LibraryMenuCopyFilePath };
         copyPaths.Click += (_, _) => CopyPathTexts(ViewPathsFor(pane), fullPath: true);
-        explorer = new MenuItem { Header = UiStrings.LibraryMenuOpenInExplorer };
-        explorer.Click += (_, _) => LibraryShellFiles.TryOpenInExplorer(RevealPathsFor(pane));
+        copyGoogleDriveLinks = new MenuItem { Header = UiStrings.LibraryMenuCopyGoogleDriveLink };
+        copyGoogleDriveLinks.Click += (_, _) => CopyGoogleDriveLinks(ViewPathsFor(pane), fullPath: false);
+        copyGoogleDriveLinkPaths = new MenuItem { Header = UiStrings.LibraryMenuCopyGoogleDriveLinkPath };
+        copyGoogleDriveLinkPaths.Click += (_, _) => CopyGoogleDriveLinks(ViewPathsFor(pane), fullPath: true);
     }
 
 }

@@ -8121,6 +8121,23 @@ internal sealed partial class LibraryBrowserView : UserControl
         SystemClipboard.TrySetText(text, Window.GetWindow(this));
     }
 
+    /// <summary>簡易表示（Browse Preview）で選択中の実在ディスクパス一覧。</summary>
+    public string[] SelectedBrowsePreviewPaths() =>
+        _browsePreviewActive
+            ? LibraryShellFiles.ExistingPaths(SelectedBrowsePreviewDiskPaths())
+            : [];
+
+    private void CopyGoogleDriveLinks(string[] paths, bool fullPath)
+    {
+        var text = GoogleDriveLinks.ClipboardLinks(paths, fullPath);
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        SystemClipboard.TrySetText(text, Window.GetWindow(this));
+    }
+
     private void BindLibraryCopyCommand(UIElement target, LibraryPane pane)
     {
         target.CommandBindings.Add(new CommandBinding(

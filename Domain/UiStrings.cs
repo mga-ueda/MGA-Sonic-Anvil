@@ -483,6 +483,8 @@ internal static partial class UiStrings
     public static string LabelToolbarExportByRegions => WithoutAccessKey(WaveMenuExportByRegions);
     public static string LabelToolbarCopyFilePath => WithoutAccessKey(WaveMenuCopyFilePath);
     public static string LabelToolbarCopyFileName => WithoutAccessKey(WaveMenuCopyFileName);
+    public static string LabelToolbarCopyGoogleDriveLink => WithoutAccessKey(WaveMenuCopyGoogleDriveLink);
+    public static string LabelToolbarCopyGoogleDriveLinkPath => WithoutAccessKey(WaveMenuCopyGoogleDriveLinkPath);
     public static string LabelToolbarMergeTabs => WithoutAccessKey(WaveMenuMergeTabs);
     public static string LabelToolbarExportByChannels => WithoutAccessKey(WaveMenuExportByChannels);
     public static string LabelToolbarDeleteAllMarkers => WithoutAccessKey(WaveMenuDeleteAllMarkers);
@@ -1785,6 +1787,12 @@ internal static partial class UiStrings
     public static string TooltipExportByRegions => Get("リージョンでセパレート書き出し", "Export split by regions");
     public static string TooltipCopyFilePath => Get("フルパスをコピー", "Copy full path");
     public static string TooltipCopyFileName => LabelToolbarCopyFileName;
+    public static string TooltipCopyGoogleDriveLink => Get(
+        "Google Drive のリンクをコピー（ファイル名＋URL）",
+        "Copy Google Drive link (file name + URL)");
+    public static string TooltipCopyGoogleDriveLinkPath => Get(
+        "Google Drive のリンクをフルパスでコピー（フルパス＋URL）",
+        "Copy Google Drive link with full path (full path + URL)");
     public static string TooltipMergeTabs => LabelToolbarMergeTabs;
     public static string TooltipExportByChannels => LabelToolbarExportByChannels;
     public static string TooltipDeleteAllMarkers => LabelToolbarDeleteAllMarkers;
@@ -2428,6 +2436,8 @@ internal static partial class UiStrings
     public static string LibraryMenuColorAutomatic => Get("自動に戻す", "Use automatic");
     public static string LibraryMenuCopyFileName => Get("ファイル名をコピー", "Copy File Name");
     public static string LibraryMenuCopyFilePath => Get("フルパスをコピー", "Copy Full Path");
+    public static string LibraryMenuCopyGoogleDriveLink => Get("Google Drive のリンクをコピー", "Copy Google Drive Link");
+    public static string LibraryMenuCopyGoogleDriveLinkPath => Get("Google Drive のリンクをフルパスでコピー", "Copy Google Drive Link with Full Path");
     public static string LibraryMenuOpenInExplorer => Get("エクスプローラーで開く", "Open in Explorer");
     /// <summary>グループなし。ラベル "Group" と同様、UI 言語に関わらず英語。</summary>
     public static string LibraryGroupNone => "None";

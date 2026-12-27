@@ -1597,6 +1597,9 @@ public partial class MainWindow
             EnableLayerMusicTransport(TransportCommand.CopySelectionTime, hasSelection);
             EnableLayerMusicTransport(TransportCommand.CopyFilePath, hasTargets);
             EnableLayerMusicTransport(TransportCommand.CopyFileName, hasTargets);
+            var hasDriveLink = hasTargets && HasGoogleDriveLinkForSessions(ResolveLayerMusicEditTargets());
+            EnableLayerMusicTransport(TransportCommand.CopyGoogleDriveLink, hasDriveLink);
+            EnableLayerMusicTransport(TransportCommand.CopyGoogleDriveLinkPath, hasDriveLink);
             EnableLayerMusicTransport(TransportCommand.History, true);
             // 破壊編集は ResolveBatchEditTargets が F3 全レーンへ流す。
             EnableLayerMusicTransport(TransportCommand.FadeIn, hasTargets);

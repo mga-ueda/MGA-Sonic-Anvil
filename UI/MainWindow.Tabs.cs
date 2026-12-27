@@ -1134,6 +1134,15 @@ public partial class MainWindow
         menu.Items.Add(CreateTabMenuItem(
             multiPath ? UiStrings.WaveMenuCopyFilePathSelected : UiStrings.WaveMenuCopyFilePath,
             () => CopySessionPathTexts(pathTargets, fullPath: true)));
+        var hasDriveLink = HasGoogleDriveLinkForSessions(pathTargets);
+        menu.Items.Add(CreateTabMenuItem(
+            multiPath ? UiStrings.WaveMenuCopyGoogleDriveLinkSelected : UiStrings.WaveMenuCopyGoogleDriveLink,
+            () => CopySessionGoogleDriveLinks(pathTargets, fullPath: false),
+            enabled: hasDriveLink));
+        menu.Items.Add(CreateTabMenuItem(
+            multiPath ? UiStrings.WaveMenuCopyGoogleDriveLinkPathSelected : UiStrings.WaveMenuCopyGoogleDriveLinkPath,
+            () => CopySessionGoogleDriveLinks(pathTargets, fullPath: true),
+            enabled: hasDriveLink));
         menu.Items.Add(CreateTabMenuItem(
             selected is null ? UiStrings.TabMenuDuplicateFile : UiStrings.WaveMenuDuplicateFileSelected,
             () =>

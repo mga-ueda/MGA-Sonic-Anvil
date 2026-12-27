@@ -115,6 +115,8 @@ internal static class LibraryPlayerMode
             or WaveMenuCommand.CopySelectionTimePath
             or WaveMenuCommand.CopyFileName
             or WaveMenuCommand.CopyFilePath
+            or WaveMenuCommand.CopyGoogleDriveLink
+            or WaveMenuCommand.CopyGoogleDriveLinkPath
             or WaveMenuCommand.Manual
             or WaveMenuCommand.GitHub
             or WaveMenuCommand.License

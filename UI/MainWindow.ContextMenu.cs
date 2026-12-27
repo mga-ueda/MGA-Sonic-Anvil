@@ -1114,6 +1114,7 @@ public partial class MainWindow
     {
         // 簡易表示中は裏に残った本読み込みドキュメントで編集ボタンを有効にしない。
         var browsePreview = IsLibraryMaximized && LibraryBrowser.IsBrowsePreviewActive;
+        var browsePreviewPaths = browsePreview ? LibraryBrowser.SelectedBrowsePreviewPaths() : [];
         var layerMusic = IsLayerMusicCheckerActive;
         var layerTargets = layerMusic ? ResolveLayerMusicEditTargets() : [];
         // F3 は持ち込み先頭をメニュー基準にし、タブ複数選択では SingleFileOnly を落とさない。
@@ -1166,6 +1167,10 @@ public partial class MainWindow
                             || Waveform.HasSelectedTimelineItems))),
             CanCopySelectionTimes = !browsePreview
                 && SelectionClipboardText.CanCopy(CaptureSelectionClipboardItems()),
+            CanCopyFilePaths = browsePreview && browsePreviewPaths.Length > 0,
+            CanCopyGoogleDriveLink = browsePreview
+                ? GoogleDriveLinks.HasAnyLink(browsePreviewPaths)
+                : HasGoogleDriveLinkForSessions(ResolveSelectedOrActiveSessions()),
             CanUndo = ResolveMenuCanUndo(canScratch),
             CanRedo = ResolveMenuCanRedo(canScratch),
             CanPasteAudio = !browsePreview && _clipboard is { IsEmpty: false },
@@ -1277,11 +1282,13 @@ public partial class MainWindow
                         ? LibraryBrowser.SelectedSessions.Length > 0
                         : selectedTabs.Length > 0,
             // F3 は全レーン一括なので、メニューの SingleFileOnly を落とさない。
-            HasMultipleSelectedTabs = browsePreview || layerMusic
+            HasMultipleSelectedTabs = layerMusic
                 ? false
-                : IsLibraryMaximized
-                    ? LibraryBrowser.SelectedSessions.Length >= 2
-                    : selectedTabs.Length >= 2,
+                : browsePreview
+                    ? browsePreviewPaths.Length >= 2
+                    : IsLibraryMaximized
+                        ? LibraryBrowser.SelectedSessions.Length >= 2
+                        : selectedTabs.Length >= 2,
             AllTabsSelected = !browsePreview && !layerMusic && AllTabsSelected,
             SelectedTabsHaveMarkers = !browsePreview
                 && !layerMusic
@@ -1385,8 +1392,80 @@ public partial class MainWindow
         return tabItems;
     }
 
-    private void CopySessionPathTexts(bool fullPath) =>
+    private void CopySessionPathTexts(bool fullPath)
+    {
+        if (IsLibraryMaximized && LibraryBrowser.IsBrowsePreviewActive)
+        {
+            var paths = LibraryBrowser.SelectedBrowsePreviewPaths();
+            var text = fullPath
+                ? DocumentFileNames.ClipboardFullPaths(paths)
+                : DocumentFileNames.ClipboardFileNames(paths);
+            if (text.Length > 0)
+            {
+                SystemClipboard.TrySetText(text, this);
+            }
+
+            return;
+        }
+
         CopySessionPathTexts(ResolveSelectedOrActiveSessions(), fullPath);
+    }
+
+    private void CopySessionGoogleDriveLinks(bool fullPath)
+    {
+        if (IsLibraryMaximized && LibraryBrowser.IsBrowsePreviewActive)
+        {
+            var text = GoogleDriveLinks.ClipboardLinks(
+                LibraryBrowser.SelectedBrowsePreviewPaths(),
+                fullPath);
+            if (text.Length > 0)
+            {
+                SystemClipboard.TrySetText(text, this);
+            }
+
+            return;
+        }
+
+        CopySessionGoogleDriveLinks(ResolveSelectedOrActiveSessions(), fullPath);
+    }
+
+    private static bool HasGoogleDriveLinkForSessions(IReadOnlyList<DocumentSession> sessions)
+    {
+        if (sessions.Count == 0)
+        {
+            return false;
+        }
+
+        var paths = new string?[sessions.Count];
+        for (var i = 0; i < sessions.Count; i++)
+        {
+            paths[i] = sessions[i].Document.SourcePath;
+        }
+
+        return GoogleDriveLinks.HasAnyLink(paths);
+    }
+
+    private void CopySessionGoogleDriveLinks(IReadOnlyList<DocumentSession> sessions, bool fullPath)
+    {
+        if (sessions.Count == 0)
+        {
+            return;
+        }
+
+        var paths = new string?[sessions.Count];
+        for (var i = 0; i < sessions.Count; i++)
+        {
+            paths[i] = sessions[i].Document.SourcePath;
+        }
+
+        var text = GoogleDriveLinks.ClipboardLinks(paths, fullPath);
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        SystemClipboard.TrySetText(text, this);
+    }
 
     /// <summary>
     /// 保存・パスコピーなどの対象。プレイヤーはプレイリスト選択、エディタはタブ選択。

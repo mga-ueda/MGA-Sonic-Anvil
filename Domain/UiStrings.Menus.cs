@@ -211,6 +211,11 @@ internal static partial class UiStrings
     public static string WaveMenuCopyFileNameSelected => Get("選択ファイルのファイル名をコピー(_E)", "Copy Selected File Nam_es");
     public static string WaveMenuCopyFilePath => Get("フルパスをコピー(_P)", "Copy Full _Path");
     public static string WaveMenuCopyFilePathSelected => Get("選択ファイルのフルパスをコピー(_P)", "Copy Selected Full _Paths");
+    /// <summary>ファイルカテゴリ内で重ならない J（名前＋URL）／G（フルパス＋URL）。</summary>
+    public static string WaveMenuCopyGoogleDriveLink => Get("Google Drive のリンクをコピー(_J)", "Copy Google Drive Link (_J)");
+    public static string WaveMenuCopyGoogleDriveLinkSelected => Get("選択ファイルの Google Drive リンクをコピー(_J)", "Copy Selected Google Drive Links (_J)");
+    public static string WaveMenuCopyGoogleDriveLinkPath => Get("Google Drive のリンクをフルパスでコピー(_G)", "Copy _Google Drive Link with Full Path");
+    public static string WaveMenuCopyGoogleDriveLinkPathSelected => Get("選択ファイルの Google Drive リンクをフルパスでコピー(_G)", "Copy Selected _Google Drive Links with Full Path");
     public static string WaveMenuDuplicateFile => Get("ファイルを複製(_U)", "D_uplicate File");
     public static string WaveMenuDuplicateFileSelected => Get("選択ファイルを複製(_U)", "D_uplicate Selected Files");
     /// <summary>書き出しカテゴリ。X は Wave／MP3／セパレートと重ならない。ショートカットは Ctrl+Shift+X。</summary>

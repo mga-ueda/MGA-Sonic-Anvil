@@ -140,6 +140,8 @@ internal enum WaveMenuCommand
     RenameFile,
     CopyFileName,
     CopyFilePath,
+    CopyGoogleDriveLink,
+    CopyGoogleDriveLinkPath,
     DuplicateFile,
     MergeTabs,
     Bounce,
@@ -218,6 +220,12 @@ internal sealed class WaveformContextMenuModel
 
     /// <summary>アクティブ／選択タブのいずれかに波形選択があるか（選択開始・終了のコピー可否）。</summary>
     public bool CanCopySelectionTimes { get; init; }
+
+    /// <summary>簡易表示中など HasDocument が false でもパス情報コピー可能な選択があるか。</summary>
+    public bool CanCopyFilePaths { get; init; }
+
+    /// <summary>対象ファイルに Google Drive リンクを取得できるものがあるか。</summary>
+    public bool CanCopyGoogleDriveLink { get; init; }
     public bool CanUndo { get; init; }
     public bool CanRedo { get; init; }
     public bool CanPasteAudio { get; init; }
@@ -333,6 +341,8 @@ internal sealed class WaveformContextMenuModel
         HasSelection = true,
         HasAnySelection = true,
         CanCopySelectionTimes = true,
+        CanCopyFilePaths = true,
+        CanCopyGoogleDriveLink = true,
         CanUndo = true,
         CanRedo = true,
         CanPasteAudio = true,
@@ -1344,11 +1354,19 @@ internal static class WaveformContextMenuBuilder
         Cmd(
             m.HasMultipleSelectedTabs ? UiStrings.WaveMenuCopyFileNameSelected : UiStrings.WaveMenuCopyFileName,
             WaveMenuCommand.CopyFileName,
-            enabled: m.HasDocument),
+            enabled: m.HasDocument || m.CanCopyFilePaths),
         Cmd(
             m.HasMultipleSelectedTabs ? UiStrings.WaveMenuCopyFilePathSelected : UiStrings.WaveMenuCopyFilePath,
             WaveMenuCommand.CopyFilePath,
-            enabled: m.HasDocument),
+            enabled: m.HasDocument || m.CanCopyFilePaths),
+        Cmd(
+            m.HasMultipleSelectedTabs ? UiStrings.WaveMenuCopyGoogleDriveLinkSelected : UiStrings.WaveMenuCopyGoogleDriveLink,
+            WaveMenuCommand.CopyGoogleDriveLink,
+            enabled: (m.HasDocument || m.CanCopyFilePaths) && m.CanCopyGoogleDriveLink),
+        Cmd(
+            m.HasMultipleSelectedTabs ? UiStrings.WaveMenuCopyGoogleDriveLinkPathSelected : UiStrings.WaveMenuCopyGoogleDriveLinkPath,
+            WaveMenuCommand.CopyGoogleDriveLinkPath,
+            enabled: (m.HasDocument || m.CanCopyFilePaths) && m.CanCopyGoogleDriveLink),
         Cmd(
             UiStrings.WaveMenuRenameFile,
             WaveMenuCommand.RenameFile,

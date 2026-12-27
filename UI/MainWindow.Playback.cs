@@ -552,6 +552,12 @@ public partial class MainWindow
             case TransportCommand.CopyFilePath:
                 CopySessionPathTexts(fullPath: true);
                 break;
+            case TransportCommand.CopyGoogleDriveLink:
+                CopySessionGoogleDriveLinks(fullPath: false);
+                break;
+            case TransportCommand.CopyGoogleDriveLinkPath:
+                CopySessionGoogleDriveLinks(fullPath: true);
+                break;
             case TransportCommand.CopyAllTabTimes:
                 CopyAllTabTimes();
                 break;

@@ -646,6 +646,12 @@ public partial class MainWindow
             case WaveMenuCommand.CopyFilePath:
                 CopySessionPathTexts(fullPath: true);
                 break;
+            case WaveMenuCommand.CopyGoogleDriveLink:
+                CopySessionGoogleDriveLinks(fullPath: false);
+                break;
+            case WaveMenuCommand.CopyGoogleDriveLinkPath:
+                CopySessionGoogleDriveLinks(fullPath: true);
+                break;
             case WaveMenuCommand.DuplicateFile:
                 if (HasTabSelection)
                 {
