@@ -296,9 +296,113 @@ public sealed class VideoCodecProbeTests
         Assert.True(document.FrameCount > 0);
     }
 
+    [Theory]
+    [InlineData("ulaw", true)]
+    [InlineData("ULAW", true)]
+    [InlineData("alaw", true)]
+    [InlineData("alaw ", true)]
+    [InlineData("ipcm", false)]
+    [InlineData("mp4a", false)]
+    [InlineData("aac ", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsMediaFoundationBrokenAudioFourcc_RecognizesMulawAndAlaw(string? fourcc, bool expected) =>
+        Assert.Equal(expected, VideoCodecProbe.IsMediaFoundationBrokenAudioFourcc(fourcc));
+
+    [Fact]
+    public void NeedsDecodedAudioFallback_DetectsUlawAndAlawInMp4()
+    {
+        var ulaw = WriteTempMp4(BuildMovieWithAudio("avc1", "ulaw", sampleRate: 16000, channels: 1, bits: 8));
+        var alaw = WriteTempMp4(BuildMovieWithAudio("avc1", "alaw", sampleRate: 16000, channels: 1, bits: 8));
+        var aac = WriteTempMp4(BuildMovieWithAudio("avc1", "mp4a", sampleRate: 48000, channels: 2, bits: 16));
+        try
+        {
+            Assert.True(VideoCodecProbe.NeedsDecodedAudioFallback(ulaw));
+            Assert.True(VideoCodecProbe.NeedsDecodedAudioFallback(alaw));
+            Assert.False(VideoCodecProbe.NeedsDecodedAudioFallback(aac));
+        }
+        finally
+        {
+            File.Delete(ulaw);
+            File.Delete(alaw);
+            File.Delete(aac);
+        }
+    }
+
+    [Fact]
+    public void ReadsAverageFrameRate_FromMultiEntryVfrStts()
+    {
+        // 防犯カメラ等の VFR: 先頭 1 フレームだけ短く（4ms）、残りが 33ms のケースでも平均 fps になる。
+        var path = WriteTempMp4(BuildMovieWithVisualStts(
+            "avc1",
+            width: 2560,
+            height: 1440,
+            timescale: 1001,
+            (1u, 4u),
+            (100u, 33u)));
+        try
+        {
+            Assert.True(VideoCodecProbe.TryRead(
+                path,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _,
+                out var width,
+                out var height,
+                out var fps));
+            Assert.Equal(2560, width);
+            Assert.Equal(1440, height);
+            var expected = 101d * 1001d / (4d + (100d * 33d));
+            Assert.Equal(expected, fps, 3);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void OpenPlaybackStream_PrefersCachedAudioWavForVideo()
+    {
+        var cacheDir = Path.Combine(Path.GetTempPath(), "mga-vcodec-cache-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(cacheDir);
+        var mp4 = WriteTempMp4(BuildMovieWithAudio("avc1", "ulaw", sampleRate: 16000, channels: 1, bits: 8));
+        VideoProxy.UseCacheDirectoryForTests(cacheDir);
+        try
+        {
+            var wavPath = VideoProxy.AudioCachePath(mp4);
+            var samples = new float[16000];
+            var doc = new AudioDocument(samples, 16000, 1, 16, AudioFileKind.Wave, wavPath);
+            AudioCodec.SavePcm16Wave(doc, wavPath);
+
+            using var stream = AudioCodec.OpenPlaybackStream(mp4);
+            Assert.Equal(16000, stream.WaveFormat.SampleRate);
+            Assert.Equal(1, stream.WaveFormat.Channels);
+            Assert.Equal(16000, AudioCodec.EstimateStreamFrameCount(stream));
+        }
+        finally
+        {
+            VideoProxy.ResetCacheDirectoryForTests();
+            File.Delete(mp4);
+            if (Directory.Exists(cacheDir))
+            {
+                Directory.Delete(cacheDir, recursive: true);
+            }
+        }
+    }
+
     private static string WriteTemp(byte[] bytes)
     {
         var path = Path.Combine(Path.GetTempPath(), "mga-vcodec-" + Guid.NewGuid().ToString("N") + ".mov");
+        File.WriteAllBytes(path, bytes);
+        return path;
+    }
+
+    private static string WriteTempMp4(byte[] bytes)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "mga-vcodec-" + Guid.NewGuid().ToString("N") + ".mp4");
         File.WriteAllBytes(path, bytes);
         return path;
     }
@@ -336,7 +440,15 @@ public sealed class VideoCodecProbeTests
         ushort width,
         ushort height,
         uint timescale,
-        uint sampleDelta)
+        uint sampleDelta) =>
+        BuildMovieWithVisualStts(videoFourcc, width, height, timescale, (1u, sampleDelta));
+
+    private static byte[] BuildMovieWithVisualStts(
+        string videoFourcc,
+        ushort width,
+        ushort height,
+        uint timescale,
+        params (uint Count, uint Delta)[] entries)
     {
         // VisualSampleEntry: size+type+24 bytes then width/height at offsets 32/34.
         var entry = Concat(
@@ -346,7 +458,14 @@ public sealed class VideoCodecProbeTests
             U16(width),
             U16(height));
         var stsd = Concat(U32(0), U32(1), entry);
-        var stts = Concat(U32(0), U32(1), U32(1), U32((int)sampleDelta));
+        var sttsParts = new List<byte[]> { U32(0), U32(entries.Length) };
+        for (var i = 0; i < entries.Length; i++)
+        {
+            sttsParts.Add(U32((int)entries[i].Count));
+            sttsParts.Add(U32((int)entries[i].Delta));
+        }
+
+        var stts = Concat(sttsParts.ToArray());
         var stbl = Box("stbl", Concat(Box("stsd", stsd), Box("stts", stts)));
         var mdhdBody = new byte[20];
         BinaryPrimitives.WriteUInt32BigEndian(mdhdBody.AsSpan(12), timescale);
@@ -355,6 +474,39 @@ public sealed class VideoCodecProbeTests
         var moov = Box("moov", Box("trak", mdia));
         var mdat = Box("mdat", "payload"u8.ToArray());
         return Concat(Box("ftyp", "qt  "u8.ToArray()), mdat, moov);
+    }
+
+    private static byte[] BuildMovieWithAudio(
+        string videoFourcc,
+        string audioFourcc,
+        uint sampleRate,
+        ushort channels,
+        ushort bits)
+    {
+        var videoStsd = Concat(
+            U32(0),
+            U32(1),
+            Concat(U32(16), Ascii(videoFourcc), new byte[8]));
+        var videoTrak = Box("trak", Box("mdia", Box("minf", Box("stbl", Box("stsd", videoStsd)))));
+
+        var rate = new byte[4];
+        BinaryPrimitives.WriteUInt32BigEndian(rate, sampleRate << 16);
+        var audioBody = Concat(
+            Ascii(audioFourcc),
+            new byte[6],
+            U16(1),
+            new byte[8],
+            U16(channels),
+            U16(bits),
+            new byte[4],
+            rate);
+        var audioEntry = Concat(U32(8 + audioBody.Length), audioBody);
+        var audioStsd = Concat(U32(0), U32(1), audioEntry);
+        var audioTrak = Box("trak", Box("mdia", Box("minf", Box("stbl", Box("stsd", audioStsd)))));
+
+        var moov = Box("moov", Concat(videoTrak, audioTrak));
+        var mdat = Box("mdat", "payload"u8.ToArray());
+        return Concat(Box("ftyp", "isom"u8.ToArray()), mdat, moov);
     }
 
     private static byte[] RiffList(string fourcc, byte[] payload)
