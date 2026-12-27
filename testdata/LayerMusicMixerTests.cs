@@ -158,7 +158,32 @@ public sealed class LayerMusicMixerTests
         Assert.Equal("−∞", LayerMusicMixer.FormatBalanceBox(0f));
         Assert.Equal(LayerMusicMixer.BalanceUnity, LayerMusicMixer.BalanceFromDb(0f), 5);
         Assert.Equal(0f, LayerMusicMixer.BalanceFromDb(float.NegativeInfinity));
-        Assert.Equal(LayerMusicMixer.BalanceMax, LayerMusicMixer.BalanceFromDb(6.0206f), 3);
+        Assert.Equal(0f, LayerMusicMixer.BalanceFromDb(-60f));
+        Assert.Equal(2f, LayerMusicMixer.BalanceFromDb(6.0206f), 3);
+        Assert.Equal(LayerMusicMixer.BalanceMax, LayerMusicMixer.BalanceFromDb(12f), 5);
+        Assert.Equal(LayerMusicMixer.BalanceMax, LayerMusicMixer.BalanceFromDb(18f), 5);
+        Assert.Equal("+12.0", LayerMusicMixer.FormatBalanceBox(LayerMusicMixer.BalanceMax));
+        Assert.Equal("-59.9", LayerMusicMixer.FormatBalanceBox(LayerMusicMixer.BalanceFromDb(-59.9f)));
+    }
+
+    [Fact]
+    public void Balance_AllowsBoostUpToPlus12Db()
+    {
+        var a = MakeDoc(frames: 8, fill: 0.25f);
+        var mixer = new LayerMusicMixer();
+        mixer.Bind([a]);
+        mixer.SetFader(0, 1f);
+        var plus12 = LayerMusicMixer.BalanceFromDb(12f);
+        mixer.SetBalance(0, plus12);
+
+        Span<float> dest = stackalloc float[2];
+        mixer.MixFrame(0, dest);
+        Assert.Equal(0.25f * plus12, dest[0], 4);
+        Assert.Equal(plus12, mixer.VolumeForDocument(a), 5);
+
+        // +12 dB を超える指定は上限へクランプされる。
+        mixer.SetBalance(0, 10f);
+        Assert.Equal(LayerMusicMixer.BalanceMax, mixer.VolumeForDocument(a), 5);
     }
 
     [Fact]

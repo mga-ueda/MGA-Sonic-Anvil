@@ -13,7 +13,9 @@ internal sealed class LayerMusicMixer
     public const int MaxSlots = 8;
     public const float FaderEpsilon = 1e-5f;
     public const float BalanceUnity = 1f;
-    public const float BalanceMax = 2f;
+    public const float BalanceMaxDb = 12f;
+    /// <summary>レーン Vol. の上限（+12 dB = 10^(12/20)）。</summary>
+    public const float BalanceMax = 3.9810717f;
 
     private readonly Slot[] _slots = new Slot[MaxSlots];
     private readonly object _gate = new();
@@ -129,24 +131,6 @@ internal sealed class LayerMusicMixer
             ? float.NegativeInfinity
             : (float)(20.0 * Math.Log10(Math.Clamp(linear, 0f, BalanceMax)));
 
-    public static string FormatBalanceDb(float linear)
-    {
-        if (linear <= 1e-6f)
-        {
-            return "−∞ dB";
-        }
-
-        var db = BalanceDb(linear);
-        if (Math.Abs(db) < 0.05f)
-        {
-            return "0.0 dB";
-        }
-
-        return db > 0
-            ? $"+{db:0.0} dB"
-            : $"{db:0.0} dB";
-    }
-
     /// <summary>Vol. 入力ボックス用（単位なし）。</summary>
     public static string FormatBalanceBox(float linear)
     {
@@ -169,6 +153,11 @@ internal sealed class LayerMusicMixer
         if (float.IsNegativeInfinity(db) || db <= -60f)
         {
             return 0f;
+        }
+
+        if (db >= BalanceMaxDb)
+        {
+            return BalanceMax;
         }
 
         return Math.Clamp(MathF.Pow(10f, db / 20f), 0f, BalanceMax);
