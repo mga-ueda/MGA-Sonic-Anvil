@@ -211,7 +211,7 @@ internal sealed partial class LibraryBrowserView
         var image = item.Header is StackPanel panel && panel.Children[0] is Image img ? img : null;
         if (image is not null)
         {
-            image.Source = ShellFileIconCache.ForTreeFolder(iconPath, missing, item.IsExpanded);
+            image.Source = ResolveTreeFolderIcon(item, iconPath, missing);
         }
 
         var brushKey = missing ? MissingRegisteredPathForeBrushKey : "PrimaryForeBrush";
@@ -1373,7 +1373,7 @@ internal sealed partial class LibraryBrowserView
                 continue;
             }
 
-            ApplyFolderHeader(item, ExplorerRootHeader(path), LibraryExplorerPaths.IsMissing(path));
+            ApplyFolderHeader(item, ExplorerRootHeader(path), LibraryExplorerPaths.IsMissing(path), isLibraryRoot: true);
         }
     }
 
@@ -1383,7 +1383,7 @@ internal sealed partial class LibraryBrowserView
     /// <summary>
     /// 見出しにシェル小アイコン＋文字。TextBlock に色を載せる（Foreground だけでは上書きされやすい）。
     /// </summary>
-    private void ApplyFolderHeader(TreeViewItem item, string text, bool missing)
+    private void ApplyFolderHeader(TreeViewItem item, string text, bool missing, bool? isLibraryRoot = null)
     {
         var path = item.Tag as string;
         var cut = path is not null && IsCutPath(path);
@@ -1392,7 +1392,7 @@ internal sealed partial class LibraryBrowserView
             : cut
                 ? "MutedForeBrush"
                 : "PrimaryForeBrush";
-        var icon = ShellFileIconCache.ForTreeFolder(path, missing, item.IsExpanded);
+        var icon = ResolveTreeFolderIcon(item, path, missing, isLibraryRoot);
         EnsureFolderHeader(item, out var image, out var block);
         image.Source = icon;
         block.Inlines.Clear();
@@ -1412,8 +1412,19 @@ internal sealed partial class LibraryBrowserView
         }
 
         var missing = ResolveTreeFolderMissing(item, path);
-        image.Source = ShellFileIconCache.ForTreeFolder(path, missing, item.IsExpanded);
+        image.Source = ResolveTreeFolderIcon(item, path, missing);
     }
+
+    private ImageSource ResolveTreeFolderIcon(
+        TreeViewItem item,
+        string? path,
+        bool missing,
+        bool? isLibraryRoot = null) =>
+        ShellFileIconCache.ForTreeFolder(
+            path,
+            missing,
+            item.IsExpanded,
+            isLibraryRoot ?? IsExplorerRootItem(item));
 
     private bool ResolveTreeFolderMissing(TreeViewItem item, string path)
     {
@@ -1598,7 +1609,8 @@ internal sealed partial class LibraryBrowserView
     {
         var missing = LibraryExplorerPaths.IsMissing(path);
         var item = new TreeViewItem { Tag = path };
-        ApplyFolderHeader(item, header, missing);
+        // 追加前は親コンテナが未設定のため、ルートかどうかをここで明示してアイコンを選ぶ。
+        ApplyFolderHeader(item, header, missing, isLibraryRoot: ReferenceEquals(items, _folderTree.Items));
         var style = _folderTree.ItemContainerStyle;
         if (style is not null)
         {

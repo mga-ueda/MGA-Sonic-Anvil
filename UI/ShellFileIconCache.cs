@@ -28,6 +28,7 @@ internal static class ShellFileIconCache
     private const uint ShgfiIcon = 0x00000100;
     private const uint ShgfiSmallIcon = 0x00000001;
     private const uint ShgfiUseFileAttributes = 0x00000010;
+    private const uint ShgfiIconLocation = 0x00001000;
     private const uint FileAttributeDirectory = 0x00000010;
     private const uint FileAttributeNormal = 0x00000080;
 
@@ -48,6 +49,9 @@ internal static class ShellFileIconCache
     private const string MyComputerClsid = @"::{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
 
     private static readonly ConcurrentDictionary<string, ImageSource> Cache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly ConcurrentDictionary<string, bool> ReadyDriveIsGoogleDriveCache =
         new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly ImageSource Fallback = CreateFallback();
@@ -79,17 +83,33 @@ internal static class ShellFileIconCache
 
     /// <summary>
     /// ツリー用。ドライブルート／UNC／特殊フォルダ／ネットワーク見出しは実体アイコン、
-    /// それ以外のフォルダは展開状態に応じた開閉フォルダ（モノクロ）。欠損は閉じたフォルダ。
+    /// ライブラリツリーのルートが Google Drive 由来なら Google Drive アイコン、
+    /// それ以外のフォルダは展開状態に応じた開閉フォルダ（モノクロ）。欠損は閉じたフォルダ
+    /// （Google Drive 由来ルートは取得できれば Google Drive アイコンを維持）。
     /// </summary>
-    public static ImageSource ForTreeFolder(string? path, bool missing = false, bool expanded = false)
+    public static ImageSource ForTreeFolder(
+        string? path,
+        bool missing = false,
+        bool expanded = false,
+        bool isLibraryRoot = false)
     {
         if (LibraryThisPcPaths.IsGroupTag(path))
         {
             return Network();
         }
 
-        if (missing || string.IsNullOrWhiteSpace(path))
+        if (string.IsNullOrWhiteSpace(path))
         {
+            return Folder(open: false);
+        }
+
+        if (missing)
+        {
+            if (isLibraryRoot && TryResolveGoogleDriveIcon(path, missing: true, out var missingGoogleDriveIcon))
+            {
+                return missingGoogleDriveIcon;
+            }
+
             return Folder(open: false);
         }
 
@@ -111,18 +131,163 @@ internal static class ShellFileIconCache
             return DriveIcon(driveRoot);
         }
 
+        if (isLibraryRoot && TryResolveGoogleDriveIcon(full, missing: false, out var googleDriveIcon))
+        {
+            return googleDriveIcon;
+        }
+
         if (IsUncShareRoot(full) || IsKnownSpecialFolder(full))
         {
-            return Cache.GetOrAdd(
-                "path:" + full,
-                static key =>
-                {
-                    var real = key["path:".Length..];
-                    return ExtractFromPath(real, monochrome: true) ?? Folder(open: false);
-                });
+            return PathIcon(full);
         }
 
         return Folder(open: expanded);
+    }
+
+    private static bool TryResolveGoogleDriveIcon(string path, bool missing, out ImageSource icon)
+    {
+        icon = Fallback;
+        if (!PathUtil.TryNormalizePrefixTrimmed(path, out var normalized)
+            || normalized.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var pathRoot = Path.GetPathRoot(normalized);
+        if (!missing
+            && TryGetDriveRootPath(pathRoot, out var driveRoot)
+            && IsGoogleDriveDrive(driveRoot))
+        {
+            icon = DriveIcon(driveRoot);
+            return true;
+        }
+
+        var configuredRoots = GoogleDrivePaths.ReadConfiguredRootsFromRegistry();
+        if (GoogleDrivePaths.TryMatchRoot(normalized, configuredRoots, out var matchedRoot))
+        {
+            if (!missing
+                && TryGetDriveRootPath(matchedRoot, out var matchedDriveRoot)
+                && Directory.Exists(matchedDriveRoot))
+            {
+                icon = DriveIcon(matchedDriveRoot);
+                return true;
+            }
+
+            if (!missing
+                && Directory.Exists(matchedRoot)
+                && HasGoogleDriveIconLocation(matchedRoot))
+            {
+                icon = PathIcon(matchedRoot);
+                return true;
+            }
+
+            return TryGetGoogleDriveExeIcon(out icon);
+        }
+
+        if (!missing && GoogleDrivePaths.TryFindDesktopIniRoot(normalized, out var desktopIniRoot))
+        {
+            if (HasGoogleDriveIconLocation(desktopIniRoot))
+            {
+                icon = PathIcon(desktopIniRoot);
+                return true;
+            }
+
+            return TryGetGoogleDriveExeIcon(out icon);
+        }
+
+        return false;
+    }
+
+    private static bool IsGoogleDriveDrive(string driveRootWithSeparator)
+    {
+        if (ReadyDriveIsGoogleDriveCache.TryGetValue(driveRootWithSeparator, out var cached))
+        {
+            return cached;
+        }
+
+        DriveInfo drive;
+        try
+        {
+            drive = new DriveInfo(driveRootWithSeparator);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+
+        // ネットワークドライブは切断時の同期問い合わせで固まり得るため対象外とする。
+        if (drive.DriveType == DriveType.Network)
+        {
+            return false;
+        }
+
+        // 未準備のドライブは後でマウントされ得るためキャッシュしない。
+        if (!LibraryThisPcPaths.IsReady(drive))
+        {
+            return false;
+        }
+
+        var isGoogleDrive = HasGoogleDriveIconLocation(driveRootWithSeparator);
+        if (!isGoogleDrive && LibraryThisPcPaths.CanReadVolumeLabel(drive))
+        {
+            try
+            {
+                isGoogleDrive = GoogleDrivePaths.IsGoogleDriveVolumeLabel(drive.VolumeLabel);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        ReadyDriveIsGoogleDriveCache[driveRootWithSeparator] = isGoogleDrive;
+        return isGoogleDrive;
+    }
+
+    private static bool HasGoogleDriveIconLocation(string path)
+    {
+        var info = new ShFileInfo();
+        var result = SHGetFileInfo(
+            path,
+            0,
+            ref info,
+            (uint)Marshal.SizeOf<ShFileInfo>(),
+            ShgfiIconLocation);
+        return result != IntPtr.Zero && GoogleDrivePaths.IsGoogleDriveIconLocation(info.szDisplayName);
+    }
+
+    private static ImageSource PathIcon(string path) =>
+        Cache.GetOrAdd(
+            "path:" + path,
+            static key =>
+            {
+                var real = key["path:".Length..];
+                return ExtractFromPath(real, monochrome: true) ?? Folder(open: false);
+            });
+
+    private static bool TryGetGoogleDriveExeIcon(out ImageSource icon)
+    {
+        if (Cache.TryGetValue(":google-drive-exe", out var cached))
+        {
+            icon = cached;
+            return true;
+        }
+
+        var exePath = GoogleDrivePaths.FindInstalledGoogleDriveExe();
+        if (string.IsNullOrEmpty(exePath))
+        {
+            icon = Fallback;
+            return false;
+        }
+
+        var extracted = ExtractFromPath(exePath, monochrome: true);
+        if (extracted is null)
+        {
+            icon = Fallback;
+            return false;
+        }
+
+        icon = Cache.GetOrAdd(":google-drive-exe", extracted);
+        return true;
     }
 
     private static ImageSource DriveIcon(string rootWithSeparator) =>
