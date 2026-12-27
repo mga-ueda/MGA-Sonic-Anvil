@@ -634,7 +634,7 @@ internal static class VideoCodecProbe
         return seconds > 0;
     }
 
-    /// <summary>stts 先頭エントリの sample_delta と mdhd timescale から fps。</summary>
+    /// <summary>stts エントリの加重平均 sample_delta と mdhd timescale から平均 fps。</summary>
     private static bool TryReadSttsFrameRate(
         Stream stream,
         long start,
@@ -648,26 +648,62 @@ internal static class VideoCodecProbe
             return false;
         }
 
-        var body = new byte[16];
+        var header = new byte[8];
         stream.Position = start;
-        if (stream.Read(body, 0, 16) != 16)
+        if (stream.Read(header, 0, 8) != 8)
         {
             return false;
         }
 
-        var entryCount = BinaryPrimitives.ReadUInt32BigEndian(body.AsSpan(4, 4));
+        var entryCount = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(4, 4));
         if (entryCount == 0)
         {
             return false;
         }
 
-        var sampleDelta = BinaryPrimitives.ReadUInt32BigEndian(body.AsSpan(12, 4));
-        if (sampleDelta == 0)
+        var availableEntries = (long)(end - (start + 8)) / 8;
+        var count = (int)Math.Min(Math.Min(entryCount, (uint)Math.Max(0, availableEntries)), 65_536u);
+        if (count <= 0)
         {
             return false;
         }
 
-        frameRate = timescale / (double)sampleDelta;
+        var buffer = new byte[Math.Min(count, 512) * 8];
+        var remaining = count;
+        ulong totalSamples = 0;
+        ulong totalDuration = 0;
+        while (remaining > 0)
+        {
+            var batch = Math.Min(remaining, buffer.Length / 8);
+            var bytesToRead = batch * 8;
+            if (stream.Read(buffer, 0, bytesToRead) != bytesToRead)
+            {
+                break;
+            }
+
+            for (var i = 0; i < batch; i++)
+            {
+                var offset = i * 8;
+                var sampleCount = BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(offset, 4));
+                var sampleDelta = BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(offset + 4, 4));
+                if (sampleCount == 0 || sampleDelta == 0)
+                {
+                    continue;
+                }
+
+                totalSamples += sampleCount;
+                totalDuration += (ulong)sampleCount * sampleDelta;
+            }
+
+            remaining -= batch;
+        }
+
+        if (totalSamples == 0 || totalDuration == 0)
+        {
+            return false;
+        }
+
+        frameRate = totalSamples * (double)timescale / totalDuration;
         return frameRate > 0 && frameRate < 1000;
     }
 
