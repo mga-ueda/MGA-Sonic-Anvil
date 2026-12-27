@@ -3472,8 +3472,132 @@ public sealed class LibraryBrowserSelectionTests
     {
         Assert.True(LibraryThisPcPaths.IsRestrictedExpandRoot(@"C:\"));
         Assert.True(LibraryThisPcPaths.IsRestrictedExpandRoot(LibraryThisPcPaths.NetworkGroupTag));
+        Assert.True(LibraryThisPcPaths.IsRestrictedExpandRoot(@"\\fileserver"));
+        Assert.True(LibraryThisPcPaths.IsRestrictedExpandRoot(@"\\fileserver\share"));
         Assert.False(LibraryThisPcPaths.IsRestrictedExpandRoot(
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents")));
+    }
+
+    [Fact]
+    public void ThisPc_NetworkGroup_ListsComputersAndSharesAsynchronously()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var view = new LibraryBrowserView();
+            view.ThisPcNetworkHostEnumerator = (onFound, _) =>
+            {
+                onFound(new ThisPcNetworkEnumerator.NetworkHostEntry(@"\\zeta", "zeta"));
+                onFound(new ThisPcNetworkEnumerator.NetworkHostEntry(@"\\alpha", "alpha"));
+            };
+            view.ThisPcHostShareEnumerator = (host, _) =>
+                string.Equals(host, @"\\alpha", StringComparison.OrdinalIgnoreCase)
+                    ?
+                    [
+                        new ThisPcNetworkEnumerator.NetworkShareEntry(@"\\alpha\Music", "Music"),
+                        new ThisPcNetworkEnumerator.NetworkShareEntry(@"\\alpha\SE", "SE"),
+                    ]
+                    : [];
+
+            var window = new Window
+            {
+                Content = view,
+                Width = 900,
+                Height = 480,
+                ShowInTaskbar = false,
+                WindowStyle = WindowStyle.ToolWindow,
+            };
+            window.Show();
+            Flush();
+
+            try
+            {
+                var tree = view.ThisPcTreeForTest;
+                var roots = tree.Items.OfType<TreeViewItem>().ToList();
+                var networkGroup = Assert.Single(
+                    roots,
+                    item => string.Equals(item.Tag as string, LibraryThisPcPaths.NetworkGroupTag, StringComparison.Ordinal));
+
+                // マップ済みネットワークドライブがあれば「ネットワーク」内ではなく「このPC」直下にあること。
+                foreach (var drive in LibraryThisPcPaths.EnumerateDrives()
+                    .Where(drive => drive.DriveType == DriveType.Network))
+                {
+                    if (LibraryThisPcPaths.TryGetRootPath(drive, out var rootPath))
+                    {
+                        Assert.Contains(
+                            roots,
+                            item => item.Tag is string tag
+                                && string.Equals(tag, rootPath, StringComparison.OrdinalIgnoreCase));
+                    }
+                }
+
+                // 「ネットワーク」を展開して非同期列挙の完了を待つ。
+                networkGroup.IsExpanded = true;
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                while (DateTime.UtcNow < deadline)
+                {
+                    Flush();
+                    var loadedHosts = networkGroup.Items.OfType<TreeViewItem>()
+                        .Where(item => item.Tag is string)
+                        .ToList();
+                    var hasLoading = networkGroup.Items.OfType<TreeViewItem>()
+                        .Any(item => item.Tag is not null and not string);
+                    if (loadedHosts.Count == 2 && !hasLoading)
+                    {
+                        break;
+                    }
+
+                    Thread.Sleep(20);
+                }
+
+                var hosts = networkGroup.Items.OfType<TreeViewItem>()
+                    .Where(item => item.Tag is string)
+                    .ToList();
+                Assert.Equal(2, hosts.Count);
+                Assert.Equal(@"\\alpha", hosts[0].Tag as string);
+                Assert.Equal(@"\\zeta", hosts[1].Tag as string);
+
+                // ホストノード自体は実フォルダではないため SelectedThisPcFolders に含まれない。
+                hosts[0].IsSelected = true;
+                Flush();
+                Assert.Empty(view.SelectedThisPcFolders);
+
+                // ホストを展開して共有フォルダの非同期列挙を待つ。
+                hosts[0].IsExpanded = true;
+                deadline = DateTime.UtcNow.AddSeconds(5);
+                while (DateTime.UtcNow < deadline)
+                {
+                    Flush();
+                    var loadedShares = hosts[0].Items.OfType<TreeViewItem>()
+                        .Where(item => item.Tag is string)
+                        .ToList();
+                    var hasLoading = hosts[0].Items.OfType<TreeViewItem>()
+                        .Any(item => item.Tag is not null and not string);
+                    if (loadedShares.Count == 2 && !hasLoading)
+                    {
+                        break;
+                    }
+
+                    Thread.Sleep(20);
+                }
+
+                var shares = hosts[0].Items.OfType<TreeViewItem>()
+                    .Where(item => item.Tag is string)
+                    .ToList();
+                Assert.Equal(2, shares.Count);
+                Assert.Equal(@"\\alpha\Music", shares[0].Tag as string);
+                Assert.Equal(@"\\alpha\SE", shares[1].Tag as string);
+
+                // 共有フォルダは選択対象フォルダになる。
+                shares[0].IsSelected = true;
+                Flush();
+                Assert.Equal([@"\\alpha\Music"], view.SelectedThisPcFolders);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
     }
 
     [Fact]

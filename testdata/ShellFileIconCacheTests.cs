@@ -44,6 +44,32 @@ public sealed class ShellFileIconCacheTests
     }
 
     [Fact]
+    public void ForTreeFolder_UncHostRoot_UsesNetworkHostIconNotFolder()
+    {
+        var folder = ShellFileIconCache.Folder();
+        var host = ShellFileIconCache.NetworkHost();
+        Assert.False(ReferenceEquals(host, folder));
+        Assert.Same(
+            host,
+            ShellFileIconCache.ForTreeFolder(@"\\fileserver"));
+    }
+
+    [Fact]
+    public void ForTreeFolder_UncShareLibraryRoot_UsesNetworkHostIcon()
+    {
+        var host = ShellFileIconCache.NetworkHost();
+        Assert.Same(
+            host,
+            ShellFileIconCache.ForTreeFolder(@"\\fileserver\Audio Library", missing: false, expanded: false, isLibraryRoot: true));
+        Assert.Same(
+            host,
+            ShellFileIconCache.ForTreeFolder(@"\\fileserver\Audio Library", missing: false, expanded: true, isLibraryRoot: true));
+        Assert.Same(
+            host,
+            ShellFileIconCache.ForTreeFolder(@"\\fileserver\Audio Library", missing: true, expanded: false, isLibraryRoot: true));
+    }
+
+    [Fact]
     public void Computer_IsNotGenericFolderIcon()
     {
         var folder = ShellFileIconCache.Folder();

@@ -86,9 +86,75 @@ public sealed class LibraryThisPcPathsTests
     public void CanCreateFolderUnder_AllowsDriveRootRejectsGroup()
     {
         Assert.False(LibraryThisPcPaths.CanCreateFolderUnder(LibraryThisPcPaths.NetworkGroupTag));
+        Assert.False(LibraryThisPcPaths.CanCreateFolderUnder(@"\\fileserver"));
         if (Directory.Exists(@"C:\"))
         {
             Assert.True(LibraryThisPcPaths.CanCreateFolderUnder(@"C:\"));
         }
+    }
+
+    [Theory]
+    [InlineData("R:", @"\\192.0.2.10\Share", @"Share (\\192.0.2.10) (R:)")]
+    [InlineData(@"R:\", @"\\192.0.2.10\Share\", @"Share (\\192.0.2.10) (R:)")]
+    [InlineData("S:", @"\\fileserver\Audio Library\BGM", @"BGM (\\fileserver\Audio Library) (S:)")]
+    public void FormatNetworkDriveHeader_FormatsLikeExplorer(string letter, string remote, string expected)
+    {
+        Assert.Equal(expected, LibraryThisPcPaths.FormatNetworkDriveHeader(letter, remote));
+    }
+
+    [Theory]
+    [InlineData("R:", null, "R:")]
+    [InlineData(@"R:\", "", "R:")]
+    [InlineData("R:", @"\\fileserver", "R:")]
+    [InlineData("R:", "not-unc", "R:")]
+    public void FormatNetworkDriveHeader_FallsBackToLetter(string letter, string? remote, string expected)
+    {
+        Assert.Equal(expected, LibraryThisPcPaths.FormatNetworkDriveHeader(letter, remote));
+    }
+
+    [Fact]
+    public void UncHostRoot_ClassifiesAndNormalizes()
+    {
+        Assert.True(LibraryThisPcPaths.TryNormalizeUncHostRoot(@"\\fileserver\", out var host));
+        Assert.Equal(@"\\fileserver", host);
+        Assert.Equal("fileserver", LibraryThisPcPaths.UncHostDisplayName(host));
+        Assert.True(LibraryThisPcPaths.IsUncHostRoot(@"\\fileserver"));
+        Assert.True(LibraryThisPcPaths.IsNonFolderNode(@"\\fileserver"));
+        Assert.True(LibraryThisPcPaths.IsRestrictedExpandRoot(@"\\fileserver"));
+        Assert.True(LibraryThisPcPaths.IsProtectedMutationRoot(@"\\fileserver"));
+
+        Assert.False(LibraryThisPcPaths.IsUncHostRoot(@"\\fileserver\share"));
+        Assert.False(LibraryThisPcPaths.IsUncHostRoot(@"\\?"));
+        Assert.False(LibraryThisPcPaths.IsUncHostRoot(@"\\."));
+        Assert.False(LibraryThisPcPaths.IsUncHostRoot(@"C:\"));
+
+        Assert.True(LibraryThisPcPaths.IsUncShareRoot(@"\\fileserver\share"));
+        Assert.True(LibraryThisPcPaths.IsUncShareRoot(@"\\fileserver\share\"));
+        Assert.True(LibraryThisPcPaths.TryGetUncShareName(@"\\fileserver\Audio Library\", out var shareName));
+        Assert.Equal("Audio Library", shareName);
+        Assert.False(LibraryThisPcPaths.IsUncShareRoot(@"\\fileserver"));
+        Assert.False(LibraryThisPcPaths.IsUncShareRoot(@"\\fileserver\share\sub"));
+        Assert.False(LibraryThisPcPaths.IsNonFolderNode(@"\\fileserver\share"));
+        Assert.True(LibraryThisPcPaths.IsRestrictedExpandRoot(@"\\fileserver\share"));
+        Assert.True(LibraryThisPcPaths.IsProtectedMutationRoot(@"\\fileserver\share"));
+    }
+
+    [Fact]
+    public void ResolveExpanded_PreservesNetworkGroupAndUncHost()
+    {
+        var resolved = LibraryThisPcPaths.ResolveExpanded(
+            [
+                LibraryThisPcPaths.NetworkGroupTag,
+                @"\\fileserver\",
+                @"\\FILESERVER",
+                @"\\fileserver\Audio Library\",
+            ]);
+        Assert.Equal(
+            [
+                LibraryThisPcPaths.NetworkGroupTag,
+                @"\\fileserver",
+                @"\\fileserver\Audio Library",
+            ],
+            resolved);
     }
 }

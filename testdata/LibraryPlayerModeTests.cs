@@ -2111,6 +2111,9 @@ public sealed class LibraryPlayerModeTests
             LibraryFileGroup.Artist,
             LibraryFileColumn.Name));
         Assert.Equal("bass", LibraryPlayerMode.FolderDisplayName(@"G:\Wave\sample\bass"));
+        Assert.Equal("Audio Library", LibraryPlayerMode.FolderDisplayName(@"\\fileserver\Audio Library"));
+        Assert.Equal("Audio Library", LibraryPlayerMode.FolderDisplayName(@"\\fileserver\Audio Library\"));
+        Assert.Equal("BGM", LibraryPlayerMode.FolderDisplayName(@"\\fileserver\Audio Library\BGM"));
         var folders = new List<string>
         {
             @"D:\music\Zebra",
