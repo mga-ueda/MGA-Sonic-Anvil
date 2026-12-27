@@ -1892,6 +1892,18 @@ internal sealed partial class PlaybackSampleProvider
             return;
         }
 
+        if (_layerMixer is { } layers)
+        {
+            var n = Math.Min(srcCh, dest.Length);
+            layers.MixFrame((long)Math.Floor(sourceFrame), dest[..n]);
+            if (n < dest.Length)
+            {
+                dest[n..].Clear();
+            }
+
+            return;
+        }
+
         if (_sourceRate == _deviceRate && Math.Abs(sourceFrame - Math.Round(sourceFrame)) < 1e-6)
         {
             var at = checked((int)Math.Round(sourceFrame) * srcCh);
