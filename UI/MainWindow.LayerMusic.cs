@@ -24,6 +24,10 @@ public partial class MainWindow
     private DispatcherTimer? _layerMusicUiTimer;
     private DispatcherTimer? _layerMusicLoudnessDebounce;
     private int _layerMusicLoudnessGeneration;
+    private bool _layerMusicLoudnessCached;
+    private int _layerMusicLoudnessCacheKey;
+    private LoudnessSnapshot _layerMusicLoudnessCachedSnap;
+    private CancellationTokenSource? _layerMusicLoudnessCts;
     private bool _layerMusicFromLibrary;
     /// <summary>F3 選択範囲のマーカー等分。エディタの <see cref="_markerDivide"/> 相当。</summary>
     private (long Start, long End, int Parts)? _layerMusicMarkerDivide;
@@ -760,8 +764,7 @@ public partial class MainWindow
         SyncEditorChromeFade();
         ApplyChannelSolo();
         // ミックス用オフライン計測を止め、アクティブ波形の計測へ戻す。
-        _layerMusicLoudnessGeneration++;
-        _layerMusicLoudnessDebounce?.Stop();
+        CancelLayerMusicStoppedLoudness(clearCache: true);
         LoudnessMeter.Document = _document;
         LoudnessMeter.ResetLive();
     }
@@ -1037,6 +1040,7 @@ public partial class MainWindow
 
     private void PrepareLayerMusicAt(long startFrame, bool loopConfirm = false)
     {
+        CancelLayerMusicStoppedLoudness(clearCache: false);
         ResolveLayerMusicPlayWindow(out var range, out var loop, out var allowBefore, loopConfirm);
         _player.PrepareLayers(
             _layerMixer,
@@ -1284,6 +1288,30 @@ public partial class MainWindow
         StartLayerMusicStoppedLoudnessAsync();
     }
 
+    private void CancelLayerMusicStoppedLoudness(bool clearCache)
+    {
+        _layerMusicLoudnessGeneration++;
+        _layerMusicLoudnessDebounce?.Stop();
+        if (_layerMusicLoudnessCts is not null)
+        {
+            try
+            {
+                _layerMusicLoudnessCts.Cancel();
+            }
+            catch
+            {
+            }
+
+            _layerMusicLoudnessCts.Dispose();
+            _layerMusicLoudnessCts = null;
+        }
+
+        if (clearCache)
+        {
+            _layerMusicLoudnessCached = false;
+        }
+    }
+
     private void StartLayerMusicStoppedLoudnessAsync()
     {
         if (!IsLayerMusicCheckerActive || _player.IsPlaying || _player.IsScrubbing)
@@ -1292,30 +1320,42 @@ public partial class MainWindow
         }
 
         var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+        var target = AppStorage.Settings.ResolvedLoudnessTargetLufs();
         if (timeline <= 0)
         {
-            _layerMusicLoudnessGeneration++;
+            CancelLayerMusicStoppedLoudness(clearCache: true);
             LoudnessMeter.ApplyOfflineSnapshot(
-                LoudnessSnapshot.Idle with { TargetLufs = AppStorage.Settings.ResolvedLoudnessTargetLufs() });
+                LoudnessSnapshot.Idle with { TargetLufs = target });
             return;
         }
 
-        var gen = ++_layerMusicLoudnessGeneration;
+        // Vol.／PCM／ターゲットが変わっていなければ再ミックスせずキャッシュを即適用する。
+        var cacheKey = HashCode.Combine(_layerMixer.OfflineMixFingerprint(), target);
+        if (_layerMusicLoudnessCached && _layerMusicLoudnessCacheKey == cacheKey)
+        {
+            LoudnessMeter.ApplyOfflineSnapshot(_layerMusicLoudnessCachedSnap);
+            return;
+        }
+
+        CancelLayerMusicStoppedLoudness(clearCache: false);
+        var gen = _layerMusicLoudnessGeneration;
+        var cts = new CancellationTokenSource();
+        _layerMusicLoudnessCts = cts;
+        var token = cts.Token;
         var mixer = _layerMixer;
         var range = new WaveSelection(0, timeline);
-        var target = AppStorage.Settings.ResolvedLoudnessTargetLufs();
         _ = Task.Run(() =>
             {
-                var mixed = mixer.MixRangeInterleaved(range);
-                if (mixed is null || mixed.Length == 0)
+                var mixed = mixer.MixRangeInterleaved(range, token);
+                if (token.IsCancellationRequested || mixed is null || mixed.Length == 0)
                 {
-                    return LoudnessSnapshot.Idle with { TargetLufs = target };
+                    return (Completed: false, Snap: LoudnessSnapshot.Idle with { TargetLufs = target });
                 }
 
                 var channels = Math.Max(1, mixer.Channels);
                 var rate = Math.Max(1, mixer.SampleRate);
-                return LoudnessMeterEngine.MeasureFile(mixed, channels, rate, target);
-            })
+                return (Completed: true, Snap: LoudnessMeterEngine.MeasureFile(mixed, channels, rate, target));
+            }, token)
             .ContinueWith(
                 task =>
                 {
@@ -1327,12 +1367,15 @@ public partial class MainWindow
                         return;
                     }
 
-                    if (!task.IsCompletedSuccessfully)
+                    if (!task.IsCompletedSuccessfully || !task.Result.Completed)
                     {
                         return;
                     }
 
-                    LoudnessMeter.ApplyOfflineSnapshot(task.Result);
+                    _layerMusicLoudnessCached = true;
+                    _layerMusicLoudnessCacheKey = cacheKey;
+                    _layerMusicLoudnessCachedSnap = task.Result.Snap;
+                    LoudnessMeter.ApplyOfflineSnapshot(task.Result.Snap);
                 },
                 TaskScheduler.FromCurrentSynchronizationContext());
     }

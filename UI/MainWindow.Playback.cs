@@ -734,6 +734,8 @@ public partial class MainWindow
         StopSeekNudge();
         StopVideoFrameStep();
 
+        var signedSpeed = direction < 0 ? -magnitude : magnitude;
+
         // 停止中は一時的に再生を始め、キーを離したらその位置で止める。
         if (!_player.IsPlaying && !LibraryBrowser.PlaylistVisualPlaying)
         {
@@ -744,6 +746,8 @@ public partial class MainWindow
             {
                 RememberLayerMusicPlaybackStart(_player.CursorFrame);
                 PrepareLayerMusicAt(_player.CursorFrame);
+                // 最初の出力バッファから指定速度・向きで鳴らす（1x 正方向の先読みを挟まない）。
+                _player.SetPlaybackSpeed(signedSpeed);
                 _player.Play();
                 Transport.SetPlaying(true);
                 StartMeterRendering();
@@ -761,7 +765,6 @@ public partial class MainWindow
             }
         }
 
-        var signedSpeed = direction < 0 ? -magnitude : magnitude;
         if (LibraryBrowser.PlaylistVisualShown && LibraryBrowser.PlaylistVisualIsVideo)
         {
             // 映像は SpeedRatio ではなく、一時停止＋音声ヘッドへの Position 追従。
@@ -1244,6 +1247,19 @@ public partial class MainWindow
         // 明示の一時停止は合流待ち中の曲送り／再生し直し予約より優先する。
         CancelInteractiveLibraryPlay();
         CancelLibraryGapless();
+        if (IsLayerMusicCheckerActive)
+        {
+            if (!IsPlaybackActive())
+            {
+                return false;
+            }
+
+            var layerFrame = _player.CursorFrame;
+            PausePlaybackSoft();
+            SeekLayerMusicToFrame(layerFrame);
+            return true;
+        }
+
         if (_document is null || !IsPlaybackActive())
         {
             return false;

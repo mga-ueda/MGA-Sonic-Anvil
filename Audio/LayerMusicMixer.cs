@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using MgaSonicAnvil.Domain;
 
 namespace MgaSonicAnvil.Audio;
@@ -446,42 +448,142 @@ internal sealed class LayerMusicMixer
         }
     }
 
+
+    private readonly record struct OfflineSlot(float[] Interleaved, int Channels, long Frames, float Balance);
+
     /// <summary>
-    /// 全レーンを Vol. 付きで足したインターリーブ PCM（MAX／MIN／S／M／Master は見ない）。
-    /// 停止中ラウドネスとバランス維持の Peak／RMS／LKFS 計測用。
+    /// オフライン計測（Vol. 付きミックス）の入力指紋。
+    /// 再生位置や MAX／MIN／S／M 変更では変わらず、Vol.／PCM／レーン構成の変化だけ検知する。
     /// </summary>
-    public float[]? MixRangeInterleaved(WaveSelection range)
+    public int OfflineMixFingerprint()
     {
         lock (_gate)
         {
-            var timeline = Math.Max(0, _timelineFrames);
+            var hash = new HashCode();
+            hash.Add(_timelineFrames);
+            hash.Add(_sampleRate);
+            hash.Add(_outChannels);
+            for (var i = 0; i < MaxSlots; i++)
+            {
+                ref var slot = ref _slots[i];
+                var doc = slot.Document;
+                if (doc is null)
+                {
+                    hash.Add(0);
+                    continue;
+                }
+
+                hash.Add(RuntimeHelpers.GetHashCode(doc));
+                hash.Add(doc.SampleRevision);
+                hash.Add(slot.Frames);
+                hash.Add(slot.Channels);
+                hash.Add(BitConverter.SingleToInt32Bits(Math.Clamp(slot.Balance, 0f, BalanceMax)));
+            }
+
+            return hash.ToHashCode();
+        }
+    }
+
+    /// <summary>
+    /// 全レーンを Vol. 付きで足したインターリーブ PCM（MAX／MIN／S／M／Master は見ない）。
+    /// 停止中ラウドネスとバランス維持の Peak／RMS／LKFS 計測用。
+    /// ロック内でスナップショットだけ取り、全尺ループ中は UI／音声スレッドをブロックしない。
+    /// </summary>
+    public float[]? MixRangeInterleaved(WaveSelection range, CancellationToken cancellationToken = default)
+    {
+        long timeline;
+        int ch;
+        OfflineSlot[] snapshot;
+        int slotCount;
+        lock (_gate)
+        {
+            timeline = Math.Max(0, _timelineFrames);
             range = range.Clamp(timeline);
             if (range.IsEmpty)
             {
                 return null;
             }
 
-            var ch = Math.Max(1, _outChannels);
+            ch = Math.Max(1, _outChannels);
             if (range.Length > int.MaxValue / ch)
             {
                 return null;
             }
 
-            var interleaved = new float[checked((int)range.Length * ch)];
-            Span<float> frame = ch <= 8 ? stackalloc float[ch] : new float[ch];
-            for (var i = 0; i < range.Length; i++)
+            snapshot = new OfflineSlot[MaxSlots];
+            slotCount = 0;
+            for (var i = 0; i < MaxSlots; i++)
             {
-                frame.Clear();
-                MixFrameNoLock(range.StartFrame + i, frame, respectMuteSolo: false, applyFaderAndMaster: false);
-                var dest = i * ch;
-                for (var c = 0; c < ch; c++)
+                ref var slot = ref _slots[i];
+                var doc = slot.Document;
+                if (doc is null)
                 {
-                    interleaved[dest + c] = frame[c];
+                    continue;
                 }
-            }
 
+                var gain = Math.Clamp(slot.Balance, 0f, BalanceMax);
+                if (gain <= 0f || slot.Frames <= 0)
+                {
+                    continue;
+                }
+
+                snapshot[slotCount++] = new OfflineSlot(
+                    doc.Interleaved,
+                    slot.Channels,
+                    slot.Frames,
+                    gain);
+            }
+        }
+
+        var interleaved = new float[checked((int)range.Length * ch)];
+        if (slotCount == 0)
+        {
             return interleaved;
         }
+
+        for (var i = 0; i < range.Length; i++)
+        {
+            if ((i & 0xFFF) == 0 && cancellationToken.IsCancellationRequested)
+            {
+                return null;
+            }
+
+            var frameIndex = range.StartFrame + i;
+            var sumL = 0f;
+            var sumR = 0f;
+            for (var s = 0; s < slotCount; s++)
+            {
+                ref readonly var slot = ref snapshot[s];
+                if (frameIndex >= slot.Frames)
+                {
+                    continue;
+                }
+
+                var srcCh = slot.Channels;
+                var offset = checked((int)frameIndex * srcCh);
+                if (offset < 0 || offset + srcCh > slot.Interleaved.Length)
+                {
+                    continue;
+                }
+
+                ChannelMix.Downmix(slot.Interleaved, offset, srcCh, out var left, out var right);
+                sumL += left * slot.Balance;
+                sumR += right * slot.Balance;
+            }
+
+            var dest = i * ch;
+            if (ch == 1)
+            {
+                interleaved[dest] = 0.5f * (sumL + sumR);
+            }
+            else
+            {
+                interleaved[dest] = sumL;
+                interleaved[dest + 1] = sumR;
+            }
+        }
+
+        return interleaved;
     }
 
     /// <summary>ドキュメントに対応するレーン Vol.（線形）。未バインドなら 1。</summary>
