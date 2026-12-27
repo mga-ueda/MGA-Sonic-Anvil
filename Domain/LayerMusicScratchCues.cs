@@ -1,7 +1,7 @@
 namespace MgaSonicAnvil.Domain;
 
 /// <summary>
-/// F3 Interactive Music Checker の表示用キューミラー。
+/// F3 Layer Music Checker の表示用キューミラー。
 /// マーカー／サンプルループの正は持ち込み文書の History。ここは読取と波形選択だけを持つ。
 /// </summary>
 internal sealed class LayerMusicScratchCues

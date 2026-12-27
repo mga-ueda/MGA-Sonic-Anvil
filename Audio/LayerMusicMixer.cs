@@ -4,7 +4,7 @@ using MgaSonicAnvil.Domain;
 namespace MgaSonicAnvil.Audio;
 
 /// <summary>
-/// Interactive Music Checker 用。最大 8 スロットを共有位置で加算する。
+/// Layer Music Checker 用。最大 8 スロットを共有位置で加算する。
 /// </summary>
 internal sealed class LayerMusicMixer
 {

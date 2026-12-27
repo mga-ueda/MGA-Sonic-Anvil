@@ -98,7 +98,7 @@ internal sealed partial class LibraryBrowserView
 
     /// <summary>
     /// プレビューで帯選択された開けるファイルだけ（表示順）。キャレットへのフォールバックなし。
-    /// F3 Interactive Music Checker 用。
+    /// F3 Layer Music Checker 用。
     /// </summary>
     public string[] SelectedBrowsePreviewEditorPathsStrict() =>
         SelectedBrowsePreviewPaths(AudioCodec.IsOpenable, allowCaretFallback: false);

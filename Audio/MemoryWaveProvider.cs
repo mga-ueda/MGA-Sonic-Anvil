@@ -280,7 +280,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     private AudioDocument? _boundDocument;
     /// <summary>再生ピッチを最後に載せておいた文書。ストリーム解放で <see cref="_boundDocument"/> が外れても残す。</summary>
     private AudioDocument? _pitchBoundDocument;
-    /// <summary>Interactive Music Checker。非 null のときソースはミキサー加算。</summary>
+    /// <summary>Layer Music Checker。非 null のときソースはミキサー加算。</summary>
     private LayerMusicMixer? _layerMixer;
     private float[] _layerMixScratch = [];
     private float[] _streamFrame = [];
@@ -971,7 +971,7 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     }
 
     /// <summary>
-    /// Interactive Music Checker。ミキサーを載せてホスト無音ドキュメントを Bind する。
+    /// Layer Music Checker。ミキサーを載せてホスト無音ドキュメントを Bind する。
     /// </summary>
     public void BindLayers(
         LayerMusicMixer mixer,

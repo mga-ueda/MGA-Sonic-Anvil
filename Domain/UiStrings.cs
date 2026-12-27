@@ -539,8 +539,8 @@ internal static partial class UiStrings
     public static string LabelToolbarSettings => WithoutAccessKey(WaveMenuSettings);
     public static string LabelToolbarManual => WithoutAccessKey(WaveMenuManual);
     public static string LabelLayoutPresetF3 => Get(
-        "F3：インタラクティブミュージックチェッカー",
-        "F3: Interactive Music Checker");
+        "F3：Layer Music Checker",
+        "F3: Layer Music Checker");
     public static string LabelLayoutPresetF9 => Get(
         "F09：プレイヤーモード１",
         "F09: Player mode 1");
@@ -560,14 +560,14 @@ internal static partial class UiStrings
         "先頭の 8 トラックだけを持ち込みました",
         "Only the first 8 tracks were loaded");
     public static string ToastLayerMusicKeepTwo => Get(
-        "Interactive Music Checker では最低 2 トラック必要です",
-        "Interactive Music Checker needs at least 2 tracks");
+        "Layer Music Checker では最低 2 トラック必要です",
+        "Layer Music Checker needs at least 2 tracks");
     public static string ToastLayerMusicSlotsFull => Get(
-        "Interactive Music Checker は最大 8 トラックです",
-        "Interactive Music Checker allows up to 8 tracks");
+        "Layer Music Checker は最大 8 トラックです",
+        "Layer Music Checker allows up to 8 tracks");
     public static string ToastLayerMusicReopenRejected => Get(
-        "このファイルは Interactive Music Checker に戻せません",
-        "This file cannot be restored to Interactive Music Checker");
+        "このファイルは Layer Music Checker に戻せません",
+        "This file cannot be restored to Layer Music Checker");
     public static string LabelLayoutFullscreen => Get("全画面", "Fullscreen");
     public static string LabelLayoutFullscreenOff => Get("オフ", "Off");
     public static string LabelLayoutFullscreenOn => Get("オン", "On");

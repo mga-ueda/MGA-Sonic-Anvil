@@ -180,7 +180,7 @@ internal sealed class WindowLayoutPreset
     public static bool IsPlayerLayoutSlot(WindowLayoutSlot slot) =>
         slot is WindowLayoutSlot.F9 or WindowLayoutSlot.F10;
 
-    /// <summary>F3。Interactive Music Checker（レイヤー同期再生）。</summary>
+    /// <summary>F3。Layer Music Checker（レイヤー同期再生）。</summary>
     public static bool IsLayerMusicLayoutSlot(WindowLayoutSlot slot) =>
         slot == WindowLayoutSlot.F3;
 

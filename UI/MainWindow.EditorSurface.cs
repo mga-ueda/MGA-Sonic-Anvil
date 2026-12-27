@@ -1,7 +1,7 @@
 namespace MgaSonicAnvil.UI;
 
 /// <summary>
-/// F3（Interactive Music Checker, LayerMusicChecker）とエディタ波形（Waveform）の
+/// F3（Layer Music Checker, LayerMusicChecker）とエディタ波形（Waveform）の
 /// どちらがアクティブかに応じて、ズーム／選択範囲／マーカーシークの各操作を適切な側へ
 /// 振り分ける薄いアダプタ。MainWindow.Shortcuts.cs 側に散っていた
 /// 「if (IsLayerMusicCheckerActive) LayerMusicChecker.X else Waveform.X」の重複をここへ集約する。

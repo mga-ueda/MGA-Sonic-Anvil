@@ -110,7 +110,7 @@ internal enum TransportIcon
     ForceVideoProxy,
     /// <summary>動画プロキシを保存。</summary>
     SaveVideoProxy,
-    /// <summary>重ねたレイヤー波形。Interactive Music Checker（F3）。</summary>
+    /// <summary>重ねたレイヤー波形。Layer Music Checker（F3）。</summary>
     LayerMusic,
 }
 
@@ -1392,7 +1392,7 @@ internal static class TransportIconDrawing
         dc.DrawGeometry(null, pen, play);
     }
 
-    /// <summary>長方形を 3 枚重ねた層。Interactive Music Checker（F3）。中の波形は小さくすると潰れるので線だけにする。</summary>
+    /// <summary>長方形を 3 枚重ねた層。Layer Music Checker（F3）。中の波形は小さくすると潰れるので線だけにする。</summary>
     private static void DrawLayerMusic(DrawingContext dc, Pen pen, double cx, double cy)
     {
         const double width = 18;

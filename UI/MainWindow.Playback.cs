@@ -4555,7 +4555,7 @@ public partial class MainWindow
             showMeter = false;
         }
 
-        // F3 Interactive Music Checker はレベル／スペアナ／ゴニオ／ラウドネス／タイムコードを常時使う。
+        // F3 Layer Music Checker はレベル／スペアナ／ゴニオ／ラウドネス／タイムコードを常時使う。
         if (layerMusic)
         {
             showAnalyzer = true;
@@ -4907,6 +4907,6 @@ internal enum WaveformMaximizeMode
     Waveform,
     Analyzers,
     Library,
-    /// <summary>F3 Interactive Music Checker。</summary>
+    /// <summary>F3 Layer Music Checker。</summary>
     LayerMusic,
 }

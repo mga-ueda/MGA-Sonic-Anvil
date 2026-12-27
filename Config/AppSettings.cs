@@ -201,7 +201,7 @@ internal sealed class AppSettings
     /// </summary>
     public string[] TransportToolbarLayout { get; set; } = [];
 
-    /// <summary>F3 Interactive Music Checker レイアウトプリセット。</summary>
+    /// <summary>F3 Layer Music Checker レイアウトプリセット。</summary>
     public WindowLayoutPreset? LayoutPresetF3 { get; set; }
 
     /// <summary>F9 レイアウトプリセット。欠落時は <see cref="WindowLayoutPreset.CreateDefault"/>。</summary>

@@ -7,7 +7,7 @@ using MgaSonicAnvil.Domain;
 namespace MgaSonicAnvil.UI;
 
 /// <summary>
-/// Interactive Music Checker 用の波形帯。高さは親が与える。
+/// Layer Music Checker 用の波形帯。高さは親が与える。
 /// 塗り・背景・拡大時の raw 列はエディタ波形に揃える。
 /// </summary>
 internal sealed class LayerMusicWaveStrip : FrameworkElement

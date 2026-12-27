@@ -543,7 +543,7 @@ internal sealed class AudioPlayer : IDisposable
     }
 
     /// <summary>
-    /// Interactive Music Checker。ギャップレス／ストリームは使わない。
+    /// Layer Music Checker。ギャップレス／ストリームは使わない。
     /// VST はレーンごとではなく、ミックス後の出力チェーン（<see cref="VstInserts"/>）で掛かる。
     /// </summary>
     public void PrepareLayers(

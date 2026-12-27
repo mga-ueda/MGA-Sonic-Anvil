@@ -4599,7 +4599,7 @@ public partial class MainWindow
     {
         var title = slot switch
         {
-            WindowLayoutSlot.F3 => "Interactive Music Checker",
+            WindowLayoutSlot.F3 => "Layer Music Checker",
             WindowLayoutSlot.F9 => "Player mode 1",
             WindowLayoutSlot.F10 => "Player mode 2",
             WindowLayoutSlot.F11 => "Editor mode 1",

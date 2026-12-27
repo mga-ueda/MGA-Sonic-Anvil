@@ -526,7 +526,7 @@ internal static class DesignMetrics
     /// <summary>F10 プレイヤーの波形エリア高さ（従来 200dip の約 2/3）。</summary>
     public static double LibraryWaveformHeight => From96(133);
 
-    /// <summary>F3 Interactive Music Checker の各レーン波形の最小高さ。</summary>
+    /// <summary>F3 Layer Music Checker の各レーン波形の最小高さ。</summary>
     public static double LayerMusicWaveStripMinHeight => From96(36);
 
     /// <summary>F3 レーン番号バッジの一辺。</summary>

@@ -1,7 +1,7 @@
 namespace MgaSonicAnvil.UI;
 
 /// <summary>
-/// エディタ波形・Interactive Music Checker の波形帯で共有する、インターリーブ PCM からの
+/// エディタ波形・Layer Music Checker の波形帯で共有する、インターリーブ PCM からの
 /// min/max ピーク列抽出処理。拡大時の生サンプル走査（ピーク未生成区間のフォールバック）に使う。
 /// </summary>
 internal static class WaveformRasterPeaks
