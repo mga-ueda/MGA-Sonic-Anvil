@@ -2807,7 +2807,8 @@
           <li>The main-keyboard <kbd>+</kbd> still moves one semitone even with <kbd>Shift</kbd> held.</li>
           <li>Half-speed playback returns to normal speed when you release.</li>
           <li>Adding <kbd>Alt</kbd> while holding half speed switches to 1/4 speed without stopping.</li>
-          <li>When scrubbing memory playback (WAVE / AIFF and similar), the pitch also changes with speed (a tape-like sound).</li>
+          <li>Adding <kbd>Ctrl</kbd> while holding numpad <kbd>1</kbd> / <kbd>3</kbd> rewind/fast-forward switches to half speed (or 1/4 speed with <kbd>Alt</kbd>) without stopping. Releasing <kbd>Ctrl</kbd> returns to 3× speed.</li>
+          <li>When scrubbing memory playback (WAVE / AIFF and similar) or in Layer Music Checker (F3), the pitch also changes with speed (a tape-like sound).</li>
           <li>For stream playback of video or compressed files, scrubbing uses grain playback that keeps the pitch.</li>
           <li>While scrubbing, the volume is boosted automatically by up to +12 dB to make it easier to hear. This applies at low speeds or with quiet material. It is not boosted at near-1× speed when the signal is already loud.</li>
           <li>Scrubbing mixes all channels to left and right. The level meter also moves on left and right only.</li>
@@ -5514,6 +5515,7 @@
           <tr><td><kbd>L</kbd>/double-click during playback</td><td>Make the end of the selection (or the sample loop if there is none) the loop end, jump to 3 seconds before it, and loop endlessly</td></tr>
           <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd></td><td>Turn Single Loop on/off (same as the editor)</td></tr>
           <tr><td><kbd>Shift</kbd>+top-row <kbd>0</kbd>–<kbd>9</kbd></td><td>Jump to the start of that region number</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+drag</td><td>Grab a waveform or the time gauge and listen (scrub the mixed output)</td></tr>
         </tbody>
       </table>
       <details class="more">
