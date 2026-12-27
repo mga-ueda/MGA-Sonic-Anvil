@@ -38,6 +38,13 @@ public sealed class FormatConvertPickerTests
         });
     }
 
+    [Fact]
+    public void BuildPresetBitDepths_AreDescending()
+    {
+        var depths = FormatConvertPicker.BuildPresetBitDepths();
+        Assert.Equal([24, 16, 8, 4], depths);
+    }
+
     private static void SetHighlighted(MenuItem item, bool highlighted)
     {
         var key = typeof(MenuItem)

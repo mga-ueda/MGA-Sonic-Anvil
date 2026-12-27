@@ -4,6 +4,7 @@ using System.Text.Json;
 using MgaSonicAnvil.Audio;
 using MgaSonicAnvil.Config;
 using MgaSonicAnvil.Editing;
+using MgaSonicAnvil.UI;
 using Xunit;
 
 namespace MgaSonicAnvil.Tests;
@@ -393,6 +394,19 @@ public sealed class FormatConvertTests
         Assert.Contains(192000, FormatConvert.SampleRates);
         Assert.Contains(96000, FormatConvert.SampleRates);
         Assert.True(FormatConvert.IsValidSampleRate(192000));
+    }
+
+    [Fact]
+    public void SampleRateConvertWindow_PresetSampleRates_AreDescending()
+    {
+        var rates = SampleRateConvertWindow.BuildPresetSampleRates();
+        Assert.Equal(FormatConvert.SampleRates.Length, rates.Count);
+        Assert.Equal(192000, rates[0]);
+        Assert.Equal(4000, rates[^1]);
+        for (var i = 1; i < rates.Count; i++)
+        {
+            Assert.True(rates[i - 1] > rates[i]);
+        }
     }
 
     [Fact]
