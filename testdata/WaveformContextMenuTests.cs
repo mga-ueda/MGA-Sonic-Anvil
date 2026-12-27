@@ -598,9 +598,21 @@ public sealed class WaveformContextMenuTests
         Assert.False(Find(layerMusic, WaveMenuCommand.DeleteFile)?.Enabled);
         Assert.False(Find(layerMusic, WaveMenuCommand.RenameFile)?.Enabled);
         Assert.False(Find(layerMusic, WaveMenuCommand.HeaderStructure)?.Enabled);
-        Assert.False(Find(layerMusic, WaveMenuCommand.SoloNext)?.Enabled);
-        Assert.False(Find(layerMusic, WaveMenuCommand.SoloPrev)?.Enabled);
+        Assert.True(Find(layerMusic, WaveMenuCommand.SoloNext)?.Enabled);
+        Assert.True(Find(layerMusic, WaveMenuCommand.SoloPrev)?.Enabled);
         Assert.False(Find(layerMusic, WaveMenuCommand.SoloClear)?.Enabled);
+        var layerMusicWithSolo = WaveformContextMenuBuilder.Build(new WaveformContextMenuModel
+        {
+            HasDocument = true,
+            CanEdit = true,
+            CanNavigate = true,
+            LayerMusic = true,
+            HasSolo = true,
+            RestrictLayerMusicHardOps = true,
+        });
+        Assert.True(Find(layerMusicWithSolo, WaveMenuCommand.SoloClear)?.Enabled);
+        Assert.Equal(UiStrings.WaveMenuLayerSoloNext, Find(layerMusicWithSolo, WaveMenuCommand.SoloNext)?.Header);
+        Assert.Equal(UiStrings.WaveMenuLayerSoloPrev, Find(layerMusicWithSolo, WaveMenuCommand.SoloPrev)?.Header);
         Assert.True(Find(layerMusic, WaveMenuCommand.SelectAll)?.Enabled);
         Assert.True(Find(layerMusic, WaveMenuCommand.ClearSelection)?.Enabled);
         Assert.True(Find(layerMusic, WaveMenuCommand.SelectToStart)?.Enabled);

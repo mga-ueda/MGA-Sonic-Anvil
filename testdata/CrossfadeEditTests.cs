@@ -1,6 +1,7 @@
 ﻿using MgaSonicAnvil.Audio;
 using MgaSonicAnvil.Domain;
 using MgaSonicAnvil.Editing;
+using MgaSonicAnvil.UI;
 using Xunit;
 
 namespace MgaSonicAnvil.Tests;
@@ -864,6 +865,171 @@ public sealed class CrossfadeEditTests
         Assert.Equal(15, state.PostCrossfadeFrames);
         Assert.Equal(120, state.PreFlagFrame);
         Assert.Equal(155, state.PostFlagFrame);
+    }
+
+    [Fact]
+    public void LoopMix_SharedLowerPeak_PreservesRelativeBalanceAcrossLanes()
+    {
+        const int frames = 200;
+        var loudSamples = new float[frames];
+        var quietSamples = new float[frames];
+        Array.Fill(loudSamples, 1f);
+        Array.Fill(quietSamples, 0.5f);
+        var loudDoc = new AudioDocument(loudSamples, 48000, 1, 24, AudioFileKind.Wave, null);
+        var quietDoc = new AudioDocument(quietSamples, 48000, 1, 24, AudioFileKind.Wave, null);
+        var state = new CrossfadeEditState
+        {
+            StartFrame = 40,
+            EndFrame = 140,
+            PreCrossfadeFrames = 20,
+            PreOutShape = FadeShape.Exp3,
+            PreInShape = FadeShape.Linear,
+        };
+
+        var probeLoud = ProcessEdits.ApplyLoopMix(loudDoc, state, lowerClippedCrossfade: false, out var loudClip);
+        var probeQuiet = ProcessEdits.ApplyLoopMix(quietDoc, state, lowerClippedCrossfade: false, out var quietClip);
+        Assert.NotNull(probeLoud);
+        Assert.NotNull(probeQuiet);
+        Assert.True(loudClip.ExceedsFullScale);
+        Assert.False(quietClip.ExceedsFullScale);
+
+        var sharedPeak = Math.Max(loudClip.Peak, quietClip.Peak);
+        var cmdLoud = ProcessEdits.ApplyLoopMix(
+            loudDoc,
+            state,
+            lowerClippedCrossfade: true,
+            out _,
+            sharedLowerPeak: sharedPeak)!;
+        var cmdQuiet = ProcessEdits.ApplyLoopMix(
+            quietDoc,
+            state,
+            lowerClippedCrossfade: true,
+            out _,
+            sharedLowerPeak: sharedPeak)!;
+
+        cmdLoud.Apply(loudDoc);
+        cmdQuiet.Apply(quietDoc);
+
+        // 全レーン 0 dBFS 以内で、かつ元の 2:1 バランスが維持されていること。
+        Assert.All(loudDoc.Interleaved, v => Assert.InRange(Math.Abs(v), 0f, 1.0001f));
+        Assert.All(quietDoc.Interleaved, v => Assert.InRange(Math.Abs(v), 0f, 1.0001f));
+        Assert.Equal(2.0, loudDoc.Interleaved[0] / quietDoc.Interleaved[0], 3);
+        Assert.Equal(2.0, loudDoc.Interleaved[100] / quietDoc.Interleaved[100], 3);
+    }
+
+    [Fact]
+    public void BuildSplicePreviewChannels_FromLayerMixerOffline_UsesVolAndIgnoresMuteAndFader()
+    {
+        const int frames = 120;
+        var lane1 = new float[frames * 2];
+        var lane2 = new float[frames * 2];
+        for (var i = 0; i < frames; i++)
+        {
+            lane1[i * 2] = 0.2f;
+            lane1[i * 2 + 1] = 0.2f;
+            lane2[i * 2] = 0.4f;
+            lane2[i * 2 + 1] = 0.4f;
+        }
+
+        var doc1 = new AudioDocument(lane1, 48000, 2, 16, AudioFileKind.Wave, null);
+        var doc2 = new AudioDocument(lane2, 48000, 2, 16, AudioFileKind.Wave, null);
+        var mixer = new LayerMusicMixer();
+        mixer.Bind([doc1, doc2]);
+        // 再生用のフェーダーやミュートを落としても、Vol. ミックスは両レーンを合算する。
+        mixer.SetFader(0, 0f);
+        mixer.SetFader(1, 0f);
+        mixer.SetMute(0, true);
+        mixer.SetMute(1, true);
+        mixer.SetBalance(0, 1f);
+        mixer.SetBalance(1, 0.5f); // 0.4 * 0.5 = 0.2 → 合計 0.4
+
+        var state = new CrossfadeEditState
+        {
+            IsActive = true,
+            StartFrame = 30,
+            EndFrame = 90,
+            PreCrossfadeFrames = 0,
+            ShowXfadePreview = true,
+        };
+
+        LoopCrossfade.BuildSplicePreviewChannels(
+            mixer.MixFrameOffline,
+            mixer.Channels,
+            mixer.TimelineFrames,
+            state,
+            halfFrames: 8,
+            panLeftFrames: 0,
+            panRightFrames: 0,
+            out var leftByCh,
+            out var rightByCh);
+
+        Assert.Equal(2, leftByCh.Length);
+        Assert.Equal(0.4f, leftByCh[0][7], 3);
+        Assert.Equal(0.4f, rightByCh[0][0], 3);
+
+        // レーン別オフライン読み取りも各レーンの Vol. のみを反映し、フェーダー／ミュートを無視する。
+        LoopCrossfade.BuildSplicePreviewChannels(
+            (frame, dest) => mixer.ReadSlotFrameOffline(0, frame, dest),
+            mixer.Channels,
+            mixer.TimelineFrames,
+            state,
+            halfFrames: 8,
+            panLeftFrames: 0,
+            panRightFrames: 0,
+            out var slot0Left,
+            out var slot0Right);
+        LoopCrossfade.BuildSplicePreviewChannels(
+            (frame, dest) => mixer.ReadSlotFrameOffline(1, frame, dest),
+            mixer.Channels,
+            mixer.TimelineFrames,
+            state,
+            halfFrames: 8,
+            panLeftFrames: 0,
+            panRightFrames: 0,
+            out var slot1Left,
+            out var slot1Right);
+
+        Assert.Equal(0.2f, slot0Left[0][7], 3);
+        Assert.Equal(0.2f, slot0Right[0][0], 3);
+        Assert.Equal(0.2f, slot1Left[0][7], 3);
+        Assert.Equal(0.2f, slot1Right[0][0], 3);
+    }
+
+    [Fact]
+    public void ResolveLayerMusicWindow_CrossfadeMode_PrefersSampleLoopWhenAutoLoopOnAndDisablesLoopWhenOff()
+    {
+        var selection = new WaveSelection(10, 50);
+        var sampleLoop = new WaveSelection(100, 400);
+
+        AutoLoopPlayback.ResolveLayerMusicWindow(
+            autoLoopEnabled: true,
+            selection,
+            sampleLoop,
+            timelineFrames: 1000,
+            selectionOneShot: true,
+            loopConfirm: false,
+            out var rangeOn,
+            out var loopOn,
+            out var allowBeforeOn,
+            crossfadeMode: true);
+        Assert.Equal(sampleLoop, rangeOn);
+        Assert.True(loopOn);
+        Assert.True(allowBeforeOn);
+
+        AutoLoopPlayback.ResolveLayerMusicWindow(
+            autoLoopEnabled: false,
+            selection,
+            sampleLoop,
+            timelineFrames: 1000,
+            selectionOneShot: false,
+            loopConfirm: false,
+            out var rangeOff,
+            out var loopOff,
+            out var allowBeforeOff,
+            crossfadeMode: true);
+        Assert.True(rangeOff.IsEmpty);
+        Assert.False(loopOff);
+        Assert.False(allowBeforeOff);
     }
 
     private static AudioDocument MakeDocument(int frames) =>

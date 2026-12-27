@@ -295,5 +295,7 @@ public sealed class WindowLayoutPresetTests
         Assert.Equal("WaveformFullscreen", WindowLayoutPresetLogic.PlacementKindName(WindowLayoutSlot.F11, true));
         Assert.Equal("Player", WindowLayoutPresetLogic.PlacementKindName(WindowLayoutSlot.F10, false));
         Assert.Equal("MinimalPlayer", WindowLayoutPresetLogic.PlacementKindName(WindowLayoutSlot.F9, false));
+        Assert.Equal("Player", WindowLayoutPresetLogic.PlacementKindName(WindowLayoutSlot.F3, false));
+        Assert.Equal("AnalyzerFullscreen", WindowLayoutPresetLogic.PlacementKindName(WindowLayoutSlot.F3, true));
     }
 }

@@ -27,11 +27,11 @@ public sealed class EditorModeCapabilitiesTests
         Assert.False(EditorModeCapabilities.BlocksLayerMusicTransport(TransportCommand.ToggleLayerMusic));
         Assert.False(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.LayerMusic));
         Assert.False(EditorModeCapabilities.BlocksLayerMusicShortcut(Key.F3, ModifierKeys.None));
-        Assert.True(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.SoloNext));
-        Assert.True(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.SoloPrev));
-        Assert.True(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.SoloClear));
-        Assert.True(EditorModeCapabilities.BlocksLayerMusicShortcut(Key.Tab, ModifierKeys.None));
-        Assert.True(EditorModeCapabilities.BlocksLayerMusicShortcut(Key.Tab, ModifierKeys.Shift));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.SoloNext));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.SoloPrev));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.SoloClear));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicShortcut(Key.Tab, ModifierKeys.None));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicShortcut(Key.Tab, ModifierKeys.Shift));
         Assert.False(EditorModeCapabilities.BlocksLayerMusicShortcut(Key.Tab, ModifierKeys.Control));
         Assert.False(EditorModeCapabilities.BlocksLayerMusicTransport(TransportCommand.SetRegion));
         Assert.False(EditorModeCapabilities.BlocksLayerMusicTransport(TransportCommand.DeleteRegions));
@@ -82,5 +82,16 @@ public sealed class EditorModeCapabilitiesTests
         Assert.True(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.ViewLoudness));
         Assert.False(EditorModeCapabilities.BlocksLayerMusicTransport(TransportCommand.Volume));
         Assert.False(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.Volume));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicTransport(TransportCommand.CrossfadeEdit));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.CrossfadeEdit));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicTransport(TransportCommand.SampleRate));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.SampleRate));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicShortcut(Key.S, ModifierKeys.None));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicTransport(TransportCommand.BitDepth));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.BitDepth));
+        Assert.False(EditorModeCapabilities.BlocksLayerMusicShortcut(Key.B, ModifierKeys.None));
+        Assert.True(EditorModeCapabilities.BlocksLayerMusicTransport(TransportCommand.Channels));
+        Assert.True(EditorModeCapabilities.BlocksLayerMusicWaveMenu(WaveMenuCommand.Channels));
+        Assert.True(EditorModeCapabilities.BlocksLayerMusicShortcut(Key.C, ModifierKeys.None));
     }
 }

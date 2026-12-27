@@ -1,5 +1,6 @@
 using MgaSonicAnvil.Audio;
 using MgaSonicAnvil.Config;
+using MgaSonicAnvil.UI;
 using Xunit;
 
 namespace MgaSonicAnvil.Tests;
@@ -123,12 +124,117 @@ public sealed class LayerMusicMixerTests
     public void CreateDefault_F3_ShowsAnalyzersAndHidesLibrary()
     {
         var preset = WindowLayoutPreset.CreateDefault(WindowLayoutSlot.F3);
+        Assert.Equal(LayoutFullscreenMode.Toggle, preset.ResolvedFullscreenMode());
+        Assert.True(preset.FullscreenToggleStartsOn);
         Assert.False(preset.ShowLibraryAndFavorites);
         Assert.False(preset.ShowWaveform);
         Assert.True(preset.ShowAnalyzerArea);
         Assert.True(preset.ShowLevelMeter);
         Assert.True(WindowLayoutPreset.IsLayerMusicLayoutSlot(WindowLayoutSlot.F3));
         Assert.False(WindowLayoutPreset.IsPlayerLayoutSlot(WindowLayoutSlot.F3));
+
+        // 1 回目 F3 は通常表示、2 回目で全画面、3 回目で通常表示に戻る。
+        var first = WindowLayoutPresetLogic.ResolveFullscreenOn(
+            preset,
+            sameSlot: false,
+            currentlyFullscreenOn: false,
+            rememberedToggleFullscreenOn: null,
+            userShortcut: true);
+        Assert.False(first);
+        var second = WindowLayoutPresetLogic.ResolveFullscreenOn(
+            preset,
+            sameSlot: true,
+            currentlyFullscreenOn: first,
+            rememberedToggleFullscreenOn: first,
+            userShortcut: true);
+        Assert.True(second);
+        var third = WindowLayoutPresetLogic.ResolveFullscreenOn(
+            preset,
+            sameSlot: true,
+            currentlyFullscreenOn: second,
+            rememberedToggleFullscreenOn: second,
+            userShortcut: true);
+        Assert.False(third);
+    }
+
+    [Fact]
+    public void ResolvedLayoutPreset_F3_UpgradesLegacyOffFullscreenToToggle()
+    {
+        var settings = new AppSettings
+        {
+            LayoutPresetF3 = new WindowLayoutPreset
+            {
+                FullscreenMode = "Off",
+                FullscreenToggleStartsOn = false,
+            },
+        };
+        var resolved = settings.ResolvedLayoutPreset(WindowLayoutSlot.F3);
+        Assert.Equal(LayoutFullscreenMode.Toggle, resolved.ResolvedFullscreenMode());
+        Assert.True(resolved.FullscreenToggleStartsOn);
+    }
+
+    [Fact]
+    public void ResolveAnalyzerMaximizeLayoutScale_F3FullscreenStaysUnscaled()
+    {
+        var f3 = WindowLayoutPreset.CreateDefault(WindowLayoutSlot.F3);
+        Assert.Equal(1d, MainWindow.ResolveAnalyzerMaximizeLayoutScale(
+            WindowLayoutSlot.F3,
+            WaveformMaximizeMode.LayerMusic,
+            f3,
+            layoutFullscreenOn: true));
+        Assert.Equal(1d, MainWindow.ResolveAnalyzerMaximizeLayoutScale(
+            WindowLayoutSlot.F3,
+            WaveformMaximizeMode.LayerMusic,
+            f3,
+            layoutFullscreenOn: false));
+
+        var f12 = WindowLayoutPreset.CreateDefault(WindowLayoutSlot.F12);
+        Assert.Equal(DesignMetrics.AnalyzerMaximizeScale, MainWindow.ResolveAnalyzerMaximizeLayoutScale(
+            WindowLayoutSlot.F12,
+            WaveformMaximizeMode.Analyzers,
+            f12,
+            layoutFullscreenOn: true));
+        Assert.Equal(1d, MainWindow.ResolveAnalyzerMaximizeLayoutScale(
+            WindowLayoutSlot.F12,
+            WaveformMaximizeMode.Off,
+            f12,
+            layoutFullscreenOn: false));
+    }
+
+    [Fact]
+    public void RefreshBoundDocuments_UpdatesSampleRateAndBitDepthOnMixerAndHostDocument()
+    {
+        var a = MakeDoc(frames: 480, fill: 0.4f);
+        var b = MakeDoc(frames: 960, fill: 0.2f);
+        var mixer = new LayerMusicMixer();
+        mixer.Bind([a, b]);
+        Assert.Equal(48_000, mixer.SampleRate);
+        Assert.Equal(16, mixer.BitsPerSample);
+        Assert.Equal(480, mixer.TimelineFrames);
+
+        var rateCmdA = MgaSonicAnvil.Editing.ProcessEdits.ConvertSampleRate(a, 96_000);
+        var rateCmdB = MgaSonicAnvil.Editing.ProcessEdits.ConvertSampleRate(b, 96_000);
+        Assert.NotNull(rateCmdA);
+        Assert.NotNull(rateCmdB);
+        rateCmdA!.Apply(a);
+        rateCmdB!.Apply(b);
+
+        var bitCmdA = MgaSonicAnvil.Editing.ProcessEdits.ConvertBitDepth(a, 24);
+        var bitCmdB = MgaSonicAnvil.Editing.ProcessEdits.ConvertBitDepth(b, 24);
+        Assert.NotNull(bitCmdA);
+        Assert.NotNull(bitCmdB);
+        bitCmdA!.Apply(a);
+        bitCmdB!.Apply(b);
+
+        mixer.RefreshBoundDocuments();
+
+        Assert.Equal(96_000, mixer.SampleRate);
+        Assert.Equal(24, mixer.BitsPerSample);
+        Assert.Equal(a.FrameCount, mixer.TimelineFrames);
+        var host = mixer.CreateHostDocument();
+        Assert.Equal(96_000, host.SampleRate);
+        Assert.Equal(24, host.BitsPerSample);
+        Assert.Equal(a.FrameCount, host.FrameCount);
     }
 
     [Fact]
@@ -380,6 +486,69 @@ public sealed class LayerMusicMixerTests
         }
 
         return new AudioDocument(interleaved, 48_000, 2, 16, AudioFileKind.Wave, sourcePath: null);
+    }
+
+    [Fact]
+    public void StepSolo_CyclesThroughSlotsAndClears_InBothDirections()
+    {
+        var a = MakeDoc(frames: 16, fill: 0.2f);
+        var b = MakeDoc(frames: 16, fill: 0.4f);
+        var c = MakeDoc(frames: 16, fill: 0.6f);
+        var mixer = new LayerMusicMixer();
+        mixer.Bind([a, b, c]);
+
+        bool[] Solos()
+        {
+            var result = new bool[3];
+            for (var i = 0; i < 3; i++)
+            {
+                Assert.True(mixer.TryGetSlot(i, out _, out _, out _, out _, out result[i]));
+            }
+
+            return result;
+        }
+
+        Assert.False(mixer.HasAnySolo);
+        Assert.Equal([false, false, false], Solos());
+
+        // 順方向: 解除 → 0 → 1 → 2 → 解除
+        mixer.StepSolo(1);
+        Assert.True(mixer.HasAnySolo);
+        Assert.Equal([true, false, false], Solos());
+
+        mixer.StepSolo(1);
+        Assert.Equal([false, true, false], Solos());
+
+        mixer.StepSolo(1);
+        Assert.Equal([false, false, true], Solos());
+
+        mixer.StepSolo(1);
+        Assert.False(mixer.HasAnySolo);
+        Assert.Equal([false, false, false], Solos());
+
+        // 逆方向: 解除 → 2 → 1 → 0 → 解除
+        mixer.StepSolo(-1);
+        Assert.Equal([false, false, true], Solos());
+
+        mixer.StepSolo(-1);
+        Assert.Equal([false, true, false], Solos());
+
+        mixer.StepSolo(-1);
+        Assert.Equal([true, false, false], Solos());
+
+        mixer.StepSolo(-1);
+        Assert.Equal([false, false, false], Solos());
+
+        // 全スロットソロ状態からは先頭（順）／末尾（逆）へ移る。
+        mixer.SetSolo(0, true);
+        mixer.SetSolo(1, true);
+        mixer.SetSolo(2, true);
+        mixer.StepSolo(1);
+        Assert.Equal([true, false, false], Solos());
+
+        mixer.ClearSolo();
+        Assert.False(mixer.HasAnySolo);
+        Assert.Equal([false, false, false], Solos());
     }
 
     private static AudioDocument MakeSineDoc(int frames, double frequencyHz, float amplitude)

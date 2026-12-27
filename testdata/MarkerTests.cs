@@ -224,29 +224,11 @@ public sealed class MarkerTests
     }
 
     [Theory]
-    [InlineData("Anacrusis", "MarkerRoleForeAnacrusisBrush")]
-    [InlineData("Loop", "MarkerRoleForeLoopBrush")]
-    [InlineData("Exit", "MarkerRoleForeExitBrush")]
-    [InlineData("Remove", "MarkerRoleForeExcludedBrush")]
-    public void MarkerRolePaint_ForeBrushKeyOf_MatchesRole(string roleName, string key)
+    [InlineData(false, "PrimaryForeBrush")]
+    [InlineData(true, "AccentCyanBrush")]
+    public void MarkerRolePaint_CommentForeBrushKey_UsesStandardTextColor(bool selected, string key)
     {
-        Assert.Equal(key, MarkerRolePaint.ForeBrushKeyOf(Enum.Parse<MarkerRole>(roleName)));
-    }
-
-    [Fact]
-    public void MarkerRolePaint_ForeBrushKeyOf_NoneIsNull()
-    {
-        Assert.Null(MarkerRolePaint.ForeBrushKeyOf(MarkerRole.None));
-    }
-
-    [Theory]
-    [InlineData("-L", false, "MarkerRoleForeLoopBrush")]
-    [InlineData("-A", true, "MarkerRoleForeAnacrusisBrush")]
-    [InlineData("verse", false, "PrimaryForeBrush")]
-    [InlineData("verse", true, "AccentCyanBrush")]
-    public void MarkerRolePaint_CommentForeBrushKey_PrefersRole(string text, bool selected, string key)
-    {
-        Assert.Equal(key, MarkerRolePaint.CommentForeBrushKey(text, selected));
+        Assert.Equal(key, MarkerRolePaint.CommentForeBrushKey(selected));
     }
 
     [Fact]
