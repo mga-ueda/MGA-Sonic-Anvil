@@ -1098,8 +1098,9 @@ internal static class DocumentSessionStore
     /// <summary>
     /// 永続化した「スロット番号＋プラグイン＋バイパス」をチェーンへ載せる。
     /// 永続スロットは全タブ共通のため、空き／使用中を問わず上書きする（未永続スロットは触らない）。
-    /// <paramref name="applyBypass"/> が false のときはパラメータ／実体だけ同期し、各タブのバイパスは残す
-    /// （バウンス後の自動バイパスを flush で潰さないため）。
+    /// <paramref name="applyBypass"/> が false のときは、すでに同じプラグインが刺さっているスロットだけ
+    /// 各タブのバイパスを残してパラメータ／実体を同期する（バウンス後の自動バイパスを flush で潰さないため）。
+    /// 空きスロットや別プラグインからの置き換えでは、初期値のまま有効化されないよう既定のバイパスを載せる。
     /// </summary>
     /// <returns>1 つでも変えたら true。</returns>
     public static bool ApplyPersistedInserts(
@@ -1139,11 +1140,12 @@ internal static class DocumentSessionStore
             }
 
             var dst = chain.Slots[i];
+            var preserveBypass = !applyBypass && !dst.IsEmpty && SlotMatchesPlugin(dst, src);
             var samePlugin =
                 string.Equals(dst.PluginPath, src.PluginPath, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(dst.ClassId ?? string.Empty, src.ClassId ?? string.Empty, StringComparison.Ordinal)
                 && StateBlobEquals(dst.StateBlob, state);
-            var sameBypass = !applyBypass || dst.Bypassed == src.Bypassed;
+            var sameBypass = preserveBypass || dst.Bypassed == src.Bypassed;
             if (samePlugin && sameBypass
                 && string.Equals(dst.DisplayName ?? string.Empty, src.DisplayName ?? string.Empty, StringComparison.Ordinal))
             {
@@ -1153,7 +1155,7 @@ internal static class DocumentSessionStore
             dst.PluginPath = src.PluginPath;
             dst.ClassId = src.ClassId;
             dst.DisplayName = src.DisplayName;
-            if (applyBypass)
+            if (!preserveBypass)
             {
                 dst.Bypassed = src.Bypassed;
             }

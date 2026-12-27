@@ -1716,6 +1716,8 @@ public partial class MainWindow
             StopPlayback();
         }
 
+        _player.VstInserts.CaptureAppliedStates();
+
         try
         {
             var copy = CreateDuplicateSession(session, destPath);
@@ -1778,6 +1780,8 @@ public partial class MainWindow
             StopPlayback();
         }
 
+        _player.VstInserts.CaptureAppliedStates();
+
         foreach (var session in sessions)
         {
             try
@@ -1816,6 +1820,7 @@ public partial class MainWindow
     private DocumentSession CreateDuplicateSession(DocumentSession session, string? destPath)
     {
         var document = session.Document;
+        DocumentSession copy;
         if (document.SourcePath is { } path && File.Exists(path))
         {
             var dest = destPath ?? UniqueCopyPath(path);
@@ -1823,10 +1828,11 @@ public partial class MainWindow
             {
                 File.Copy(path, dest);
                 ApplyFileNameColorEdit(FileNameColorAssignmentSync.Copy(path, dest));
+                copy = new DocumentSession(AudioCodec.Load(dest));
             }
             else if (AudioCodec.DetectKind(path) == AudioFileKind.Aiff)
             {
-                return new DocumentSession(document.CopyWorking());
+                copy = new DocumentSession(document.CopyWorking());
             }
             else
             {
@@ -1836,12 +1842,17 @@ public partial class MainWindow
                     AppStorage.Settings.ToMp3EncodeOptions(),
                     AppStorage.Settings.ToMp3SpeakerMix());
                 ApplyFileNameColorEdit(FileNameColorAssignmentSync.Copy(path, dest));
+                copy = new DocumentSession(AudioCodec.Load(dest));
             }
-
-            return new DocumentSession(AudioCodec.Load(dest));
+        }
+        else
+        {
+            copy = new DocumentSession(document.CopyWorking());
         }
 
-        return new DocumentSession(document.CopyWorking());
+        // 複製元のインサート構成（パラメータ・バイパス状態を含む）をそのまま引き継ぐ。
+        copy.VstInserts.CopyFrom(session.VstInserts);
+        return copy;
     }
 
     private string UniqueCopyPath(string sourcePath)
@@ -2131,7 +2142,9 @@ public partial class MainWindow
             {
                 var selectedIndices = sources.Select(session => _sessions.IndexOf(session)).ToArray();
                 var insertAt = TabMerge.InsertIndex(_sessions.Count, selectedIndices);
-                InsertSessionAt(insertAt, new DocumentSession(merged));
+                var mergedSession = new DocumentSession(merged);
+                ApplyDefaultVstInserts(mergedSession);
+                InsertSessionAt(insertAt, mergedSession);
             }
 
             if (merged.SourcePath is { } opened)
