@@ -209,7 +209,7 @@ public partial class MainWindow
                 : 0;
         if (arrows)
         {
-            left = IsWaveformMaximized
+            left = IsWaveformMaximized && !IsLayerMusicCheckerActive
                 ? left + DesignMetrics.DocumentTabScrollButtonWidth
                 : Math.Max(left, DesignMetrics.DocumentTabScrollButtonWidth);
         }
@@ -1605,6 +1605,7 @@ public partial class MainWindow
             EnableLayerMusicTransport(TransportCommand.FadeIn, hasTargets);
             EnableLayerMusicTransport(TransportCommand.FadeOut, hasTargets);
             EnableLayerMusicTransport(TransportCommand.FadeAround, hasTargets);
+            EnableLayerMusicTransport(TransportCommand.CrossfadeEdit, hasTargets);
             EnableLayerMusicTransport(TransportCommand.Normalize, hasTargets);
             EnableLayerMusicTransport(TransportCommand.Volume, hasTargets);
             EnableLayerMusicTransport(TransportCommand.TimeStretch, hasTargets);

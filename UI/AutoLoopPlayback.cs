@@ -123,6 +123,8 @@ internal static class AutoLoopPlayback
     /// F3 の再生窓。エディタと同じく、選択範囲は既定でループし、
     /// 範囲を選んでから再生を始めたときだけ一通（<paramref name="selectionOneShot"/>）。
     /// <paramref name="loopConfirm"/> は L／再生中ダブルクリックのループ確認。
+    /// <paramref name="crossfadeMode"/> が true のときはエディタのフェード調整と同じ優先順位
+    /// （Single Loop オンなら選択よりサンプルループ優先＋頭通し、オフならポストクロス確認のためループなし）。
     /// </summary>
     public static void ResolveLayerMusicWindow(
         bool autoLoopEnabled,
@@ -133,7 +135,8 @@ internal static class AutoLoopPlayback
         bool loopConfirm,
         out WaveSelection playRange,
         out bool loop,
-        out bool allowBeforeStart)
+        out bool allowBeforeStart,
+        bool crossfadeMode = false)
     {
         var timeline = Math.Max(0, timelineFrames);
         allowBeforeStart = false;
@@ -143,11 +146,23 @@ internal static class AutoLoopPlayback
         var clampedSample = sampleLoop.Clamp(timeline);
         if (loopConfirm)
         {
-            playRange = !clampedSelection.IsEmpty
+            playRange = !clampedSelection.IsEmpty && !crossfadeMode
                 ? clampedSelection
                 : (!clampedSample.IsEmpty ? clampedSample : new WaveSelection(0, timeline));
             loop = !playRange.IsEmpty;
-            allowBeforeStart = clampedSelection.IsEmpty && !clampedSample.IsEmpty;
+            allowBeforeStart = (crossfadeMode || clampedSelection.IsEmpty) && !clampedSample.IsEmpty;
+            return;
+        }
+
+        if (crossfadeMode)
+        {
+            if (autoLoopEnabled && !clampedSample.IsEmpty)
+            {
+                playRange = clampedSample;
+                loop = true;
+                allowBeforeStart = true;
+            }
+
             return;
         }
 

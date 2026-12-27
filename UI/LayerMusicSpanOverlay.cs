@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using MgaSonicAnvil.Domain;
+using MgaSonicAnvil.Editing;
 
 namespace MgaSonicAnvil.UI;
 
@@ -17,6 +18,7 @@ internal sealed class LayerMusicSpanOverlay : FrameworkElement
     private HashSet<long> _selectedMarkerFrames = [];
     private HashSet<WaveSelection> _selectedRegions = [];
     private WaveSelection _selection = WaveSelection.Empty;
+    private CrossfadeEditState? _crossfadeDraft;
     private double _playRatio;
     private double _headerHeight;
 
@@ -134,6 +136,12 @@ internal sealed class LayerMusicSpanOverlay : FrameworkElement
 
     public void RefreshAppearance() => InvalidateVisual();
 
+    public void SetCrossfadeDraft(CrossfadeEditState? draft)
+    {
+        _crossfadeDraft = draft;
+        InvalidateVisual();
+    }
+
     private double ResolvedViewSpan =>
         _viewSpan > 0 ? _viewSpan : Math.Max(1d, _timelineFrames);
 
@@ -199,6 +207,25 @@ internal sealed class LayerMusicSpanOverlay : FrameworkElement
             }
         }
 
+        if (_timelineFrames > 0 && viewSpan > 0 && _crossfadeDraft is { IsActive: true, LoopLength: > 0 } draft)
+        {
+            var flagBottom = Math.Min(_headerHeight, DesignMetrics.MarkerLaneRowHeight);
+            var waveTop = Math.Min(_headerHeight, height);
+            var sePen = new Pen(WpfControlHelpers.FrozenBrush(Theme.Get("PrimaryForeBrush")), 1.0);
+            if (sePen.CanFreeze)
+            {
+                sePen.Freeze();
+            }
+
+            DrawVerticalCrossfadeStem(dc, draft.StartFrame, width, viewSpan, waveTop, height, pixelsPerDip, sePen);
+            DrawVerticalCrossfadeStem(dc, draft.EndFrame, width, viewSpan, waveTop, height, pixelsPerDip, sePen);
+
+            var postStem = WpfControlHelpers.FrozenHairline(Theme.Get("CrossfadePostBrush"), pixelsPerDip);
+            var preStem = WpfControlHelpers.FrozenHairline(Theme.Get("CrossfadePreBrush"), pixelsPerDip);
+            DrawVerticalCrossfadeStem(dc, draft.PostFlagFrame, width, viewSpan, flagBottom, height, pixelsPerDip, postStem);
+            DrawVerticalCrossfadeStem(dc, draft.PreFlagFrame, width, viewSpan, flagBottom, height, pixelsPerDip, preStem);
+        }
+
         if (_timelineFrames > 0 && viewSpan > 0)
         {
             var playFrame = _playRatio * _timelineFrames;
@@ -217,6 +244,26 @@ internal sealed class LayerMusicSpanOverlay : FrameworkElement
         }
 
         _ = _selection;
+    }
+
+    private void DrawVerticalCrossfadeStem(
+        DrawingContext dc,
+        long frame,
+        double width,
+        double viewSpan,
+        double top,
+        double bottom,
+        double pixelsPerDip,
+        Pen pen)
+    {
+        var x = (frame - _viewStart) / viewSpan * width;
+        if (x < -2 || x > width + 2)
+        {
+            return;
+        }
+
+        var xs = WpfControlHelpers.SnapDeviceCenter(x, pixelsPerDip);
+        dc.DrawLine(pen, new Point(xs, top), new Point(xs, bottom));
     }
 
     private void DrawRegionStem(

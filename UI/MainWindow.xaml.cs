@@ -1774,7 +1774,11 @@ public partial class MainWindow : Window
         }
         else if (IsWaveformMaximized)
         {
-            WindowPlacement.Capture(this, AppStorage.Settings, CurrentPlacementKind());
+            if (!IsLayerMusicCheckerActive)
+            {
+                WindowPlacement.Capture(this, AppStorage.Settings, CurrentPlacementKind());
+            }
+
             WindowPlacement.Capture(
                 _boundsBeforeWaveformMax,
                 _windowStateBeforeWaveformMax == WindowState.Maximized,

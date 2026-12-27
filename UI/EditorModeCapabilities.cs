@@ -15,7 +15,6 @@ internal static class EditorModeCapabilities
         TransportCommand.ToggleSpectrogram,
         TransportCommand.ToggleLoudnessView,
         TransportCommand.Record,
-        TransportCommand.CrossfadeEdit,
         TransportCommand.NormalizePerRegion,
         TransportCommand.SelectSameColor,
         TransportCommand.Bounce,
@@ -25,8 +24,6 @@ internal static class EditorModeCapabilities
         TransportCommand.ExportWave,
         TransportCommand.ExportByMarkers,
         TransportCommand.ExportByChannels,
-        TransportCommand.SampleRate,
-        TransportCommand.BitDepth,
         TransportCommand.Channels,
         TransportCommand.HeaderStructure,
         TransportCommand.SilentSkip,
@@ -50,7 +47,6 @@ internal static class EditorModeCapabilities
             or WaveMenuCommand.ViewOverlay
             or WaveMenuCommand.ViewLoudness
             or WaveMenuCommand.Record
-            or WaveMenuCommand.CrossfadeEdit
             or WaveMenuCommand.NormalizePerRegion
             or WaveMenuCommand.SelectSameColor
             or WaveMenuCommand.Bounce
@@ -60,16 +56,11 @@ internal static class EditorModeCapabilities
             or WaveMenuCommand.ExportWave
             or WaveMenuCommand.ExportByMarkers
             or WaveMenuCommand.ExportByChannels
-            or WaveMenuCommand.SampleRate
-            or WaveMenuCommand.BitDepth
             or WaveMenuCommand.Channels
             or WaveMenuCommand.DuplicateFile
             or WaveMenuCommand.DeleteFile
             or WaveMenuCommand.RenameFile
             or WaveMenuCommand.HeaderStructure
-            or WaveMenuCommand.SoloNext
-            or WaveMenuCommand.SoloPrev
-            or WaveMenuCommand.SoloClear
             or WaveMenuCommand.CloseOthers
             or WaveMenuCommand.CloseTabsRight
             or WaveMenuCommand.CloseTabsLeft
@@ -161,11 +152,6 @@ internal static class EditorModeCapabilities
         if (key == Key.H && modifiers == ModifierKeys.None)
         {
             return BlocksLayerMusicTransport(TransportCommand.HeaderStructure);
-        }
-
-        if (key == Key.Tab && modifiers is ModifierKeys.None or ModifierKeys.Shift)
-        {
-            return true;
         }
 
         if (LibraryPlayerMode.IsRegionDigitJump(key, modifiers))

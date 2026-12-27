@@ -3649,7 +3649,57 @@ public partial class MainWindow
 
         if (IsLayerMusicCheckerActive)
         {
-            if (!LayerMusicChecker.TrySelectTimelineAtPlayhead(_player.CursorFrame, includePrevious))
+            if (IsCrossfadeEditMode && _crossfadeEdit is not null)
+            {
+                var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+                if (timeline <= 0)
+                {
+                    return false;
+                }
+
+                var cfUnits = fast ? 3 : 1;
+                var cfDelta = _crossfadeEdit.AlignLoopEndsToTwentyEight
+                    ? CrossfadeEditState.LoopEndAlignStep * cfUnits * direction
+                    : LayerMusicNudgeStepFrames() * cfUnits * direction;
+                var length = _crossfadeEdit.LoopLength;
+                if (length <= 0)
+                {
+                    return false;
+                }
+
+                var minStart = 0L;
+                var maxStart = Math.Max(0L, timeline - length);
+                var nextStart = Math.Clamp(_crossfadeEdit.StartFrame + cfDelta, minStart, maxStart);
+                if (_crossfadeEdit.AlignLoopEndsToTwentyEight)
+                {
+                    nextStart = Math.Clamp(CrossfadeEditState.RoundToAlignStep(nextStart), minStart, maxStart);
+                }
+
+                if (nextStart == _crossfadeEdit.StartFrame)
+                {
+                    return false;
+                }
+
+                var cfApplied = nextStart - _crossfadeEdit.StartFrame;
+                var cfPlayhead = _player.CursorFrame;
+                var cfFollow = cfPlayhead == _crossfadeEdit.StartFrame
+                    || cfPlayhead == _crossfadeEdit.EndFrame;
+                _crossfadeEdit.StartFrame = nextStart;
+                _crossfadeEdit.EndFrame = nextStart + length;
+                _crossfadeEdit.Clamp(timeline);
+                _crossfadeWindow?.SyncFromHost();
+                OnCrossfadeStateChanged();
+                if (cfFollow)
+                {
+                    SeekLayerMusicToFrame(cfPlayhead + cfApplied);
+                    SyncLayerMusicOverviewPlayhead(_player.CursorFrame);
+                }
+
+                return true;
+            }
+
+            var playhead = _player.CursorFrame;
+            if (!LayerMusicChecker.TrySelectTimelineAtPlayhead(playhead, includePrevious))
             {
                 return false;
             }
@@ -3657,11 +3707,13 @@ public partial class MainWindow
             var units = fast ? 3 : 1;
             var delta = LayerMusicNudgeStepFrames() * units * direction;
             BeginTimelineNudgeSession();
-            if (!LayerMusicChecker.TryNudgeSelectedTimeline(delta, out _))
+            if (!LayerMusicChecker.TryNudgeSelectedTimeline(delta, out var applied))
             {
                 return false;
             }
 
+            SeekLayerMusicToFrame(playhead + applied);
+            SyncLayerMusicOverviewPlayhead(_player.CursorFrame);
             Overview.SetSelectedMarkerFrames(LayerMusicChecker.SelectedMarkerFrames);
             Overview.Refresh();
             SyncLayerMusicOverviewView();
@@ -3753,12 +3805,20 @@ public partial class MainWindow
         if (IsLayerMusicCheckerActive)
         {
             var layerFast = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            var playhead = _player.CursorFrame;
+            var follow = LayerMusicChecker.IsSelectedTimelineFrame(playhead);
             BeginTimelineNudgeSession();
             if (!LayerMusicChecker.TryNudgeSelectedTimeline(
                     LayerMusicNudgeStepFrames() * (layerFast ? 3 : 1) * direction,
-                    out _))
+                    out var applied))
             {
                 return;
+            }
+
+            if (follow)
+            {
+                SeekLayerMusicToFrame(playhead + applied);
+                SyncLayerMusicOverviewPlayhead(_player.CursorFrame);
             }
 
             Overview.SetSelectedMarkerFrames(LayerMusicChecker.SelectedMarkerFrames);

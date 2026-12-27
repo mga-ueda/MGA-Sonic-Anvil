@@ -1329,8 +1329,16 @@ internal static class WaveformContextMenuBuilder
 
     private static IReadOnlyList<WaveMenuEntry> SoloViewItems(WaveformContextMenuModel m) =>
     [
-        Cmd(UiStrings.WaveMenuSoloNext, WaveMenuCommand.SoloNext, "Tab", SingleFileOnly(m) && m.CanNavigate && !m.LibraryMaximized),
-        Cmd(UiStrings.WaveMenuSoloPrev, WaveMenuCommand.SoloPrev, "Shift+Tab", SingleFileOnly(m) && m.CanNavigate && !m.LibraryMaximized),
+        Cmd(
+            m.LayerMusic ? UiStrings.WaveMenuLayerSoloNext : UiStrings.WaveMenuSoloNext,
+            WaveMenuCommand.SoloNext,
+            "Tab",
+            SingleFileOnly(m) && m.CanNavigate && !m.LibraryMaximized),
+        Cmd(
+            m.LayerMusic ? UiStrings.WaveMenuLayerSoloPrev : UiStrings.WaveMenuSoloPrev,
+            WaveMenuCommand.SoloPrev,
+            "Shift+Tab",
+            SingleFileOnly(m) && m.CanNavigate && !m.LibraryMaximized),
         Cmd(
             UiStrings.WaveMenuSoloClear,
             WaveMenuCommand.SoloClear,

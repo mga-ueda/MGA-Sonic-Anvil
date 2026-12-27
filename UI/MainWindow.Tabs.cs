@@ -1441,8 +1441,8 @@ public partial class MainWindow
             return left;
         }
 
-        // 全画面は ＜ を目盛り列に押し込めず、タブを右へずらして横幅を確保する。
-        return IsWaveformMaximized
+        // 全画面は ＜ を目盛り列に押し込めず、タブを右へずらして横幅を確保する（F3 はレイアウト不変）。
+        return IsWaveformMaximized && !IsLayerMusicCheckerActive
             ? left + DesignMetrics.DocumentTabScrollButtonWidth
             : Math.Max(left, DesignMetrics.DocumentTabScrollButtonWidth);
     }

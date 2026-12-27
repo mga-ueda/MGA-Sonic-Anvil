@@ -243,7 +243,7 @@ internal sealed partial class WaveformView
     }
 
     /// <summary>本体表示用フェードゲイン。元波形側（プリ＝out、ポスト＝in）。</summary>
-    private static float CrossfadeBaseFadeGainAt(long frame, in LoopFadePreview fade)
+    internal static float CrossfadeBaseFadeGainAt(long frame, in LoopFadePreview fade)
     {
         if (!fade.TryCrossfadeMix(frame, out _, out var inSide, out var outGain, out var inGain))
         {
@@ -614,7 +614,7 @@ internal sealed partial class WaveformView
         }
     }
 
-    private static unsafe void FillDot(
+    internal static unsafe void FillDot(
         int* buffer,
         int stride,
         int width,

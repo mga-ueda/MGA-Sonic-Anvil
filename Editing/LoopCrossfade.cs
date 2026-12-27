@@ -196,6 +196,106 @@ internal static class LoopCrossfade
         right = MixChannels(rightCh);
     }
 
+    public delegate void FrameReader(long frame, Span<float> dest);
+
+    /// <summary>任意のフレーム読み取り元（レイヤーミックス等）から継ぎ目プレビューを構築する。</summary>
+    public static void BuildSplicePreviewChannels(
+        FrameReader readFrame,
+        int channels,
+        long frameCount,
+        CrossfadeEditState state,
+        int halfFrames,
+        long panLeftFrames,
+        long panRightFrames,
+        out float[][] leftByChannel,
+        out float[][] rightByChannel)
+    {
+        halfFrames = Math.Max(1, halfFrames);
+        channels = Math.Max(1, channels);
+        leftByChannel = AllocChannelBuffers(channels, halfFrames);
+        rightByChannel = AllocChannelBuffers(channels, halfFrames);
+        if (frameCount <= 0 || state.LoopLength <= 0)
+        {
+            return;
+        }
+
+        var scratch = new float[channels];
+        for (var i = 0; i < halfFrames; i++)
+        {
+            var leftFrame = state.EndFrame - halfFrames + i - panLeftFrames;
+            if (leftFrame >= 0 && leftFrame < frameCount)
+            {
+                readFrame(leftFrame, scratch);
+                for (var ch = 0; ch < channels; ch++)
+                {
+                    leftByChannel[ch][i] = scratch[ch];
+                }
+            }
+
+            var rightFrame = state.StartFrame + i + panRightFrames;
+            if (rightFrame >= 0 && rightFrame < frameCount)
+            {
+                readFrame(rightFrame, scratch);
+                for (var ch = 0; ch < channels; ch++)
+                {
+                    rightByChannel[ch][i] = scratch[ch];
+                }
+            }
+        }
+
+        if (!state.ShowXfadePreview)
+        {
+            return;
+        }
+
+        var endBuf = new float[channels];
+        var startBuf = new float[channels];
+        var pre = (int)Math.Min(state.PreCrossfadeFrames, halfFrames);
+        if (pre > 0 && state.StartFrame >= pre)
+        {
+            var denom = Math.Max(1, pre - 1);
+            for (var i = 0; i < pre; i++)
+            {
+                var frame = state.EndFrame - pre + i;
+                var destIndex = (int)(frame - (state.EndFrame - halfFrames - panLeftFrames));
+                if (destIndex < 0 || destIndex >= halfFrames)
+                {
+                    continue;
+                }
+
+                FadeCurves.CrossfadeGains(
+                    state.PreOutShape,
+                    state.PreInShape,
+                    i / (double)denom,
+                    out var outGain,
+                    out var inGain);
+                if (frame >= 0 && frame < frameCount)
+                {
+                    readFrame(frame, endBuf);
+                }
+                else
+                {
+                    Array.Clear(endBuf);
+                }
+
+                var preSrcFrame = state.StartFrame - pre + i;
+                if (preSrcFrame >= 0 && preSrcFrame < frameCount)
+                {
+                    readFrame(preSrcFrame, startBuf);
+                }
+                else
+                {
+                    Array.Clear(startBuf);
+                }
+
+                for (var ch = 0; ch < channels; ch++)
+                {
+                    leftByChannel[ch][destIndex] = endBuf[ch] * outGain + startBuf[ch] * inGain;
+                }
+            }
+        }
+    }
+
     /// <param name="panLeftFrames">左（エンド側）。正＝より手前を表示。</param>
     /// <param name="panRightFrames">右（スタート側）。正＝より後ろを表示。</param>
     /// <param name="leftByChannel">[ch][i] エンド側。</param>

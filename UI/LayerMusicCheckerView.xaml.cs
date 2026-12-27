@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using MgaSonicAnvil.Audio;
 using MgaSonicAnvil.Config;
 using MgaSonicAnvil.Domain;
+using MgaSonicAnvil.Editing;
 using IoPath = System.IO.Path;
 
 namespace MgaSonicAnvil.UI;
@@ -76,6 +77,14 @@ internal partial class LayerMusicCheckerView : UserControl
     private bool _loopDragStart;
     private bool _loopDragEnd;
     private long _markerDragLastDelta;
+    private CrossfadeEditState? _crossfadeDraft;
+    private WaveformView.CrossfadeDragPart _crossfadeDrag;
+    private bool _crossfadeDragMoved;
+    private bool _crossfadeDraftChangeDebounce;
+    private readonly DispatcherTimer _crossfadeWaveDebounceTimer = new()
+    {
+        Interval = TimeSpan.FromMilliseconds(500),
+    };
 
     public LayerMusicCheckerView()
     {
@@ -86,6 +95,7 @@ internal partial class LayerMusicCheckerView : UserControl
         _fadeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _fadeTimer.Tick += (_, _) => TickFades();
         _fadeToastHoldTimer.Tick += (_, _) => TickFadeToastHolds();
+        _crossfadeWaveDebounceTimer.Tick += (_, _) => OnCrossfadeWaveDebounceTick();
     }
 
     /// <summary>
@@ -246,6 +256,11 @@ internal partial class LayerMusicCheckerView : UserControl
     public long ViewLeftFrame => ClampFrame((long)Math.Round(_viewStart));
 
     public long ViewRightFrame => ClampFrame((long)Math.Round(_viewStart + ViewSpanFrames));
+
+    public bool SamplePointsVisible =>
+        _mixer is not null
+        && WaveColumnActualWidth > 0
+        && ViewSpanFrames <= Math.Min(WaveformView.SamplePointMaxVisibleFrames, WaveColumnActualWidth);
 
     public void ZoomTimeIn(bool anchorPlayhead = true) =>
         SetTimeZoom(_timeZoom * WaveformView.TimeZoomStep, AnchorFrame(anchorPlayhead));
@@ -539,6 +554,59 @@ internal partial class LayerMusicCheckerView : UserControl
             AppSettings.LayerMusicFadeSecondsMax);
     }
 
+    /// <summary>
+    /// リサンプルでフレーム数とサンプルレートが変わったとき、表示位置・選択範囲・選択マーカー／リージョンを
+    /// 同じ秒数位置へ写す（直後の <see cref="BindMixer"/> の <c>preserveView: true</c> と対）。
+    /// </summary>
+    public void ScaleViewForSampleRateChange(int oldRate, int newRate, long newTimeline)
+    {
+        if (oldRate <= 0 || newRate <= 0 || oldRate == newRate || newTimeline <= 0)
+        {
+            return;
+        }
+
+        var factor = newRate / (double)oldRate;
+        _viewStart = Math.Max(0d, _viewStart * factor);
+
+        if (!_scratch.Selection.IsEmpty)
+        {
+            _scratch.SetSelection(
+                FormatConvert.ScaleSelection(_scratch.Selection, oldRate, newRate, newTimeline));
+        }
+
+        if (_selectedRegions.Count > 0)
+        {
+            var scaledRegions = new WaveSelection[_selectedRegions.Count];
+            var idx = 0;
+            foreach (var region in _selectedRegions)
+            {
+                scaledRegions[idx++] = FormatConvert.ScaleSelection(region, oldRate, newRate, newTimeline);
+            }
+
+            _selectedRegions.Clear();
+            foreach (var scaled in scaledRegions)
+            {
+                if (!scaled.IsEmpty)
+                {
+                    _selectedRegions.Add(scaled);
+                }
+            }
+        }
+
+        var selectedMarkers = _markerSelection.SelectedMarkerFrames;
+        if (selectedMarkers.Count > 0)
+        {
+            var scaledMarkers = new long[selectedMarkers.Count];
+            var idx = 0;
+            foreach (var frame in selectedMarkers)
+            {
+                scaledMarkers[idx++] = FormatConvert.ScaleFrame(frame, oldRate, newRate, newTimeline);
+            }
+
+            _markerSelection.ReplaceMarkers(scaledMarkers, clearLoopEdges: false);
+        }
+    }
+
     /// <param name="preserveView">
     /// true なら時間／振幅ズームと表示位置・選択を残す（破壊編集あとの再バインド用）。
     /// </param>
@@ -559,6 +627,7 @@ internal partial class LayerMusicCheckerView : UserControl
             _viewStart = 0;
             _timeZoom = 1;
             _ampZoom = 1;
+            _expandedSlot = -1;
         }
 
         _timeLane?.SetTimeline(timeline, mixer.SampleRate);
@@ -644,7 +713,7 @@ internal partial class LayerMusicCheckerView : UserControl
     }
 
     /// <summary>1 本目を初期値にプレビュー用キューを載せる。</summary>
-    private void LoadScratchFromMixer(LayerMusicMixer mixer, long timelineFrames)
+    private void LoadScratchFromMixer(LayerMusicMixer mixer, long timelineFrames, bool clearSelection = true)
     {
         IReadOnlyList<WaveMarker> markers = [];
         IReadOnlyList<WaveRegion> regions = [];
@@ -660,8 +729,12 @@ internal partial class LayerMusicCheckerView : UserControl
         }
 
         _scratch.Reset(markers, sampleLoop, timelineFrames, regions);
-        _markerSelection.Clear();
-        _selectedRegions.Clear();
+        if (clearSelection)
+        {
+            _markerSelection.Clear();
+            _selectedRegions.Clear();
+        }
+
         _pendingSelectionPrerollJump = false;
     }
 
@@ -677,12 +750,13 @@ internal partial class LayerMusicCheckerView : UserControl
 
         var selection = _scratch.Selection;
         var selectedRegions = _selectedRegions.ToArray();
-        LoadScratchFromMixer(_mixer, _mixer.TimelineFrames);
+        LoadScratchFromMixer(_mixer, _mixer.TimelineFrames, clearSelection: false);
         if (!selection.IsEmpty)
         {
             _scratch.SetSelection(selection);
         }
 
+        _selectedRegions.Clear();
         foreach (var range in selectedRegions)
         {
             if (_scratch.HasRegion(range))
@@ -708,6 +782,15 @@ internal partial class LayerMusicCheckerView : UserControl
     public bool LoopStartSelected => _markerSelection.LoopStartSelected;
 
     public bool LoopEndSelected => _markerSelection.LoopEndSelected;
+
+    public bool IsSelectedTimelineFrame(long frame) =>
+        _markerSelection.SelectedMarkerFrames.Contains(frame)
+        || (_markerSelection.LoopStartSelected
+            && !_scratch.SampleLoop.IsEmpty
+            && _scratch.SampleLoop.StartFrame == frame)
+        || (_markerSelection.LoopEndSelected
+            && !_scratch.SampleLoop.IsEmpty
+            && _scratch.SampleLoop.EndFrame == frame);
 
     public bool ClearMarkerSelection()
     {
@@ -837,6 +920,86 @@ internal partial class LayerMusicCheckerView : UserControl
 
     public bool HasPreviewSampleLoop => _scratch.HasSampleLoop;
 
+    public event EventHandler? CrossfadeDraftChanged;
+
+    public CrossfadeEditState? CrossfadeDraft
+    {
+        get => _crossfadeDraft;
+        set
+        {
+            _crossfadeDraft = value;
+            _timeLane?.SetCrossfadeDraft(value);
+            _spanOverlay?.SetCrossfadeDraft(value);
+            for (var i = 0; i < _slots.Length; i++)
+            {
+                _slots[i].Wave.SetCrossfadeDraft(value, rebuildBase: value is not { IsActive: true });
+            }
+        }
+    }
+
+    public bool IsCrossfadePrePostFlagDragging =>
+        _crossfadeDrag is WaveformView.CrossfadeDragPart.PreCrossfade
+            or WaveformView.CrossfadeDragPart.PostCrossfade;
+
+    public bool ConsumeCrossfadeDraftChangeDebounce()
+    {
+        var value = _crossfadeDraftChangeDebounce;
+        _crossfadeDraftChangeDebounce = false;
+        return value;
+    }
+
+    public void RequestCrossfadeWaveRedraw(bool immediate)
+    {
+        if (immediate)
+        {
+            _crossfadeWaveDebounceTimer.Stop();
+            RebuildCrossfadeWaveStrips();
+            return;
+        }
+
+        InvalidateCrossfadeChrome();
+        _crossfadeWaveDebounceTimer.Stop();
+        _crossfadeWaveDebounceTimer.Start();
+    }
+
+    public void InvalidateCrossfadeChrome()
+    {
+        _timeLane?.SetCrossfadeDraft(_crossfadeDraft);
+        _spanOverlay?.SetCrossfadeDraft(_crossfadeDraft);
+        for (var i = 0; i < _slots.Length; i++)
+        {
+            _slots[i].Wave.InvalidateCrossfadeWave(rebuildBase: false);
+        }
+    }
+
+    public void ClearCrossfadeCaches()
+    {
+        _crossfadeWaveDebounceTimer.Stop();
+        _crossfadeDrag = WaveformView.CrossfadeDragPart.None;
+        _crossfadeDragMoved = false;
+        _crossfadeDraftChangeDebounce = false;
+        for (var i = 0; i < _slots.Length; i++)
+        {
+            _slots[i].Wave.ClearCrossfadeCaches();
+        }
+    }
+
+    private void OnCrossfadeWaveDebounceTick()
+    {
+        _crossfadeWaveDebounceTimer.Stop();
+        RebuildCrossfadeWaveStrips();
+    }
+
+    private void RebuildCrossfadeWaveStrips()
+    {
+        _timeLane?.SetCrossfadeDraft(_crossfadeDraft);
+        _spanOverlay?.SetCrossfadeDraft(_crossfadeDraft);
+        for (var i = 0; i < _slots.Length; i++)
+        {
+            _slots[i].Wave.InvalidateCrossfadeWave(rebuildBase: true);
+        }
+    }
+
     public bool HasSelectedRegions => _selectedRegions.Count > 0;
 
     public IReadOnlyList<WaveSelection> SelectedRegions
@@ -938,7 +1101,9 @@ internal partial class LayerMusicCheckerView : UserControl
             return;
         }
 
-        var step = Math.Max(1L, (long)Math.Round(ViewSpanFrames / Math.Max(1d, WaveColumnActualWidth)));
+        var step = SamplePointsVisible
+            ? 1L
+            : Math.Max(1L, (long)Math.Round(ViewSpanFrames / Math.Max(1d, WaveColumnActualWidth)));
         var from = FrameFromRatio(_playRatio);
         ExtendSelectionTo(from + (step * direction));
     }
@@ -1310,6 +1475,108 @@ internal partial class LayerMusicCheckerView : UserControl
         }
 
         _mixer.ToggleSolo(slot);
+        if (_expandedSlot >= 0 && !_mixer.HasAnySolo)
+        {
+            _expandedSlot = -1;
+            RelayoutSlotRows();
+        }
+
+        RefreshAllLaneSoloMuteVisuals();
+    }
+
+    public void CycleSolo(int direction)
+    {
+        if (_mixer is null)
+        {
+            return;
+        }
+
+        _mixer.StepSolo(direction < 0 ? -1 : 1);
+        var soloSlot = FindSingleSoloSlot();
+        if (soloSlot >= 0)
+        {
+            EnsureSoloSlotAudible(soloSlot);
+        }
+
+        _expandedSlot = soloSlot;
+        RelayoutSlotRows();
+        RefreshAllLaneSoloMuteVisuals();
+    }
+
+    private void EnsureSoloSlotAudible(int slot)
+    {
+        if (_mixer is null || !_mixer.TryGetSlot(slot, out _, out var fader, out _, out var mute, out _))
+        {
+            return;
+        }
+
+        if (mute)
+        {
+            _mixer.SetMute(slot, false);
+        }
+
+        var isMin = fader <= LayerMusicMixer.FaderEpsilon;
+        var isFadingOut = _fadeActive[slot] && _fadeTo[slot] <= LayerMusicMixer.FaderEpsilon;
+        if (isMin || isFadingOut)
+        {
+            _fadeActive[slot] = false;
+            _fadeEffectiveSec[slot] = null;
+            _mixer.SetFader(slot, 1f);
+            HideFadeToast(slot, instant: true);
+            UpdateFaderButtons(slot);
+        }
+    }
+
+    public void ClearSolo()
+    {
+        if (_mixer is null)
+        {
+            return;
+        }
+
+        _mixer.ClearSolo();
+        if (_expandedSlot >= 0)
+        {
+            _expandedSlot = -1;
+            RelayoutSlotRows();
+        }
+
+        RefreshAllLaneSoloMuteVisuals();
+    }
+
+    private int FindSingleSoloSlot()
+    {
+        if (_mixer is null)
+        {
+            return -1;
+        }
+
+        var found = -1;
+        for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
+        {
+            if (_mixer.TryGetSlot(i, out var doc, out _, out _, out _, out var solo)
+                && doc is not null
+                && solo)
+            {
+                if (found >= 0)
+                {
+                    return -1;
+                }
+
+                found = i;
+            }
+        }
+
+        return found;
+    }
+
+    private void RefreshAllLaneSoloMuteVisuals()
+    {
+        if (_mixer is null)
+        {
+            return;
+        }
+
         for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
         {
             if (_mixer.TryGetSlot(i, out _, out var fader, out _, out var mute, out var solo))
@@ -1881,6 +2148,32 @@ internal partial class LayerMusicCheckerView : UserControl
             && double.IsFinite(db);
     }
 
+    private int _expandedSlot = -1;
+
+    /// <summary>Tab ソロ切替で拡大表示中のスロット番号（0 始まり）。均等表示時は -1。</summary>
+    public int ExpandedSlot => _expandedSlot;
+
+    internal static (GridLength Height, double MaxHeight) ResolveSlotRowLayout(
+        bool visible,
+        int visibleCount,
+        bool hasExpanded,
+        bool isExpanded)
+    {
+        if (!visible)
+        {
+            return (new GridLength(0), double.PositiveInfinity);
+        }
+
+        if (!hasExpanded || visibleCount <= 1)
+        {
+            return (new GridLength(1, GridUnitType.Star), double.PositiveInfinity);
+        }
+
+        return isExpanded
+            ? (new GridLength(6, GridUnitType.Star), double.PositiveInfinity)
+            : (new GridLength(1, GridUnitType.Star), DesignMetrics.LayerMusicCollapsedLaneHeight);
+    }
+
     private void RelayoutSlotRows()
     {
         var lanes = LaneHost;
@@ -1895,12 +2188,23 @@ internal partial class LayerMusicCheckerView : UserControl
             }
         }
 
+        if (_expandedSlot >= 0
+            && (visible <= 1
+                || _expandedSlot >= LayerMusicMixer.MaxSlots
+                || _slots[_expandedSlot].Root.Visibility != Visibility.Visible))
+        {
+            _expandedSlot = -1;
+        }
+
+        var hasExpanded = _expandedSlot >= 0;
         for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
         {
             var on = _slots[i].Root.Visibility == Visibility.Visible;
-            lanes.RowDefinitions[i].Height = on
-                ? new GridLength(1, GridUnitType.Star)
-                : new GridLength(0);
+            var isExpanded = hasExpanded && i == _expandedSlot;
+            var (height, maxHeight) = ResolveSlotRowLayout(on, visible, hasExpanded, isExpanded);
+            lanes.RowDefinitions[i].Height = height;
+            lanes.RowDefinitions[i].MaxHeight = maxHeight;
+            _slots[i].Wave.SetCompactMono(on && hasExpanded && !isExpanded);
             _slots[i].Divider.Visibility = on && i != lastVisible
                 ? Visibility.Visible
                 : Visibility.Collapsed;
@@ -1912,6 +2216,7 @@ internal partial class LayerMusicCheckerView : UserControl
         if (visible == 0 && lanes.RowDefinitions.Count > 0)
         {
             lanes.RowDefinitions[0].Height = new GridLength(1, GridUnitType.Star);
+            lanes.RowDefinitions[0].MaxHeight = double.PositiveInfinity;
         }
 
         FitLaneControlsToHost();
@@ -2028,6 +2333,13 @@ internal partial class LayerMusicCheckerView : UserControl
             return;
         }
 
+        if (_crossfadeDrag != WaveformView.CrossfadeDragPart.None)
+        {
+            ContinueCrossfadeDrag(host, e.GetPosition(host));
+            e.Handled = true;
+            return;
+        }
+
         if (_markerDragging)
         {
             ContinueMarkerDrag(host, e.GetPosition(host));
@@ -2068,6 +2380,14 @@ internal partial class LayerMusicCheckerView : UserControl
         if (_scrubbing)
         {
             FinishScrub(commit: true, ClampScrubFrame(FrameAt(host, e.GetPosition(host).X)));
+            UpdateMouseGuideFromEvent(e);
+            e.Handled = true;
+            return;
+        }
+
+        if (_crossfadeDrag != WaveformView.CrossfadeDragPart.None)
+        {
+            FinishCrossfadeDrag(host);
             UpdateMouseGuideFromEvent(e);
             e.Handled = true;
             return;
@@ -2116,6 +2436,13 @@ internal partial class LayerMusicCheckerView : UserControl
         if (_scrubbing)
         {
             FinishScrub(commit: true, _scrubPointerFrame);
+            SyncMouseGuideAfterCaptureLost();
+            return;
+        }
+
+        if (_crossfadeDrag != WaveformView.CrossfadeDragPart.None)
+        {
+            FinishCrossfadeDrag(_seekHost);
             SyncMouseGuideAfterCaptureLost();
             return;
         }
@@ -2263,6 +2590,29 @@ internal partial class LayerMusicCheckerView : UserControl
 
     private bool TryBeginMarkerInteraction(Grid host, Point pos, MouseButtonEventArgs e)
     {
+        if (_crossfadeDraft is { IsActive: true })
+        {
+            if (_timeLane is not null && _timeLane.TryHitCrossfadeFlag(pos, out var xfFlag))
+            {
+                BeginCrossfadeDrag(host, xfFlag, e);
+                return true;
+            }
+
+            if (TryHitSampleLoopHandle(host, pos, out var xfLoopStart))
+            {
+                BeginCrossfadeDrag(
+                    host,
+                    xfLoopStart
+                        ? WaveformView.CrossfadeDragPart.Start
+                        : WaveformView.CrossfadeDragPart.End,
+                    e);
+                return true;
+            }
+
+            // フェード調整中は Pre/Post・サンプルループ以外の旗編集を受け付けない。
+            return false;
+        }
+
         if (TryHitMarkerFlag(host, pos, out var markerFrame))
         {
             BeginMarkerFlagPointer(host, markerFrame, pos, e);
@@ -2282,6 +2632,100 @@ internal partial class LayerMusicCheckerView : UserControl
         }
 
         return false;
+    }
+
+    private void BeginCrossfadeDrag(
+        Grid host,
+        WaveformView.CrossfadeDragPart part,
+        MouseButtonEventArgs e)
+    {
+        _crossfadeDrag = part;
+        _crossfadeDragMoved = false;
+        host.CaptureMouse();
+        host.Cursor = Cursors.SizeWE;
+        e.Handled = true;
+    }
+
+    private void ContinueCrossfadeDrag(Grid host, Point pos)
+    {
+        var draft = _crossfadeDraft;
+        var frames = TimelineFrames;
+        if (draft is not { IsActive: true } || frames <= 0)
+        {
+            return;
+        }
+
+        var frame = FrameAt(host, pos.X);
+        if (_crossfadeDrag == WaveformView.CrossfadeDragPart.PostCrossfade)
+        {
+            var maxPost = Math.Min(Math.Max(0, frames - draft.EndFrame), draft.LoopLength);
+            frame = Math.Clamp(frame, draft.StartFrame, draft.StartFrame + maxPost);
+            draft.SetPostCrossfade(Math.Max(0, frame - draft.StartFrame), frames);
+        }
+        else if (_crossfadeDrag == WaveformView.CrossfadeDragPart.PreCrossfade)
+        {
+            var maxPre = Math.Min(Math.Max(0, draft.StartFrame), draft.LoopLength);
+            frame = Math.Clamp(frame, draft.StartFrame - maxPre, draft.StartFrame);
+            draft.SetPreCrossfade(Math.Max(0, draft.StartFrame - frame), frames);
+        }
+        else if (_crossfadeDrag == WaveformView.CrossfadeDragPart.Start)
+        {
+            frame = Math.Clamp(frame, 0, frames);
+            if (draft.AlignLoopEndsToTwentyEight)
+            {
+                frame = CrossfadeEditState.RoundToAlignStep(frame);
+            }
+
+            draft.SetStart(frame, frames);
+        }
+        else if (_crossfadeDrag == WaveformView.CrossfadeDragPart.End)
+        {
+            frame = Math.Clamp(frame, 0, frames);
+            if (draft.AlignLoopEndsToTwentyEight)
+            {
+                frame = CrossfadeEditState.RoundToAlignStep(frame);
+            }
+
+            draft.SetEnd(frame, frames);
+        }
+        else
+        {
+            return;
+        }
+
+        _crossfadeDragMoved = true;
+        _crossfadeDraftChangeDebounce = true;
+        RequestCrossfadeWaveRedraw(immediate: false);
+        CrossfadeDraftChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void FinishCrossfadeDrag(Grid? host)
+    {
+        if (_crossfadeDrag == WaveformView.CrossfadeDragPart.None)
+        {
+            return;
+        }
+
+        var moved = _crossfadeDragMoved;
+        _crossfadeDrag = WaveformView.CrossfadeDragPart.None;
+        _crossfadeDragMoved = false;
+        if (host is not null)
+        {
+            if (host.IsMouseCaptured)
+            {
+                host.ReleaseMouseCapture();
+            }
+
+            host.Cursor = Cursors.Arrow;
+        }
+
+        _crossfadeDraftChangeDebounce = moved;
+        if (moved)
+        {
+            RequestCrossfadeWaveRedraw(immediate: false);
+        }
+
+        CrossfadeDraftChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void BeginRegionFlagPointer(WaveSelection range, MouseButtonEventArgs e)
@@ -2671,7 +3115,6 @@ internal partial class LayerMusicCheckerView : UserControl
         _commentEditFrame = marker.Frame;
         _timeLane?.SetCommentEditFrame(marker.Frame);
         _commentEditor.Text = marker.Comment ?? string.Empty;
-        SyncMarkerCommentEditorRoleFore(_commentEditor);
         PlaceMarkerCommentEditor(marker.Frame);
         _commentEditor.Visibility = Visibility.Visible;
         _commentEditor.Focus();
@@ -2744,13 +3187,6 @@ internal partial class LayerMusicCheckerView : UserControl
         _commentEditor.VerticalAlignment = VerticalAlignment.Top;
     }
 
-    private static void SyncMarkerCommentEditorRoleFore(TextBox editor)
-    {
-        var brushKey = MarkerRolePaint.CommentForeBrushKey(editor.Text);
-        editor.SetResourceReference(Control.ForegroundProperty, brushKey);
-        editor.SetResourceReference(TextBox.CaretBrushProperty, brushKey);
-    }
-
     private TextBox CreateMarkerCommentEditor()
     {
         var editor = new TextBox
@@ -2769,7 +3205,6 @@ internal partial class LayerMusicCheckerView : UserControl
         editor.SetResourceReference(Control.BackgroundProperty, "TimelineWellBackBrush");
         editor.SetResourceReference(Control.BorderBrushProperty, "MarkerBrush");
         editor.SetResourceReference(TextBox.CaretBrushProperty, "PrimaryForeBrush");
-        editor.TextChanged += (_, _) => SyncMarkerCommentEditorRoleFore(editor);
         editor.KeyDown += (_, e) =>
         {
             if (ImeComposition.IsComposing)
@@ -2845,6 +3280,12 @@ internal partial class LayerMusicCheckerView : UserControl
 
     public bool CancelMarkerInteraction()
     {
+        if (_crossfadeDrag != WaveformView.CrossfadeDragPart.None)
+        {
+            FinishCrossfadeDrag(_seekHost);
+            return true;
+        }
+
         if (_markerDragging)
         {
             FinishMarkerDrag(commit: false);

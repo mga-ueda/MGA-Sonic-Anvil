@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using MgaSonicAnvil.Audio;
 using MgaSonicAnvil.Domain;
+using MgaSonicAnvil.Editing;
 
 namespace MgaSonicAnvil.UI;
 
@@ -24,6 +25,8 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
     private bool _loopEndSelected;
     private long _commentEditFrame = -1;
     private readonly List<Rect> _flagBoxes = [];
+    private CrossfadeEditState? _crossfadeDraft;
+    private readonly List<(WaveformView.CrossfadeDragPart Part, Rect Box)> _crossfadeFlags = [];
 
     public LayerMusicTimeLane()
     {
@@ -98,6 +101,33 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
 
     public void RefreshAppearance() => InvalidateVisual();
 
+    public void SetCrossfadeDraft(CrossfadeEditState? draft)
+    {
+        _crossfadeDraft = draft;
+        if (draft is not { IsActive: true })
+        {
+            _crossfadeFlags.Clear();
+        }
+
+        InvalidateVisual();
+    }
+
+    internal bool TryHitCrossfadeFlag(Point pos, out WaveformView.CrossfadeDragPart part)
+    {
+        for (var i = _crossfadeFlags.Count - 1; i >= 0; i--)
+        {
+            var hit = _crossfadeFlags[i];
+            if (hit.Box.Contains(pos))
+            {
+                part = hit.Part;
+                return true;
+            }
+        }
+
+        part = WaveformView.CrossfadeDragPart.None;
+        return false;
+    }
+
     /// <summary>コメント編集中のフレーム。ラベル二重表示を避ける。</summary>
     public void SetCommentEditFrame(long frame)
     {
@@ -153,8 +183,80 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
         _flagBoxes.Clear();
         DrawRegionFlags(dc, markerLane, viewSpan, pixelsPerDip);
         DrawMarkers(dc, markerLane, viewSpan, pixelsPerDip);
+        DrawCrossfadeFlags(dc, markerLane, viewSpan, pixelsPerDip);
         DrawSampleLoopBar(dc, timeLane, viewSpan);
         DrawTimeTicks(dc, timeLane, viewSpan, pixelsPerDip);
+    }
+
+    private void DrawCrossfadeFlags(DrawingContext dc, Rect lane, double viewSpan, double pixelsPerDip)
+    {
+        _crossfadeFlags.Clear();
+        var draft = _crossfadeDraft;
+        if (draft is not { IsActive: true } || draft.LoopLength <= 0 || lane.Height <= 1 || viewSpan <= 0)
+        {
+            return;
+        }
+
+        var typeface = new Typeface("Segoe UI");
+        var whiteText = WpfControlHelpers.FrozenBrush(Theme.Get("ChannelLabelOnTintForeBrush"));
+        var preColor = Theme.Get("CrossfadePreBrush");
+        var postColor = Theme.Get("CrossfadePostBrush");
+        var radius = DesignMetrics.ControlCornerRadius;
+        const double padX = 4;
+
+        void DrawFlag(
+            long frame,
+            string label,
+            bool growLeft,
+            Color flagColor,
+            WaveformView.CrossfadeDragPart part)
+        {
+            var x = (frame - _viewStart) / viewSpan * lane.Width;
+            if (x < -24 || x > lane.Width + 24)
+            {
+                return;
+            }
+
+            var text = new FormattedText(
+                label,
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                typeface,
+                10,
+                whiteText,
+                pixelsPerDip);
+            var boxW = Math.Ceiling(text.Width + padX * 2);
+            var left = growLeft ? x - boxW : x;
+            var box = WaveformView.FullFlagRect(left, boxW, lane.Height);
+            var xs = WpfControlHelpers.SnapDeviceCenter(x, pixelsPerDip);
+            var inset = WpfControlHelpers.DeviceHairline(pixelsPerDip) * 0.5;
+            box = WaveformView.AlignFlagToStem(box, xs, growLeft, inset);
+            _crossfadeFlags.Add((part, box));
+            var geo = WpfControlHelpers.FlagGeometry(box, radius, stemOnLeft: !growLeft);
+            var fill = WpfControlHelpers.FrozenBrush(flagColor);
+            var stem = WpfControlHelpers.FrozenHairline(flagColor, pixelsPerDip);
+            dc.DrawGeometry(fill, null, geo);
+            dc.PushClip(geo);
+            dc.DrawText(
+                text,
+                new Point(box.X + padX, box.Y + Math.Max(0, (box.Height - text.Height) * 0.5)));
+            dc.Pop();
+            dc.DrawLine(stem, new Point(xs, box.Bottom), new Point(xs, lane.Bottom));
+        }
+
+        // Post を先・Pre を後に描き、重なり時は Pre が手前（エディタと同じ）。
+        DrawFlag(
+            draft.PostFlagFrame,
+            UiStrings.CrossfadeMarkerPost,
+            growLeft: false,
+            postColor,
+            WaveformView.CrossfadeDragPart.PostCrossfade);
+        DrawFlag(
+            draft.PreFlagFrame,
+            UiStrings.CrossfadeMarkerPre,
+            growLeft: true,
+            preColor,
+            WaveformView.CrossfadeDragPart.PreCrossfade);
     }
 
     /// <summary>エディタの時間ゲージと同じく、ルーラー上のループ帯と端ハンドル。</summary>
@@ -484,7 +586,7 @@ internal sealed class LayerMusicTimeLane : FrameworkElement
             FlowDirection.LeftToRight,
             new Typeface(new FontFamily("Consolas"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
             10,
-            WpfControlHelpers.FrozenBrush(Theme.Get(MarkerRolePaint.CommentForeBrushKey(text, selected))),
+            WpfControlHelpers.FrozenBrush(Theme.Get(MarkerRolePaint.CommentForeBrushKey(selected))),
             pixelsPerDip);
         const double gap = 2;
         var x = growLeft

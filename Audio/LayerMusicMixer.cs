@@ -260,19 +260,27 @@ internal sealed class LayerMusicMixer
     }
 
     /// <summary>
-    /// 破壊編集後など、同一ドキュメント参照の尺／チャンネルだけ取り直す（フェーダー等は維持）。
+    /// 破壊編集／フォーマット変換後など、同一ドキュメント参照の尺・レート・ビット深度・チャンネルを取り直す（フェーダー等は維持）。
     /// </summary>
     public void RefreshBoundDocuments()
     {
         lock (_gate)
         {
             var shortest = long.MaxValue;
+            var formatUpdated = false;
             for (var i = 0; i < MaxSlots; i++)
             {
                 ref var slot = ref _slots[i];
                 if (slot.Document is null)
                 {
                     continue;
+                }
+
+                if (!formatUpdated)
+                {
+                    _sampleRate = Math.Max(1, slot.Document.SampleRate);
+                    _bitsPerSample = Math.Max(1, slot.Document.BitsPerSample);
+                    formatUpdated = true;
                 }
 
                 slot.Channels = Math.Max(1, slot.Document.Channels);
@@ -382,6 +390,25 @@ internal sealed class LayerMusicMixer
         }
     }
 
+    public bool HasAnySolo
+    {
+        get
+        {
+            lock (_gate)
+            {
+                for (var i = 0; i < MaxSlots; i++)
+                {
+                    if (_slots[i].Document is not null && _slots[i].Solo)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
+    }
+
     public void ToggleSolo(int index)
     {
         lock (_gate)
@@ -392,6 +419,60 @@ internal sealed class LayerMusicMixer
             }
 
             _slots[index].Solo = !_slots[index].Solo;
+        }
+    }
+
+    /// <summary>エディタの ChannelSolo.StepMask と同じ順序で各波形のソロを巡回する。</summary>
+    public void StepSolo(int delta)
+    {
+        lock (_gate)
+        {
+            Span<int> active = stackalloc int[MaxSlots];
+            var count = 0;
+            for (var i = 0; i < MaxSlots; i++)
+            {
+                if (_slots[i].Document is not null)
+                {
+                    active[count++] = i;
+                }
+            }
+
+            if (count <= 0)
+            {
+                return;
+            }
+
+            var mask = 0;
+            for (var i = 0; i < count; i++)
+            {
+                if (_slots[active[i]].Solo)
+                {
+                    mask |= 1 << i;
+                }
+            }
+
+            var current = ChannelSolo.ClampMask(mask, count);
+            var next = ChannelSolo.StepMask(current, count, delta < 0 ? -1 : 1);
+            for (var i = 0; i < MaxSlots; i++)
+            {
+                _slots[i].Solo = false;
+            }
+
+            for (var i = 0; i < count; i++)
+            {
+                _slots[active[i]].Solo = ((next >> i) & 1) != 0;
+            }
+        }
+    }
+
+    public void ClearSolo()
+    {
+        lock (_gate)
+        {
+            for (var i = 0; i < MaxSlots; i++)
+            {
+                _slots[i].Solo = false;
+            }
         }
     }
 
@@ -434,6 +515,72 @@ internal sealed class LayerMusicMixer
         lock (_gate)
         {
             MixFrameNoLock(frame, dest, respectMuteSolo: true, applyFaderAndMaster: true);
+        }
+    }
+
+    /// <summary>
+    /// 全レーンを Vol. 付きで足す（MAX／MIN／S／M／Master は無視）。
+    /// 停止中ラウドネス・バランス維持ノーマライズ・F3 フェード調整の参照波形用。
+    /// </summary>
+    public void MixFrameOffline(long frame, Span<float> dest)
+    {
+        dest.Clear();
+        lock (_gate)
+        {
+            MixFrameNoLock(frame, dest, respectMuteSolo: false, applyFaderAndMaster: false);
+        }
+    }
+
+    /// <summary>
+    /// 指定 1 スロットの Vol. 付きフレームを出力チャンネル数へ展開して読む（MAX／MIN／S／M／Master は無視）。
+    /// F3 フェード調整の継ぎ目拡大波形（レーン別色分け重ね表示）用。
+    /// </summary>
+    public void ReadSlotFrameOffline(int slotIndex, long frame, Span<float> dest)
+    {
+        dest.Clear();
+        lock (_gate)
+        {
+            if ((uint)slotIndex >= (uint)MaxSlots
+                || frame < 0
+                || frame >= _timelineFrames
+                || dest.Length <= 0)
+            {
+                return;
+            }
+
+            ref var slot = ref _slots[slotIndex];
+            var document = slot.Document;
+            if (document is null || frame >= slot.Frames)
+            {
+                return;
+            }
+
+            var gain = Math.Clamp(slot.Balance, 0f, BalanceMax);
+            if (gain <= 0f)
+            {
+                return;
+            }
+
+            var src = document.Interleaved;
+            var srcCh = slot.Channels;
+            var offset = checked((int)frame * srcCh);
+            if (offset < 0 || offset + srcCh > src.Length)
+            {
+                return;
+            }
+
+            ChannelMix.Downmix(src, offset, srcCh, out var left, out var right);
+            left *= gain;
+            right *= gain;
+            if (dest.Length == 1)
+            {
+                dest[0] = 0.5f * (left + right);
+            }
+            else
+            {
+                dest[0] = left;
+                dest[1] = right;
+            }
         }
     }
 

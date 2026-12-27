@@ -14,8 +14,36 @@ public partial class MainWindow
     private CrossfadeEditWindow? _crossfadeWindow;
     private bool _exitingCrossfade;
     private WaveSelection _crossfadeLoopBefore = WaveSelection.Empty;
+    private bool _crossfadeLayerMode;
+    private (DocumentSession Session, WaveSelection Loop)[] _crossfadeLayerLoopsBefore = [];
+    private float[]? _crossfadeLayerMixCache;
+    private int _crossfadeLayerMixFingerprint;
 
     internal bool IsCrossfadeEditMode => _crossfadeEdit is { IsActive: true };
+
+    private long CrossfadeTargetFrameCount() =>
+        _crossfadeLayerMode
+            ? Math.Max(0, _layerMixer.TimelineFrames)
+            : (_document?.FrameCount ?? 0);
+
+    private float[]? GetOrBuildLayerMusicCrossfadeMix()
+    {
+        var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+        if (timeline <= 0)
+        {
+            return null;
+        }
+
+        var fingerprint = _layerMixer.OfflineMixFingerprint();
+        if (_crossfadeLayerMixCache is not null && _crossfadeLayerMixFingerprint == fingerprint)
+        {
+            return _crossfadeLayerMixCache;
+        }
+
+        _crossfadeLayerMixCache = _layerMixer.MixRangeInterleaved(new WaveSelection(0, timeline));
+        _crossfadeLayerMixFingerprint = fingerprint;
+        return _crossfadeLayerMixCache;
+    }
 
     /// <summary>
     /// フェード調整ツール表示中（または音量カーブ編集モード中）は、他モード切替と破壊的な波形編集を
@@ -272,7 +300,7 @@ public partial class MainWindow
 
     private bool TryEnterCrossfadeEditMode()
     {
-        if (IsLibraryMaximized || _document is null || _document.FrameCount <= 0)
+        if (IsLibraryMaximized)
         {
             return false;
         }
@@ -296,6 +324,16 @@ public partial class MainWindow
             return true;
         }
 
+        if (IsLayerMusicCheckerActive)
+        {
+            return TryEnterLayerMusicCrossfadeEditMode();
+        }
+
+        if (_document is null || _document.FrameCount <= 0)
+        {
+            return false;
+        }
+
         if (!_document.AllowsRegionsAndLoops)
         {
             OwnerCenteredMessageBox.Show(
@@ -307,20 +345,13 @@ public partial class MainWindow
             return true;
         }
 
+        _crossfadeLayerMode = false;
+        _crossfadeLayerLoopsBefore = [];
+        _crossfadeLayerMixCache = null;
+        _crossfadeLayerMixFingerprint = 0;
         _crossfadeLoopBefore = _document.SampleLoop;
         _crossfadeEdit = CrossfadeEditState.CreateInitial(_document);
-        _crossfadeEdit.AlignLoopEndsToTwentyEight =
-            AppStorage.Settings.FadeToolAlignLoopEndsToTwentyEight;
-        _crossfadeEdit.ShowXfadePreview =
-            AppStorage.Settings.FadeToolShowXfadePreview;
-        _crossfadeEdit.TruncateOutside =
-            AppStorage.Settings.FadeToolTruncateOutside;
-        _crossfadeEdit.DeleteAfterLoop =
-            AppStorage.Settings.FadeToolDeleteAfterLoop;
-        if (_crossfadeEdit.AlignLoopEndsToTwentyEight)
-        {
-            _crossfadeEdit.Clamp(_document.FrameCount);
-        }
+        ApplyFadeToolSettingsToDraft(_crossfadeEdit, _document.FrameCount);
 
         ApplySampleLoopFromDraft();
         var window = EnsureCrossfadeWindow();
@@ -338,13 +369,127 @@ public partial class MainWindow
         return true;
     }
 
+    private bool TryEnterLayerMusicCrossfadeEditMode()
+    {
+        var targets = ResolveLayerMusicEditTargets();
+        var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+        if (targets.Length == 0 || timeline <= 0)
+        {
+            return false;
+        }
+
+        foreach (var session in targets)
+        {
+            if (!session.Document.AllowsRegionsAndLoops)
+            {
+                OwnerCenteredMessageBox.Show(
+                    this,
+                    UiStrings.ErrorMp3NoRegionLoop,
+                    UiStrings.AppName,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return true;
+            }
+        }
+
+        _crossfadeLayerMode = true;
+        _crossfadeLayerLoopsBefore = new (DocumentSession, WaveSelection)[targets.Length];
+        for (var i = 0; i < targets.Length; i++)
+        {
+            _crossfadeLayerLoopsBefore[i] = (targets[i], targets[i].Document.SampleLoop);
+        }
+
+        _crossfadeLayerMixCache = null;
+        _crossfadeLayerMixFingerprint = 0;
+        _crossfadeLoopBefore = WaveSelection.Empty;
+        _crossfadeEdit = CrossfadeEditState.CreateInitial(
+            timeline,
+            LayerMusicChecker.PreviewSelection,
+            LayerMusicChecker.PreviewSampleLoop);
+        ApplyFadeToolSettingsToDraft(_crossfadeEdit, timeline);
+
+        ApplySampleLoopFromDraft();
+        var window = EnsureCrossfadeWindow();
+        window.SetLayerMixer(_layerMixer);
+        window.State = _crossfadeEdit;
+        window.SetSingleLoopChecked(LibraryBrowser.AutoLoopEnabled);
+        window.RefreshUiStrings();
+        LayerMusicChecker.ClearCrossfadeCaches();
+        LayerMusicChecker.CrossfadeDraft = _crossfadeEdit;
+        LayerMusicChecker.RequestCrossfadeWaveRedraw(immediate: true);
+        SyncPlayWindowFromDocument();
+        RefreshTransportCommandsEnabled();
+        window.Present();
+        return true;
+    }
+
+    private static void ApplyFadeToolSettingsToDraft(CrossfadeEditState draft, long frameCount)
+    {
+        draft.AlignLoopEndsToTwentyEight =
+            AppStorage.Settings.FadeToolAlignLoopEndsToTwentyEight;
+        draft.ShowXfadePreview =
+            AppStorage.Settings.FadeToolShowXfadePreview;
+        draft.TruncateOutside =
+            AppStorage.Settings.FadeToolTruncateOutside;
+        draft.DeleteAfterLoop =
+            AppStorage.Settings.FadeToolDeleteAfterLoop;
+        if (draft.AlignLoopEndsToTwentyEight)
+        {
+            draft.Clamp(frameCount);
+        }
+    }
+
     /// <summary>ドラフトの S–E をサンプルループへ仮反映（履歴なし。キャンセル時に戻す）。</summary>
     /// <param name="refreshWaveform">
     /// false のとき波形ビットマップは汚さず旗／ループ表示だけ更新（0.5 秒デバウンス中用）。
     /// </param>
     private void ApplySampleLoopFromDraft(bool refreshWaveform = true)
     {
-        if (_document is null || _crossfadeEdit is null)
+        if (_crossfadeEdit is null)
+        {
+            return;
+        }
+
+        if (_crossfadeLayerMode)
+        {
+            var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+            var layerRange = _crossfadeEdit.LoopRange.Clamp(timeline);
+            if (layerRange.IsEmpty || layerRange.Length <= 0)
+            {
+                return;
+            }
+
+            var changed = false;
+            foreach (var item in _crossfadeLayerLoopsBefore)
+            {
+                var doc = item.Session.Document;
+                var clamped = layerRange.Clamp(doc.FrameCount);
+                if (doc.SampleLoop != clamped)
+                {
+                    doc.SetSampleLoop(clamped, markDirty: false);
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                LayerMusicChecker.ReloadPreviewCuesFromPrimary();
+            }
+
+            if (refreshWaveform)
+            {
+                Overview.Refresh();
+            }
+            else
+            {
+                LayerMusicChecker.InvalidateCrossfadeChrome();
+            }
+
+            SyncViewChrome();
+            return;
+        }
+
+        if (_document is null)
         {
             return;
         }
@@ -392,9 +537,30 @@ public partial class MainWindow
         _exitingCrossfade = true;
         try
         {
+            var wasLayerMode = _crossfadeLayerMode;
+            var appliedLayerMix = false;
             if (apply)
             {
-                ApplyCrossfadeLoopMix();
+                appliedLayerMix = ApplyCrossfadeLoopMix();
+            }
+            else if (wasLayerMode)
+            {
+                var restored = false;
+                foreach (var item in _crossfadeLayerLoopsBefore)
+                {
+                    if (item.Session.Document.SampleLoop != item.Loop)
+                    {
+                        item.Session.Document.SetSampleLoop(item.Loop, markDirty: false);
+                        restored = true;
+                    }
+                }
+
+                if (restored)
+                {
+                    LayerMusicChecker.ReloadPreviewCuesFromPrimary();
+                    Overview.Refresh();
+                    SyncViewChrome();
+                }
             }
             else if (_document is not null)
             {
@@ -409,6 +575,19 @@ public partial class MainWindow
             }
 
             ClearCrossfadeEditUi();
+            if (wasLayerMode && appliedLayerMix && IsLayerMusicCheckerActive)
+            {
+                RefreshLayerMusicAfterDestructiveEdit();
+                RefreshTabHeaders();
+                RefreshStatus();
+                RefreshHistoryStrip();
+                SyncViewChrome();
+            }
+            else if (wasLayerMode)
+            {
+                RefreshTransportCommandsEnabled();
+            }
+
             RestoreDefaultContentFocusAfterOverlay();
         }
         finally
@@ -421,12 +600,23 @@ public partial class MainWindow
     {
         _crossfadeEdit = null;
         _crossfadeLoopBefore = WaveSelection.Empty;
+        _crossfadeLayerMode = false;
+        _crossfadeLayerLoopsBefore = [];
+        _crossfadeLayerMixCache = null;
+        _crossfadeLayerMixFingerprint = 0;
         if (_crossfadeWindow is not null)
         {
             _crossfadeWindow.State = null;
             _crossfadeWindow.SetDocument(null);
             _crossfadeWindow.HideFromHost();
         }
+
+        if (LayerMusicChecker.CrossfadeDraft is not null)
+        {
+            LayerMusicChecker.CrossfadeDraft = null;
+        }
+
+        LayerMusicChecker.ClearCrossfadeCaches();
 
         if (Waveform.CrossfadeDraft is not null)
         {
@@ -457,7 +647,43 @@ public partial class MainWindow
     /// </param>
     private void OnCrossfadeStateChanged(bool debounceWaveRedraw = false, bool prePostLight = false)
     {
-        if (_crossfadeEdit is null || _document is null)
+        if (_crossfadeEdit is null)
+        {
+            return;
+        }
+
+        if (_crossfadeLayerMode)
+        {
+            var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+            if (timeline <= 0)
+            {
+                return;
+            }
+
+            _crossfadeEdit.Clamp(timeline);
+            LayerMusicChecker.CrossfadeDraft = _crossfadeEdit;
+            LayerMusicChecker.RequestCrossfadeWaveRedraw(immediate: !debounceWaveRedraw);
+
+            if (prePostLight)
+            {
+                _crossfadeWindow?.SyncFromHost(updateSplice: false);
+                return;
+            }
+
+            ApplySampleLoopFromDraft(refreshWaveform: !debounceWaveRedraw);
+            SyncPlayWindowFromDocument();
+            if (debounceWaveRedraw)
+            {
+                _crossfadeWindow?.SyncFromHost(updateSplice: false);
+                return;
+            }
+
+            _crossfadeWindow?.SyncFromHost(updateSplice: true);
+            _crossfadeWindow?.NotifyDocumentChanged();
+            return;
+        }
+
+        if (_document is null)
         {
             return;
         }
@@ -488,11 +714,21 @@ public partial class MainWindow
     }
 
     /// <summary>決定: ループミックスを焼き込み（呼び出し元でモード終了）。</summary>
-    private void ApplyCrossfadeLoopMix()
+    private bool ApplyCrossfadeLoopMix()
     {
-        if (_document is null || _crossfadeEdit is null)
+        if (_crossfadeEdit is null)
         {
-            return;
+            return false;
+        }
+
+        if (_crossfadeLayerMode)
+        {
+            return ApplyLayerMusicCrossfadeLoopMix();
+        }
+
+        if (_document is null)
+        {
+            return false;
         }
 
         _crossfadeEdit.Clamp(_document.FrameCount);
@@ -505,7 +741,7 @@ public partial class MainWindow
             sampleLoopBeforeForUndo: _crossfadeLoopBefore);
         if (command is null)
         {
-            return;
+            return false;
         }
 
         if (clip.ExceedsFullScale)
@@ -527,7 +763,7 @@ public partial class MainWindow
                     sampleLoopBeforeForUndo: _crossfadeLoopBefore);
                 if (command is null)
                 {
-                    return;
+                    return false;
                 }
             }
         }
@@ -535,6 +771,101 @@ public partial class MainWindow
         StopPlaybackForEdit();
         _history.Do(_document, command);
         AfterEdit();
+        return true;
+    }
+
+    private bool ApplyLayerMusicCrossfadeLoopMix()
+    {
+        if (_crossfadeEdit is null || _crossfadeLayerLoopsBefore.Length == 0)
+        {
+            return false;
+        }
+
+        var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+        if (timeline <= 0)
+        {
+            return false;
+        }
+
+        _crossfadeEdit.Clamp(timeline);
+        var entries = new List<(DocumentSession Session, WaveSelection LoopBefore, IEditCommand Command)>(
+            _crossfadeLayerLoopsBefore.Length);
+        var maxPeak = 0f;
+        var maxOverDb = 0d;
+        foreach (var item in _crossfadeLayerLoopsBefore)
+        {
+            var command = ProcessEdits.ApplyLoopMix(
+                item.Session.Document,
+                _crossfadeEdit,
+                lowerClippedCrossfade: false,
+                out var clip,
+                sampleLoopBeforeForUndo: item.Loop);
+            if (command is null)
+            {
+                continue;
+            }
+
+            entries.Add((item.Session, item.Loop, command));
+            if (clip.Peak > maxPeak)
+            {
+                maxPeak = clip.Peak;
+            }
+
+            if (clip.OverDb > maxOverDb)
+            {
+                maxOverDb = clip.OverDb;
+            }
+        }
+
+        if (entries.Count == 0)
+        {
+            return false;
+        }
+
+        if (maxPeak > 1f)
+        {
+            var answer = OwnerCenteredMessageBox.Show(
+                this,
+                UiStrings.ConfirmCrossfadeClip(TabMerge.FormatOverDb(maxOverDb)),
+                UiStrings.AppName,
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Warning,
+                MessageBoxResult.OK);
+            if (answer == MessageBoxResult.OK)
+            {
+                var lowered = new List<(DocumentSession Session, WaveSelection LoopBefore, IEditCommand Command)>(
+                    entries.Count);
+                foreach (var entry in entries)
+                {
+                    var command = ProcessEdits.ApplyLoopMix(
+                        entry.Session.Document,
+                        _crossfadeEdit,
+                        lowerClippedCrossfade: true,
+                        out _,
+                        sampleLoopBeforeForUndo: entry.LoopBefore,
+                        sharedLowerPeak: maxPeak);
+                    if (command is not null)
+                    {
+                        lowered.Add((entry.Session, entry.LoopBefore, command));
+                    }
+                }
+
+                if (lowered.Count == 0)
+                {
+                    return false;
+                }
+
+                entries = lowered;
+            }
+        }
+
+        StopPlaybackForEdit();
+        foreach (var entry in entries)
+        {
+            entry.Session.History.Do(entry.Session.Document, entry.Command);
+        }
+
+        return true;
     }
 
     private void OnCrossfadeFieldFocusRequested(CrossfadeEditState.FocusField field)
@@ -555,7 +886,8 @@ public partial class MainWindow
 
     private void JumpCrossfade(CrossfadeEditJump jump)
     {
-        if (_document is null || _crossfadeEdit is null)
+        var frames = CrossfadeTargetFrameCount();
+        if (_crossfadeEdit is null || frames <= 0)
         {
             return;
         }
@@ -568,45 +900,79 @@ public partial class MainWindow
             CrossfadeEditJump.EndPlusX => _crossfadeEdit.PostFlagFrame,
             _ => _crossfadeEdit.StartFrame,
         };
-        frame = Math.Clamp(frame, 0, _document.FrameCount);
+        frame = Math.Clamp(frame, 0, frames);
+        if (_crossfadeLayerMode)
+        {
+            SeekLayerMusicToFrame(frame);
+            LayerMusicChecker.CenterViewOnPlayhead();
+            return;
+        }
+
         Waveform.SeekKeepingSelection(frame);
         Waveform.CenterViewOnPlayhead();
     }
 
     private void RunCrossfadeAutoSearch(CrossfadeAutoSearchKind kind)
     {
-        if (_document is null || _crossfadeEdit is null)
+        if (_crossfadeEdit is null)
         {
             return;
+        }
+
+        float[] interleaved;
+        int channels;
+        long frames;
+        if (_crossfadeLayerMode)
+        {
+            var mixed = GetOrBuildLayerMusicCrossfadeMix();
+            if (mixed is null || mixed.Length == 0)
+            {
+                return;
+            }
+
+            interleaved = mixed;
+            channels = Math.Max(1, _layerMixer.Channels);
+            frames = Math.Max(0, _layerMixer.TimelineFrames);
+        }
+        else
+        {
+            if (_document is null)
+            {
+                return;
+            }
+
+            interleaved = _document.Interleaved;
+            channels = _document.Channels;
+            frames = _document.FrameCount;
         }
 
         switch (kind)
         {
             case CrossfadeAutoSearchKind.StartAndEnd:
                 LoopAutoSearch.AdjustStartAndEnd(
-                    _document.Interleaved,
-                    _document.Channels,
-                    _document.FrameCount,
+                    interleaved,
+                    channels,
+                    frames,
                     _crossfadeEdit);
                 break;
             case CrossfadeAutoSearchKind.StartOnly:
                 LoopAutoSearch.AdjustStart(
-                    _document.Interleaved,
-                    _document.Channels,
-                    _document.FrameCount,
+                    interleaved,
+                    channels,
+                    frames,
                     _crossfadeEdit);
                 break;
             case CrossfadeAutoSearchKind.EndOnly:
                 LoopAutoSearch.AdjustEnd(
-                    _document.Interleaved,
-                    _document.Channels,
-                    _document.FrameCount,
+                    interleaved,
+                    channels,
+                    frames,
                     _crossfadeEdit);
                 break;
         }
 
         // 28 倍数モードなら探索結果も格子へ揃える
-        _crossfadeEdit.Clamp(_document.FrameCount);
+        _crossfadeEdit.Clamp(frames);
 
         if (_crossfadeWindow is not null)
         {
@@ -618,14 +984,38 @@ public partial class MainWindow
 
     private void SnapCrossfadeZero(CrossfadeEditState.FocusField field)
     {
-        if (_document is null || _crossfadeEdit is null)
+        if (_crossfadeEdit is null)
         {
             return;
         }
 
-        var interleaved = _document.Interleaved;
-        var channels = _document.Channels;
-        var frames = _document.FrameCount;
+        float[] interleaved;
+        int channels;
+        long frames;
+        if (_crossfadeLayerMode)
+        {
+            var mixed = GetOrBuildLayerMusicCrossfadeMix();
+            if (mixed is null || mixed.Length == 0)
+            {
+                return;
+            }
+
+            interleaved = mixed;
+            channels = Math.Max(1, _layerMixer.Channels);
+            frames = Math.Max(0, _layerMixer.TimelineFrames);
+        }
+        else
+        {
+            if (_document is null)
+            {
+                return;
+            }
+
+            interleaved = _document.Interleaved;
+            channels = _document.Channels;
+            frames = _document.FrameCount;
+        }
+
         var align28 = _crossfadeEdit.AlignLoopEndsToTwentyEight;
         switch (field)
         {
@@ -685,13 +1075,13 @@ public partial class MainWindow
         if (key == Key.X
             && modifiers == ModifierKeys.Shift
             && !IsLibraryMaximized
-            && !IsLayerMusicCheckerActive
             && !ShouldDeferShortcutToTextInput())
         {
             return TryEnterCrossfadeEditMode();
         }
 
-        if (!IsCrossfadeEditMode || _crossfadeEdit is null || _document is null)
+        var targetFrames = CrossfadeTargetFrameCount();
+        if (!IsCrossfadeEditMode || _crossfadeEdit is null || targetFrames <= 0)
         {
             return false;
         }
@@ -754,24 +1144,24 @@ public partial class MainWindow
                     EnsureCrossfadeWindow().FocusValueField(CrossfadeEditState.FocusField.PostCrossfade);
                     return true;
                 case Key.Left:
-                    _crossfadeEdit.Nudge(_crossfadeEdit.Focus, -1, _document.FrameCount);
+                    _crossfadeEdit.Nudge(_crossfadeEdit.Focus, -1, targetFrames);
                     _crossfadeWindow?.SyncFromHost();
                     OnCrossfadeStateChanged();
                     return true;
                 case Key.Right:
-                    _crossfadeEdit.Nudge(_crossfadeEdit.Focus, 1, _document.FrameCount);
+                    _crossfadeEdit.Nudge(_crossfadeEdit.Focus, 1, targetFrames);
                     _crossfadeWindow?.SyncFromHost();
                     OnCrossfadeStateChanged();
                     return true;
                 case Key.OemPlus:
                 case Key.Add:
-                    _crossfadeEdit.Nudge(_crossfadeEdit.Focus, 1, _document.FrameCount);
+                    _crossfadeEdit.Nudge(_crossfadeEdit.Focus, 1, targetFrames);
                     _crossfadeWindow?.SyncFromHost();
                     OnCrossfadeStateChanged();
                     return true;
                 case Key.OemMinus:
                 case Key.Subtract:
-                    _crossfadeEdit.Nudge(_crossfadeEdit.Focus, -1, _document.FrameCount);
+                    _crossfadeEdit.Nudge(_crossfadeEdit.Focus, -1, targetFrames);
                     _crossfadeWindow?.SyncFromHost();
                     OnCrossfadeStateChanged();
                     return true;
@@ -800,6 +1190,18 @@ public partial class MainWindow
         var debounce = Waveform.ConsumeCrossfadeDraftChangeDebounce();
         // Pre/Post のみ light（サンプルループ非更新）。S/E は debounce でもループは仮反映する。
         var light = Waveform.IsCrossfadePrePostFlagDragging;
+        OnCrossfadeStateChanged(debounceWaveRedraw: debounce || light, prePostLight: light);
+    }
+
+    private void OnLayerMusicCrossfadeDraftChanged(object? sender, EventArgs e)
+    {
+        if (_crossfadeEdit is null || !_crossfadeLayerMode)
+        {
+            return;
+        }
+
+        var debounce = LayerMusicChecker.ConsumeCrossfadeDraftChangeDebounce();
+        var light = LayerMusicChecker.IsCrossfadePrePostFlagDragging;
         OnCrossfadeStateChanged(debounceWaveRedraw: debounce || light, prePostLight: light);
     }
 }

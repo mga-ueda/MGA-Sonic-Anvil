@@ -89,23 +89,29 @@ internal sealed class CrossfadeEditState
     /// <summary>ポスト波形重ね・焼き込み区間 [E, E＋Post)。塗らない。</summary>
     public WaveSelection PostDrawRange => new(EndFrame, EndFrame + PostCrossfadeFrames);
 
-    public static CrossfadeEditState CreateInitial(AudioDocument document)
+    public static CrossfadeEditState CreateInitial(AudioDocument document) =>
+        CreateInitial(document.FrameCount, document.Selection, document.SampleLoop);
+
+    public static CrossfadeEditState CreateInitial(
+        long frameCount,
+        WaveSelection selection,
+        WaveSelection sampleLoop)
     {
         var state = new CrossfadeEditState { IsActive = true };
-        var frames = document.FrameCount;
+        var frames = Math.Max(0, frameCount);
         if (frames <= 1)
         {
             return state;
         }
 
         WaveSelection seed;
-        if (!document.Selection.IsEmpty)
+        if (!selection.IsEmpty)
         {
-            seed = document.Selection.Clamp(frames);
+            seed = selection.Clamp(frames);
         }
-        else if (!document.SampleLoop.IsEmpty)
+        else if (!sampleLoop.IsEmpty)
         {
-            seed = document.SampleLoop.Clamp(frames);
+            seed = sampleLoop.Clamp(frames);
         }
         else
         {

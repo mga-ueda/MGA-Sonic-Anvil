@@ -14,6 +14,7 @@ namespace MgaSonicAnvil.UI;
 internal sealed class LoopSpliceView : FrameworkElement
 {
     private AudioDocument? _document;
+    private LayerMusicMixer? _layerMixer;
     private CrossfadeEditState? _state;
     private double _timeZoom = DefaultTimeZoom;
     private double _ampZoom = 1;
@@ -67,9 +68,40 @@ internal sealed class LoopSpliceView : FrameworkElement
         set
         {
             _document = value;
+            if (value is not null)
+            {
+                _layerMixer = null;
+            }
+
             InvalidateVisual();
         }
     }
+
+    /// <summary>F3 用参照元（Vol. 付き全レーンミックス）。設定時は単体 Document を外す。</summary>
+    public LayerMusicMixer? LayerMixer
+    {
+        get => _layerMixer;
+        set
+        {
+            _layerMixer = value;
+            if (value is not null)
+            {
+                _document = null;
+            }
+
+            InvalidateVisual();
+        }
+    }
+
+    public bool HasSource => _layerMixer is { TimelineFrames: > 0 } || _document is not null;
+
+    public long SourceFrameCount =>
+        _layerMixer is not null
+            ? Math.Max(0, _layerMixer.TimelineFrames)
+            : (_document?.FrameCount ?? 0);
+
+    public int SourceSampleRate =>
+        Math.Max(1, _layerMixer?.SampleRate ?? _document?.SampleRate ?? 48_000);
 
     public CrossfadeEditState? State
     {
@@ -203,7 +235,7 @@ internal sealed class LoopSpliceView : FrameworkElement
     private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         Focus();
-        if (_state is null || _document is null)
+        if (_state is null || !HasSource)
         {
             return;
         }
@@ -232,7 +264,7 @@ internal sealed class LoopSpliceView : FrameworkElement
 
     private void OnMouseMove(object sender, MouseEventArgs e)
     {
-        if (!_dragging || e.LeftButton != MouseButtonState.Pressed || _state is null || _document is null)
+        if (!_dragging || e.LeftButton != MouseButtonState.Pressed || _state is null || !HasSource)
         {
             return;
         }
@@ -296,7 +328,7 @@ internal sealed class LoopSpliceView : FrameworkElement
 
         // 継ぎ目固定で波形を掴む向き: 左へドラッグ＝内容も左（S/E は後ろへ）。
         var deltaFrames = (long)Math.Round(-dx / halfWidth * half);
-        var frames = _document.FrameCount;
+        var frames = SourceFrameCount;
         var target = _dragStartLoopFrame + deltaFrames;
         if (_dragLeftSide)
         {
@@ -385,10 +417,11 @@ internal sealed class LoopSpliceView : FrameworkElement
 
         var midX = bounds.Left + bounds.Width * 0.5;
 
-        if (_document is null
+        var sourceFrames = SourceFrameCount;
+        if (!HasSource
             || _state is null
             || !_state.IsActive
-            || _document.FrameCount <= 0
+            || sourceFrames <= 0
             || bounds.Width < 4
             || bounds.Height < 4)
         {
@@ -399,33 +432,76 @@ internal sealed class LoopSpliceView : FrameworkElement
         }
 
         var half = VisibleHalfFrames();
-        var channels = Math.Max(1, _document.Channels);
-        LoopCrossfade.BuildSplicePreviewChannels(
-            _document.Interleaved,
-            channels,
-            _document.FrameCount,
-            _state,
-            half,
-            _panLeftFrames,
-            _panRightFrames,
-            out var leftByCh,
-            out var rightByCh);
-
-        // 3ch 以上だけチャンネル色。モノ／ステレオは WaveFill 一色（本体波形と同じ）。
-        // レーン間ギャップなし・各レーン高さフルで振幅を描く（上下余白なし）。
-        var tintLanes = ChannelColors.UsesLaneTint(channels);
-        var monoBrush = WpfControlHelpers.FrozenBrush(Theme.Get("WaveFillBrush"));
-        var laneHeight = bounds.Height / channels;
-        for (var ch = 0; ch < channels; ch++)
+        if (_layerMixer is { } mixer)
         {
-            var laneTop = bounds.Top + ch * laneHeight;
-            var laneMidY = laneTop + laneHeight * 0.5;
-            DrawZeroLine(dc, bounds.Left, bounds.Right, laneMidY);
-            var brush = tintLanes ? ChannelSwatch.Brush(ch) : monoBrush;
-            var pen = new Pen(brush, 1.2);
-            pen.Freeze();
-            DrawHalf(dc, leftByCh[ch], bounds.Left, midX, laneMidY, laneHeight, pen);
-            DrawHalf(dc, rightByCh[ch], midX, bounds.Right, laneMidY, laneHeight, pen);
+            var channels = Math.Max(1, mixer.Channels);
+            var laneHeight = bounds.Height / channels;
+            for (var ch = 0; ch < channels; ch++)
+            {
+                var laneMidY = bounds.Top + ch * laneHeight + laneHeight * 0.5;
+                DrawZeroLine(dc, bounds.Left, bounds.Right, laneMidY);
+            }
+
+            for (var slot = 0; slot < LayerMusicMixer.MaxSlots; slot++)
+            {
+                if (!mixer.TryGetSlot(slot, out var doc, out _, out _, out _, out _) || doc is null)
+                {
+                    continue;
+                }
+
+                var slotIndex = slot;
+                LoopCrossfade.BuildSplicePreviewChannels(
+                    (frame, dest) => mixer.ReadSlotFrameOffline(slotIndex, frame, dest),
+                    channels,
+                    sourceFrames,
+                    _state,
+                    half,
+                    _panLeftFrames,
+                    _panRightFrames,
+                    out var leftByCh,
+                    out var rightByCh);
+
+                // F3 レーン番号バッジ／レーン波形と同じ ChannelSwatch 色で重ね描きする。
+                var pen = new Pen(ChannelSwatch.Brush(slot), 1.2);
+                pen.Freeze();
+                for (var ch = 0; ch < channels; ch++)
+                {
+                    var laneMidY = bounds.Top + ch * laneHeight + laneHeight * 0.5;
+                    DrawHalf(dc, leftByCh[ch], bounds.Left, midX, laneMidY, laneHeight, pen);
+                    DrawHalf(dc, rightByCh[ch], midX, bounds.Right, laneMidY, laneHeight, pen);
+                }
+            }
+        }
+        else
+        {
+            var channels = Math.Max(1, _document!.Channels);
+            LoopCrossfade.BuildSplicePreviewChannels(
+                _document.Interleaved,
+                channels,
+                sourceFrames,
+                _state,
+                half,
+                _panLeftFrames,
+                _panRightFrames,
+                out var leftByCh,
+                out var rightByCh);
+
+            // 3ch 以上だけチャンネル色。モノ／ステレオは WaveFill 一色（本体波形と同じ）。
+            // レーン間ギャップなし・各レーン高さフルで振幅を描く（上下余白なし）。
+            var tintLanes = ChannelColors.UsesLaneTint(channels);
+            var monoBrush = WpfControlHelpers.FrozenBrush(Theme.Get("WaveFillBrush"));
+            var laneHeight = bounds.Height / channels;
+            for (var ch = 0; ch < channels; ch++)
+            {
+                var laneTop = bounds.Top + ch * laneHeight;
+                var laneMidY = laneTop + laneHeight * 0.5;
+                DrawZeroLine(dc, bounds.Left, bounds.Right, laneMidY);
+                var brush = tintLanes ? ChannelSwatch.Brush(ch) : monoBrush;
+                var pen = new Pen(brush, 1.2);
+                pen.Freeze();
+                DrawHalf(dc, leftByCh[ch], bounds.Left, midX, laneMidY, laneHeight, pen);
+                DrawHalf(dc, rightByCh[ch], midX, bounds.Right, laneMidY, laneHeight, pen);
+            }
         }
 
         DrawSeamLine(dc, bounds, midX);

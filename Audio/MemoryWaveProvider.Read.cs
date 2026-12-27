@@ -1746,6 +1746,35 @@ internal sealed partial class PlaybackSampleProvider
         var frame = (long)Math.Floor(sourceFrame);
         if (_layerMixer is { } layers)
         {
+            var layerFrames = layers.TimelineFrames;
+            if (_loopFadePreview is { } layerPreview
+                && layerPreview.TryCrossfadeMix(
+                    frame,
+                    out var layerOutFrame,
+                    out var layerInFrame,
+                    out var layerOutGain,
+                    out var layerInGain)
+                && layerOutFrame >= 0
+                && layerInFrame >= 0
+                && layerOutFrame < layerFrames
+                && layerInFrame < layerFrames)
+            {
+                var frac = sourceFrame - frame;
+                Span<float> outSide = stackalloc float[ChannelLayout.MaxChannels];
+                Span<float> inSide = stackalloc float[ChannelLayout.MaxChannels];
+                var n = Math.Min(srcCh, ChannelLayout.MaxChannels);
+                var outDest = outSide[..n];
+                var inDest = inSide[..n];
+                layers.MixFrameInterpolated(layerOutFrame + frac, outDest);
+                layers.MixFrameInterpolated(layerInFrame + frac, inDest);
+                for (var ch = 0; ch < n; ch++)
+                {
+                    dest[ch] = outDest[ch] * layerOutGain + inDest[ch] * layerInGain;
+                }
+
+                return;
+            }
+
             // ホスト無音バッファではなくレイヤー加算。可変速スクラブ等で端数が出るときは線形補間。
             layers.MixFrameInterpolated(sourceFrame, dest[..srcCh]);
             return;
@@ -2124,6 +2153,50 @@ internal sealed partial class PlaybackSampleProvider
         long sourceFrame)
     {
         var gain = ResolveFrameGain(sourceFrame);
+        if (_layerMixer is { } layers)
+        {
+            var layerFrames = layers.TimelineFrames;
+            if (_loopFadePreview is { } layerPreview
+                && layerPreview.TryCrossfadeMix(
+                    sourceFrame,
+                    out var layerEndFrame,
+                    out var layerStartFrame,
+                    out var layerOutGain,
+                    out var layerInGain)
+                && layerEndFrame >= 0
+                && layerStartFrame >= 0
+                && layerEndFrame < layerFrames
+                && layerStartFrame < layerFrames)
+            {
+                EnsureFadeMixScratch(srcCh);
+                var dest = _fadeMixScratch.AsSpan(0, srcCh);
+                Span<float> outSide = stackalloc float[ChannelLayout.MaxChannels];
+                Span<float> inSide = stackalloc float[ChannelLayout.MaxChannels];
+                var n = Math.Min(srcCh, ChannelLayout.MaxChannels);
+                var outDest = outSide[..n];
+                var inDest = inSide[..n];
+                layers.MixFrame(layerEndFrame, outDest);
+                layers.MixFrame(layerStartFrame, inDest);
+                for (var ch = 0; ch < n; ch++)
+                {
+                    dest[ch] = outDest[ch] * layerOutGain + inDest[ch] * layerInGain;
+                }
+
+                EmitFrame(buffer, offset, writtenFrames, outCh, dest, gain, sourceFrame);
+                return;
+            }
+
+            if (_layerMixScratch.Length < srcCh)
+            {
+                _layerMixScratch = new float[srcCh];
+            }
+
+            var mixed = _layerMixScratch.AsSpan(0, srcCh);
+            layers.MixFrame(sourceFrame, mixed);
+            EmitFrame(buffer, offset, writtenFrames, outCh, mixed, gain, sourceFrame);
+            return;
+        }
+
         if (_loopFadePreview is { } preview
             && preview.TryCrossfadeMix(
                 sourceFrame,
@@ -2146,19 +2219,6 @@ internal sealed partial class PlaybackSampleProvider
             }
 
             EmitFrame(buffer, offset, writtenFrames, outCh, dest, gain, sourceFrame);
-            return;
-        }
-
-        if (_layerMixer is { } layers)
-        {
-            if (_layerMixScratch.Length < srcCh)
-            {
-                _layerMixScratch = new float[srcCh];
-            }
-
-            var mixed = _layerMixScratch.AsSpan(0, srcCh);
-            layers.MixFrame(sourceFrame, mixed);
-            EmitFrame(buffer, offset, writtenFrames, outCh, mixed, gain, sourceFrame);
             return;
         }
 

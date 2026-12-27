@@ -352,7 +352,7 @@ internal sealed partial class WaveformView : Grid
     private readonly Dictionary<(WaveSelection Range, long Frame), Rect> _regionFlagLayout = [];
     private readonly Dictionary<long, Rect> _markerFlagLayout = [];
     private readonly Dictionary<bool, Rect> _playerAbFlagLayout = [];
-    private readonly Dictionary<(string Text, string BrushKey), FormattedText> _markerCommentLabelCache = new();
+    private readonly Dictionary<(string Text, bool Selected), FormattedText> _markerCommentLabelCache = new();
     private readonly Dictionary<(string Text, string Brush), FormattedText> _abFlagLabelCache = new();
     private double _timeLabelPixelsPerDip;
     private float[] _columnMins = [];
@@ -5416,7 +5416,7 @@ internal sealed partial class WaveformView : Grid
     private static double MeasureDbLabelWidth(double pixelsPerDip) =>
         WpfControlHelpers.MonoRegularText("-12", 9, Brushes.Transparent, pixelsPerDip).Width;
 
-    private bool ShouldDrawSamplePoints(int count, double width) =>
+    internal static bool ShouldDrawSamplePoints(int count, double width) =>
         count > 0
         && count <= Math.Min(SamplePointMaxVisibleFrames, width);
 
@@ -7997,7 +7997,6 @@ internal sealed partial class WaveformView : Grid
         _commentEditFrame = -1;
         _commentEditRegion = region;
         _commentEditor.Text = _document.RegionName(region);
-        SyncMarkerCommentEditorRoleFore(_commentEditor);
         PlaceRegionNameEditor(region);
         _commentEditor.Visibility = Visibility.Visible;
         _commentEditor.Focus();
@@ -8041,7 +8040,6 @@ internal sealed partial class WaveformView : Grid
         _commentEditFrame = marker.Frame;
         _commentEditRegion = WaveSelection.Empty;
         _commentEditor.Text = marker.Comment ?? string.Empty;
-        SyncMarkerCommentEditorRoleFore(_commentEditor);
         PlaceMarkerCommentEditor(marker);
         _commentEditor.Visibility = Visibility.Visible;
         _commentEditor.Focus();
@@ -8125,7 +8123,6 @@ internal sealed partial class WaveformView : Grid
         editor.SetResourceReference(Control.BackgroundProperty, "TimelineWellBackBrush");
         editor.SetResourceReference(Control.BorderBrushProperty, "MarkerBrush");
         editor.SetResourceReference(TextBox.CaretBrushProperty, "PrimaryForeBrush");
-        editor.TextChanged += (_, _) => SyncMarkerCommentEditorRoleFore(editor);
         editor.KeyDown += (_, e) =>
         {
             if (ImeComposition.IsComposing)
@@ -8219,8 +8216,7 @@ internal sealed partial class WaveformView : Grid
 
     private FormattedText GetMarkerCommentLabel(string text, double pixelsPerDip, bool selected)
     {
-        var brushKey = MarkerRolePaint.CommentForeBrushKey(text, selected);
-        var key = (text, brushKey);
+        var key = (text, selected);
         if (_markerCommentLabelCache.TryGetValue(key, out var cached))
         {
             return cached;
@@ -8232,7 +8228,7 @@ internal sealed partial class WaveformView : Grid
             FlowDirection.LeftToRight,
             new Typeface(new FontFamily("Consolas"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
             ChromeFontSize,
-            WpfControlHelpers.FrozenBrush(Theme.Get(brushKey)),
+            WpfControlHelpers.FrozenBrush(Theme.Get(MarkerRolePaint.CommentForeBrushKey(selected))),
             pixelsPerDip);
         if (_markerCommentLabelCache.Count >= TimeLabelCacheMax)
         {
@@ -8241,13 +8237,6 @@ internal sealed partial class WaveformView : Grid
 
         _markerCommentLabelCache[key] = formatted;
         return formatted;
-    }
-
-    private static void SyncMarkerCommentEditorRoleFore(TextBox editor)
-    {
-        var brushKey = MarkerRolePaint.CommentForeBrushKey(editor.Text);
-        editor.SetResourceReference(Control.ForegroundProperty, brushKey);
-        editor.SetResourceReference(TextBox.CaretBrushProperty, brushKey);
     }
 
     private Color MutedLabelColor() =>

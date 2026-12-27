@@ -1208,7 +1208,7 @@ public partial class MainWindow
                     : hasDoc
                         && document!.AllowsRegionsAndLoops
                         && (Waveform.HasSelectedRegions || document.Regions.Count > 0)),
-            HasSolo = (_activeSession?.SoloMask ?? 0) != 0,
+            HasSolo = layerMusic ? _layerMixer.HasAnySolo : (_activeSession?.SoloMask ?? 0) != 0,
             CenterLocked = !IsLibraryMaximized
                 && (layerMusic ? LayerMusicChecker.CenterLocked : Waveform.CenterLocked),
             SilentSkip = SilentSkipLatch.IsLatched,
@@ -1581,7 +1581,13 @@ public partial class MainWindow
 
     private void ClearChannelSolo()
     {
-        if (IsLayerMusicCheckerActive || _activeSession is null)
+        if (IsLayerMusicCheckerActive)
+        {
+            LayerMusicChecker.ClearSolo();
+            return;
+        }
+
+        if (_activeSession is null)
         {
             return;
         }

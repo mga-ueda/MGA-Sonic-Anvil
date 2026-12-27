@@ -529,6 +529,9 @@ internal static class DesignMetrics
     /// <summary>F3 Layer Music Checker の各レーン波形の最小高さ。</summary>
     public static double LayerMusicWaveStripMinHeight => From96(36);
 
+    /// <summary>F3 で他レーンを拡大している間の非拡大レーン上限高さ。</summary>
+    public static double LayerMusicCollapsedLaneHeight => From96(32);
+
     /// <summary>F3 レーン番号バッジの一辺。</summary>
     public static double LayerMusicLaneIndexSize => From96(22);
 

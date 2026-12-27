@@ -168,6 +168,8 @@ internal static partial class UiStrings
     public static string WaveMenuTileGrid => Get("上下左右に並べる(_3)", "Grid (_3)");
     public static string WaveMenuSoloNext => Get("次のチャンネルをソロ(_N)", "_Next Channel Solo");
     public static string WaveMenuSoloPrev => Get("前のチャンネルをソロ(_P)", "_Previous Channel Solo");
+    public static string WaveMenuLayerSoloNext => Get("次の波形をソロ(_N)", "_Next Waveform Solo");
+    public static string WaveMenuLayerSoloPrev => Get("前の波形をソロ(_P)", "_Previous Waveform Solo");
     public static string WaveMenuSoloClear => Get("ソロを解除(_E)", "Cl_ear Solo");
     public static string WaveMenuFocusTime => Get("時間へ移動(_G)", "Focus Time (_G)");
     public static string WaveMenuSilentSkip => Get("Silent Skip(_H)", "Silent Skip (_H)");

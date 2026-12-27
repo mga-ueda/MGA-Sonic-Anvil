@@ -15,12 +15,18 @@ internal static partial class ProcessEdits
     /// アンドゥ時に戻すサンプルループ。フェード調整中はドラフトを履歴なしで仮反映するため、
     /// 入場前のループを渡す（省略時は現在の <see cref="AudioDocument.SampleLoop"/>）。
     /// </param>
+    /// <param name="sharedLowerPeak">
+    /// 複数レーン一括焼き込み時の共通ピーク（1 より大で有効）。
+    /// <paramref name="lowerClippedCrossfade"/> が true のとき、個別ピークより大きい方を使って
+    /// 全レーンを同じ比率で下げ、レーン間の音量バランスを維持する。
+    /// </param>
     public static IEditCommand? ApplyLoopMix(
         AudioDocument document,
         CrossfadeEditState draft,
         bool lowerClippedCrossfade,
         out TabMerge.BounceClipInfo clip,
-        WaveSelection? sampleLoopBeforeForUndo = null)
+        WaveSelection? sampleLoopBeforeForUndo = null,
+        float sharedLowerPeak = 0f)
     {
         clip = default;
         if (document.FrameCount <= 0 || document.Channels < 1 || draft.LoopLength <= 0)
@@ -70,9 +76,19 @@ internal static partial class ProcessEdits
         }
 
         clip = MeasureCrossfadeBakeClip(work, channels, state);
-        if (lowerClippedCrossfade && clip.ExceedsFullScale)
+        var lowerTargetPeak = Math.Max(clip.Peak, sharedLowerPeak);
+        if (lowerClippedCrossfade && lowerTargetPeak > 1f)
         {
-            LowerEntireWaveform(work, clip.Peak);
+            if (sharedLowerPeak > 1f && sharedLowerPeak >= clip.Peak)
+            {
+                // 共通ピーク指定時は全レーンで厳密に同じ 1/peak 倍を適用してバランスを保つ。
+                ScaleEntireWaveformByPeak(work, sharedLowerPeak);
+            }
+            else
+            {
+                LowerEntireWaveform(work, clip.Peak);
+            }
+
             clip = MeasureCrossfadeBakeClip(work, channels, state);
         }
 
@@ -208,6 +224,20 @@ internal static partial class ProcessEdits
     private static void LowerEntireWaveform(float[] samples, float peak)
     {
         LowerSampleRange(samples, 0, samples.Length, peak);
+    }
+
+    private static void ScaleEntireWaveformByPeak(float[] samples, float peak)
+    {
+        if (samples.Length <= 0 || !(peak > 1f) || !float.IsFinite(peak))
+        {
+            return;
+        }
+
+        var scale = 1d / peak;
+        for (var i = 0; i < samples.Length; i++)
+        {
+            samples[i] = (float)(samples[i] * scale);
+        }
     }
 
     private static void AccumulatePeak(

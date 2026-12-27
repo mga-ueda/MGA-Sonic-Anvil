@@ -662,6 +662,8 @@ public partial class MainWindow
             return;
         }
 
+        CancelCrossfadeEditMode();
+
         var enter = _layerEnterSessions.Where(s => _sessions.Contains(s)).ToArray();
         _layerEnterSessions = enter;
         var docs = enter.Select(s => s.Document).Where(HasLayerMusicPcm).ToArray();
@@ -736,6 +738,7 @@ public partial class MainWindow
 
     private void LeaveLayerMusicChrome()
     {
+        CancelCrossfadeEditMode();
         CommitTimelineNudgeSession();
         StopMarkerNudge();
         LayerMusicChecker.AbandonScrub();
@@ -856,7 +859,7 @@ public partial class MainWindow
         Overview.SetPlayheadFrame(frame);
     }
 
-    /// <summary>破壊編集後にミックス尺とレーン波形／全体ビューを取り直す。</summary>
+    /// <summary>破壊編集／フォーマット変換後にミックス尺・レート・レーン波形／全体ビューを取り直す。</summary>
     private void RefreshLayerMusicAfterDestructiveEdit()
     {
         if (!IsLayerMusicCheckerActive)
@@ -866,14 +869,32 @@ public partial class MainWindow
 
         var playing = _player.IsPlaying;
         var frame = _player.CursorFrame;
+        var oldRate = _layerMixer.SampleRate;
+        var oldTimeline = _layerMixer.TimelineFrames;
         _layerMixer.RefreshBoundDocuments();
+        var newRate = _layerMixer.SampleRate;
+        var newTimeline = _layerMixer.TimelineFrames;
+        var rateChanged = oldRate > 0 && newRate > 0 && newRate != oldRate;
+        // リサンプル（ヘッダのみ変更ではない）で尺も変わったときは、再生位置・表示範囲・選択を同じ秒数位置へ追従する。
+        if (rateChanged && newTimeline != oldTimeline && oldTimeline > 0 && newTimeline > 0)
+        {
+            frame = FormatConvert.ScaleFrame(frame, oldRate, newRate, newTimeline);
+            LayerMusicChecker.ScaleViewForSampleRateChange(oldRate, newRate, newTimeline);
+        }
+
         // ズーム／表示位置／選択は残す（入場時の BindMixer だけ初期化する）。
         LayerMusicChecker.BindMixer(
             _layerMixer,
             _layerEnterSessions.Select(s => s.DisplayName).ToArray(),
             preserveView: true);
         BindLayerMusicOverview();
-        PrepareLayerMusicAt(Math.Clamp(frame, 0, Math.Max(0, _layerMixer.TimelineFrames - 1)));
+        var clamped = Math.Clamp(frame, 0, Math.Max(0, _layerMixer.TimelineFrames - 1));
+        if (rateChanged)
+        {
+            SyncVstInsertEngine();
+        }
+
+        PrepareLayerMusicAt(clamped);
         if (playing)
         {
             _player.Play();
@@ -881,9 +902,10 @@ public partial class MainWindow
         }
 
         SyncLayerMusicTimecode(
-            Math.Clamp(frame, 0, Math.Max(0, _layerMixer.TimelineFrames - 1)),
+            clamped,
             _layerMixer.TimelineFrames,
             Math.Max(1, _layerMixer.SampleRate));
+        RefreshStatus();
         RefreshTransportCommandsEnabled();
         // ノーマライズ等のあと、停止中ラウドネスをミックスから測り直す。
         ScheduleLayerMusicStoppedLoudness(immediate: true);
@@ -1037,7 +1059,8 @@ public partial class MainWindow
             loopConfirm: loopConfirm || _layerMusicLoopConfirm,
             out playRange,
             out loop,
-            out allowBeforeStart);
+            out allowBeforeStart,
+            crossfadeMode: IsCrossfadeEditMode);
     }
 
     private void PrepareLayerMusicAt(long startFrame, bool loopConfirm = false)
@@ -1050,6 +1073,7 @@ public partial class MainWindow
             loop,
             range.IsEmpty ? null : range,
             allowBeforePlayWindowStart: allowBefore);
+        ApplyFadeToolPlaybackLayers(range.IsEmpty ? null : range);
     }
 
     private void SeekLayerMusicToMarker(int direction)
@@ -1205,6 +1229,8 @@ public partial class MainWindow
             LayerMusicChecker.SlotStateChanged += LayerMusicChecker_SlotStateChanged;
             LayerMusicChecker.LaneVolumeChanged -= LayerMusicChecker_LaneVolumeChanged;
             LayerMusicChecker.LaneVolumeChanged += LayerMusicChecker_LaneVolumeChanged;
+            LayerMusicChecker.CrossfadeDraftChanged -= OnLayerMusicCrossfadeDraftChanged;
+            LayerMusicChecker.CrossfadeDraftChanged += OnLayerMusicCrossfadeDraftChanged;
             LayerMusicChecker.ApplySelectedTimelineDelta = ApplyLayerMusicTimelineRelativeDelta;
             LayerMusicChecker.ApplyTimelineDragDelta = ApplyLayerMusicTimelineDragDelta;
         }
@@ -1227,6 +1253,7 @@ public partial class MainWindow
             LayerMusicChecker.MarkerSelectionChanged -= LayerMusicChecker_MarkerSelectionChanged;
             LayerMusicChecker.SlotStateChanged -= LayerMusicChecker_SlotStateChanged;
             LayerMusicChecker.LaneVolumeChanged -= LayerMusicChecker_LaneVolumeChanged;
+            LayerMusicChecker.CrossfadeDraftChanged -= OnLayerMusicCrossfadeDraftChanged;
             LayerMusicChecker.ApplySelectedTimelineDelta = null;
             LayerMusicChecker.ApplyTimelineDragDelta = null;
         }
@@ -1258,6 +1285,13 @@ public partial class MainWindow
     private void LayerMusicChecker_LaneVolumeChanged(object? sender, EventArgs e)
     {
         RefreshTransportCommandsEnabled();
+        if (IsCrossfadeEditMode && _crossfadeLayerMode)
+        {
+            // Vol. ミックス基準の継ぎ目プレビューを即時更新（探索キャッシュも次回再生成）。
+            _crossfadeLayerMixCache = null;
+            _crossfadeWindow?.NotifyDocumentChanged();
+        }
+
         // Vol. は停止中ラウドネスに効く。連続操作向けに 1 秒待ってから測り直す。
         if (!_player.IsPlaying && !_player.IsScrubbing)
         {
@@ -1992,6 +2026,8 @@ public partial class MainWindow
         var hitRegion = LayerMusicChecker.RegionAt(frame);
         var hasRegions = AnyLayerMusicHasRegions();
         var allowsRegions = AnyLayerMusicAllowsRegions();
+        var canEdit = !IsCrossfadeEditMode;
+        var targets = ResolveLayerMusicEditTargets();
         var menu = new ContextMenu { Placement = PlacementMode.MousePoint };
         AddLayerMusicMenuItem(
             menu,
@@ -2005,10 +2041,11 @@ public partial class MainWindow
             enabled: hasSelection || hasLoop);
         AddLayerMusicMenuItem(menu, UiStrings.WaveMenuPreroll, StartLayerMusicPrerollPlayback, enabled: true);
         menu.Items.Add(new Separator());
-        AddLayerMusicMenuItem(menu, UiStrings.WaveMenuAddMarker, () => TryAddLayerMusicMarkerAt(frame), enabled: true);
-        var canRenameMarker = LayerMusicChecker.HasPreviewMarkerAt(frame)
-            || LayerMusicChecker.HasPreviewMarkerAt(LayerMusicChecker.PlayheadFrame)
-            || LayerMusicChecker.SelectedMarkerFrames.Count == 1;
+        AddLayerMusicMenuItem(menu, UiStrings.WaveMenuAddMarker, () => TryAddLayerMusicMarkerAt(frame), enabled: canEdit);
+        var canRenameMarker = canEdit
+            && (LayerMusicChecker.HasPreviewMarkerAt(frame)
+                || LayerMusicChecker.HasPreviewMarkerAt(LayerMusicChecker.PlayheadFrame)
+                || LayerMusicChecker.SelectedMarkerFrames.Count == 1);
         AddLayerMusicMenuItem(
             menu,
             UiStrings.WaveMenuRenameMarker,
@@ -2023,60 +2060,65 @@ public partial class MainWindow
                 RenameMarkerAtPosition();
             },
             enabled: canRenameMarker);
-        AddLayerMusicMenuItem(menu, UiStrings.WaveMenuDeleteMarkers, () => TryDeleteLayerMusicMarkerAt(frame), enabled: hasMarkers);
+        AddLayerMusicMenuItem(menu, UiStrings.WaveMenuDeleteMarkers, () => TryDeleteLayerMusicMarkerAt(frame), enabled: canEdit && hasMarkers);
         AddLayerMusicMenuItem(
             menu,
             UiStrings.WaveMenuDeleteAllMarkers,
             TryClearAllLayerMusicMarkers,
-            enabled: hasMarkers);
+            enabled: canEdit && hasMarkers);
         AddLayerMusicMenuItem(
             menu,
             UiStrings.WaveMenuSetLoop,
             TrySetOrClearLayerMusicSampleLoop,
-            enabled: hasSelection && !hasLoop);
+            enabled: canEdit && hasSelection && !hasLoop);
         AddLayerMusicMenuItem(
             menu,
             UiStrings.WaveMenuClearLoopItem,
             TryClearLayerMusicSampleLoop,
-            enabled: hasLoop);
+            enabled: canEdit && hasLoop);
+        AddLayerMusicMenuItem(
+            menu,
+            UiStrings.WaveMenuCrossfadeEdit,
+            () => TryEnterCrossfadeEditMode(),
+            enabled: canEdit && targets.Length > 0 && allowsRegions);
         menu.Items.Add(new Separator());
         AddLayerMusicMenuItem(
             menu,
             UiStrings.WaveMenuSetRegion,
             () => TrySetLayerMusicRegionFromSelection(quiet: false),
-            enabled: hasSelection && allowsRegions);
+            enabled: canEdit && hasSelection && allowsRegions);
         if (!hitRegion.IsEmpty)
         {
             AddLayerMusicMenuItem(
                 menu,
                 UiStrings.WaveMenuClearRegion,
                 () => TryClearLayerMusicRegion(hitRegion),
-                enabled: allowsRegions);
+                enabled: canEdit && allowsRegions);
             AddLayerMusicMenuItem(
                 menu,
                 UiStrings.WaveMenuRenameRegion,
                 () => TryRenameLayerMusicRegion(hitRegion),
-                enabled: allowsRegions);
+                enabled: canEdit && allowsRegions);
         }
 
         AddLayerMusicMenuItem(
             menu,
             UiStrings.WaveMenuDeleteRegions,
             TryDeleteLayerMusicSelectedRegions,
-            enabled: LayerMusicChecker.HasSelectedRegions);
+            enabled: canEdit && LayerMusicChecker.HasSelectedRegions);
         AddLayerMusicMenuItem(
             menu,
             UiStrings.WaveMenuDeleteAllRegions,
             ApplyDeleteAllRegions,
-            enabled: hasRegions);
+            enabled: canEdit && hasRegions);
         AddLayerMusicMenuItem(
             menu,
             UiStrings.WaveMenuExportByRegions,
             () => ExportBatchSeparated(TabExportSplit.Regions),
-            enabled: hasRegions);
+            enabled: canEdit && hasRegions);
         menu.Items.Add(new Separator());
-        var canUndo = AnySessionCanUndo(ResolveLayerMusicEditTargets());
-        var canRedo = AnySessionCanRedo(ResolveLayerMusicEditTargets());
+        var canUndo = canEdit && AnySessionCanUndo(targets);
+        var canRedo = canEdit && AnySessionCanRedo(targets);
         AddLayerMusicMenuItem(
             menu,
             UiStrings.WaveMenuUndo,
@@ -2683,9 +2725,14 @@ public partial class MainWindow
         return false;
     }
 
-    /// <summary>エディタの NudgeStepFrames 相当（全体表示の 1px）。</summary>
+    /// <summary>エディタの NudgeStepFrames 相当（サンプルポイント表示中は 1 フレーム、それ以外は 1px）。</summary>
     private long LayerMusicNudgeStepFrames()
     {
+        if (LayerMusicChecker.SamplePointsVisible)
+        {
+            return 1;
+        }
+
         var span = Math.Max(1d, LayerMusicChecker.ViewSpanFrames);
         var width = Math.Max(1d, LayerMusicChecker.WaveColumnActualWidth);
         return Math.Max(1L, (long)Math.Round(span / width));

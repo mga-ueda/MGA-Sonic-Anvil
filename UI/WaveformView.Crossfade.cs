@@ -755,7 +755,7 @@ internal sealed partial class WaveformView
         return buckets;
     }
 
-    private enum CrossfadeDragPart
+    internal enum CrossfadeDragPart
     {
         None,
         Start,

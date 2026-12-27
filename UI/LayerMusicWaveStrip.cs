@@ -3,6 +3,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using MgaSonicAnvil.Audio;
 using MgaSonicAnvil.Domain;
+using MgaSonicAnvil.Editing;
 
 namespace MgaSonicAnvil.UI;
 
@@ -45,9 +46,18 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
     private int _contentStamp;
     /// <summary>F3 スロット番号（0始まり）。レーン番号バッジと同じ ChannelSwatch。</summary>
     private int _laneIndex;
+    /// <summary>他レーン拡大中の縮小行向け。見た目だけ 1 段のモノラル表示に畳む。</summary>
+    private bool _compactMono;
     private int _waveBgra;
     private int _selectionWaveBgra;
     private int _selectionBackBgra;
+    private CrossfadeEditState? _crossfadeDraft;
+    private WriteableBitmap? _crossfadePreBitmap;
+    private WriteableBitmap? _crossfadePostBitmap;
+    private int _crossfadePreKey;
+    private int _crossfadePostKey;
+    private float[] _crossfadeScratchMins = [];
+    private float[] _crossfadeScratchMaxs = [];
 
     public LayerMusicWaveStrip()
     {
@@ -76,8 +86,28 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
             _waveOpacity = next;
             // 背景は不透明のまま、波形画素だけアルファを焼く（PushOpacity だと壁紙が透ける）。
             _waveDirty = true;
+            InvalidateCrossfadeOverlayCache();
             InvalidateVisual();
         }
+    }
+
+    /// <summary>見た目だけ 1 段のモノラル表示にしているか。</summary>
+    public bool CompactMono => _compactMono;
+
+    /// <summary>縮小表示中の見た目だけモノラル 1 段表示へ切り替える。</summary>
+    public void SetCompactMono(bool compactMono)
+    {
+        if (_compactMono == compactMono)
+        {
+            return;
+        }
+
+        _compactMono = compactMono;
+        MinHeight = compactMono ? 0 : DesignMetrics.LayerMusicWaveStripMinHeight;
+        _waveDirty = true;
+        _invertDirty = true;
+        InvalidateCrossfadeOverlayCache();
+        InvalidateVisual();
     }
 
     /// <summary>レーン番号色（サラウンド ChannelSwatch）を波形に使う。</summary>
@@ -107,6 +137,7 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         _peakWidth = 0;
         _peakSourceStamp = 0;
         _waveDirty = true;
+        InvalidateCrossfadeOverlayCache();
         InvalidateVisual();
     }
 
@@ -127,6 +158,7 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         _viewSpan = nextSpan;
         _peakWidth = 0;
         _waveDirty = true;
+        InvalidateCrossfadeOverlayCache();
         InvalidateVisual();
     }
 
@@ -140,6 +172,7 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
 
         _ampZoom = next;
         _waveDirty = true;
+        InvalidateCrossfadeOverlayCache();
         InvalidateVisual();
     }
 
@@ -179,7 +212,48 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         _waveBgra = 0;
         _zeroBgra = 0;
         _waveDirty = true;
+        InvalidateCrossfadeOverlayCache();
         InvalidateVisual();
+    }
+
+    public void SetCrossfadeDraft(CrossfadeEditState? draft, bool rebuildBase = true)
+    {
+        var wasActive = _crossfadeDraft is { IsActive: true };
+        var isActive = draft is { IsActive: true };
+        _crossfadeDraft = draft;
+        InvalidateCrossfadeOverlayCache();
+        if (rebuildBase || wasActive != isActive)
+        {
+            _waveDirty = true;
+        }
+
+        InvalidateVisual();
+    }
+
+    public void InvalidateCrossfadeWave(bool rebuildBase)
+    {
+        InvalidateCrossfadeOverlayCache();
+        if (rebuildBase)
+        {
+            _waveDirty = true;
+        }
+
+        InvalidateVisual();
+    }
+
+    public void ClearCrossfadeCaches()
+    {
+        InvalidateCrossfadeOverlayCache();
+        _crossfadePreBitmap = null;
+        _crossfadePostBitmap = null;
+        _crossfadeScratchMins = [];
+        _crossfadeScratchMaxs = [];
+    }
+
+    private void InvalidateCrossfadeOverlayCache()
+    {
+        _crossfadePreKey = 0;
+        _crossfadePostKey = 0;
     }
 
     public void RefreshIfSourceChanged()
@@ -234,6 +308,8 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
                 "SampleLoopWaveFillBrush");
         }
 
+        DrawCrossfadeBarBackgrounds(dc, bounds, _viewStart, viewSpan);
+
         MarkerRolePaint.DrawBackgrounds(
             dc,
             _sharedMarkers,
@@ -247,6 +323,8 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         {
             dc.DrawImage(_bitmap, bounds);
         }
+
+        DrawCrossfadeOverlaps(dc, bounds, _viewStart, viewSpan);
 
         EnsureInvertForSelection(bounds);
         DrawInvertedSelection(dc, bounds, viewSpan);
@@ -312,7 +390,9 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         var rangeFrames = Math.Max(1L, (long)Math.Round(ResolvedViewSpan));
         var hasPcm = _document is { Interleaved.Length: > 0 };
         var polylineZoom = WaveformView.IsPolylineZoom(rangeFrames, width);
-        var drawChannels = Math.Max(1, hasPcm ? Math.Max(1, _document!.Channels) : 1);
+        var drawChannels = _compactMono
+            ? 1
+            : Math.Max(1, hasPcm ? Math.Max(1, _document!.Channels) : 1);
         var laneGap = drawChannels > 1 ? 4d * dpi.DpiScaleY : 0d;
         var usable = height - laneGap * (drawChannels - 1);
         var laneHeight = Math.Max(1d, usable / drawChannels);
@@ -364,14 +444,16 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
                             ResolvedViewSpan,
                             laneHeight,
                             mid,
-                            waveBgra);
+                            waveBgra,
+                            dpi.DpiScaleX,
+                            mixMono: _compactMono);
                     }
                 }
                 else
                 {
                     // 包絡はピーク（なければ PCM）でエディタ同様に隣列をつなぐ。
                     EnsurePeaks(width, forceInterleaved: false);
-                    drawChannels = Math.Max(1, _drawChannels);
+                    drawChannels = _compactMono ? 1 : Math.Max(1, _drawChannels);
                     laneGap = drawChannels > 1 ? 4d * dpi.DpiScaleY : 0d;
                     usable = height - laneGap * (drawChannels - 1);
                     laneHeight = Math.Max(1d, usable / drawChannels);
@@ -380,6 +462,10 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
                     if (n > 0 && _mins.Length >= n * _peakChannels)
                     {
                         EnsureColumnEdges(n);
+                        var hasCrossfade = _crossfadeDraft is { IsActive: true } draft
+                            && (draft.PreCrossfadeFrames > 0 || draft.PostCrossfadeFrames > 0);
+                        var fade = hasCrossfade ? LoopFadePreview.From(_crossfadeDraft!) : default;
+                        var viewSpan = ResolvedViewSpan;
                         for (var ch = 0; ch < drawChannels; ch++)
                         {
                             var top = ch * (laneHeight + laneGap);
@@ -391,9 +477,42 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
                             var audio1 = Math.Clamp(_peakColumnStart + _peakColumnCount, audio0, n);
                             for (var x = audio0; x < audio1; x++)
                             {
-                                var index = x * _peakChannels + peakCh;
-                                var y1 = Math.Clamp(mid - _maxs[index] * amp, top, bottom - 1);
-                                var y2 = Math.Clamp(mid - _mins[index] * amp, top, bottom - 1);
+                                float maxSample;
+                                float minSample;
+                                if (_compactMono && _peakChannels > 1)
+                                {
+                                    var baseIdx = x * _peakChannels;
+                                    maxSample = _maxs[baseIdx];
+                                    minSample = _mins[baseIdx];
+                                    for (var c = 1; c < _peakChannels; c++)
+                                    {
+                                        if (_maxs[baseIdx + c] > maxSample)
+                                        {
+                                            maxSample = _maxs[baseIdx + c];
+                                        }
+
+                                        if (_mins[baseIdx + c] < minSample)
+                                        {
+                                            minSample = _mins[baseIdx + c];
+                                        }
+                                    }
+                                }
+                                else
+                                {
+                                    var index = x * _peakChannels + peakCh;
+                                    maxSample = _maxs[index];
+                                    minSample = _mins[index];
+                                }
+                                if (hasCrossfade)
+                                {
+                                    var frame = (long)Math.Floor(_viewStart + (x + 0.5) / width * viewSpan);
+                                    var gain = WaveformView.CrossfadeBaseFadeGainAt(frame, in fade);
+                                    maxSample *= gain;
+                                    minSample *= gain;
+                                }
+
+                                var y1 = Math.Clamp(mid - maxSample * amp, top, bottom - 1);
+                                var y2 = Math.Clamp(mid - minSample * amp, top, bottom - 1);
                                 if (y2 < y1)
                                 {
                                     (y1, y2) = (y2, y1);
@@ -459,7 +578,7 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         }
 
         var dpi = UiDpi.Get(this);
-        var channels = Math.Max(1, _drawChannels);
+        var channels = _compactMono ? 1 : Math.Max(1, _drawChannels);
         var laneGap = channels > 1 ? 4d * dpi.DpiScaleY : 0d;
         RebuildInvertBitmap(_bitmap.PixelWidth, _bitmap.PixelHeight, dpi, channels, laneGap, colStart, colEnd);
         _invertDirty = false;
@@ -494,7 +613,9 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         double span,
         double ampHeight,
         double mid,
-        int waveBgra)
+        int waveBgra,
+        double scaleX,
+        bool mixMono = false)
     {
         var document = _document;
         if (document is null || span <= 0 || width <= 0)
@@ -520,11 +641,49 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         }
 
         var amp = ampHeight * LayerMusicDbScale.WaveAmpFraction * _ampZoom;
+        var hasCrossfade = _crossfadeDraft is { IsActive: true } draft
+            && (draft.PreCrossfadeFrames > 0 || draft.PostCrossfadeFrames > 0);
+        var fade = hasCrossfade ? LoopFadePreview.From(_crossfadeDraft!) : default;
         var count = (int)(last - first + 1);
+        var safeScaleX = Math.Max(1d, scaleX);
+        var collectDots = WaveformView.ShouldDrawSamplePoints(count, width / safeScaleX);
+        var dotRadius = Math.Max(1, (int)Math.Round(WaveformView.SamplePointRadius * safeScaleX));
         int SampleY(float sample)
         {
             var y = (int)Math.Round(mid - sample * amp);
             return Math.Clamp(y, clipTop, clipBottom - 1);
+        }
+
+        bool TryReadSample(long frame, out float sample)
+        {
+            var baseOff = (int)frame * channels;
+            if (mixMono && channels > 1)
+            {
+                if (baseOff < 0 || baseOff + channels > samples.Length)
+                {
+                    sample = 0f;
+                    return false;
+                }
+
+                double sum = 0;
+                for (var c = 0; c < channels; c++)
+                {
+                    sum += samples[baseOff + c];
+                }
+
+                sample = (float)(sum / channels);
+                return true;
+            }
+
+            var off = baseOff + channel;
+            if ((uint)off >= (uint)samples.Length)
+            {
+                sample = 0f;
+                return false;
+            }
+
+            sample = samples[off];
+            return true;
         }
 
         double FrameToX(long frame) => (frame - start) / span * width;
@@ -532,11 +691,19 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         if (count == 1)
         {
             var x = (int)Math.Round(FrameToX(first));
-            var off = (int)first * channels + channel;
-            if ((uint)off < (uint)samples.Length)
+            if (TryReadSample(first, out var sample))
             {
-                var y = SampleY(samples[off]);
+                if (hasCrossfade)
+                {
+                    sample *= WaveformView.CrossfadeBaseFadeGainAt(first, in fade);
+                }
+
+                var y = SampleY(sample);
                 FillVLine(buffer, stride, width, clipTop, clipBottom, x, y - 3, y + 3, waveBgra);
+                if (collectDots)
+                {
+                    WaveformView.FillDot(buffer, stride, width, clipTop, clipBottom, x, y, dotRadius, waveBgra);
+                }
             }
 
             return;
@@ -548,14 +715,18 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         for (var i = 0; i < count; i++)
         {
             var frame = first + i;
-            var off = (int)frame * channels + channel;
-            if ((uint)off >= (uint)samples.Length)
+            if (!TryReadSample(frame, out var sample))
             {
                 break;
             }
 
+            if (hasCrossfade)
+            {
+                sample *= WaveformView.CrossfadeBaseFadeGainAt(frame, in fade);
+            }
+
             var x = (int)Math.Round(FrameToX(frame));
-            var y = SampleY(samples[off]);
+            var y = SampleY(sample);
             if (havePrev)
             {
                 DrawThickLine(buffer, stride, width, clipTop, clipBottom, prevX, prevY, x, y, waveBgra);
@@ -564,6 +735,10 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
             prevX = x;
             prevY = y;
             havePrev = true;
+            if (collectDots)
+            {
+                WaveformView.FillDot(buffer, stride, width, clipTop, clipBottom, x, y, dotRadius, waveBgra);
+            }
         }
     }
 
@@ -1053,6 +1228,417 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
             _document.SampleRevision,
             (int)_document.Peaks.FilledFrames,
             _document.Peaks.Channels);
+    }
+
+    private void DrawCrossfadeBarBackgrounds(DrawingContext dc, Rect wave, double viewStart, double viewSpan)
+    {
+        var draft = _crossfadeDraft;
+        if (draft is not { IsActive: true } || draft.LoopLength <= 0 || viewSpan <= 0)
+        {
+            return;
+        }
+
+        if (draft.PreCrossfadeFrames > 0)
+        {
+            DrawCrossfadeBackgroundWash(
+                dc, wave, viewStart, viewSpan, draft.PreBarRange, Theme.Get("CrossfadePreBrush"));
+        }
+
+        if (draft.PostCrossfadeFrames > 0)
+        {
+            DrawCrossfadeBackgroundWash(
+                dc, wave, viewStart, viewSpan, draft.PostBarRange, Theme.Get("CrossfadePostBrush"));
+        }
+    }
+
+    private static void DrawCrossfadeBackgroundWash(
+        DrawingContext dc,
+        Rect wave,
+        double viewStart,
+        double viewSpan,
+        WaveSelection range,
+        Color primary)
+    {
+        if (!MarkerRolePaint.TryGetVisibleRangeRect(range, wave, viewStart, viewSpan, out var bar))
+        {
+            return;
+        }
+
+        var wash = Color.FromArgb(0x55, primary.R, primary.G, primary.B);
+        dc.DrawRectangle(WpfControlHelpers.FrozenBrush(wash), null, bar);
+    }
+
+    private void DrawCrossfadeOverlaps(DrawingContext dc, Rect wave, double viewStart, double viewSpan)
+    {
+        var draft = _crossfadeDraft;
+        if (draft is not { IsActive: true } || _document is null || draft.LoopLength <= 0 || viewSpan <= 0)
+        {
+            return;
+        }
+
+        if (draft.PreCrossfadeFrames > 0)
+        {
+            DrawCrossfadeOverlapZone(
+                dc,
+                wave,
+                viewStart,
+                viewSpan,
+                draft.PreDrawStartFrame,
+                draft.PreCrossfadeFrames,
+                draft.PreFlagFrame,
+                Theme.Get("CrossfadePreBrush"),
+                draft.PreInShape,
+                isPre: true);
+        }
+
+        if (draft.PostCrossfadeFrames > 0)
+        {
+            DrawCrossfadeOverlapZone(
+                dc,
+                wave,
+                viewStart,
+                viewSpan,
+                draft.PostDrawStartFrame,
+                draft.PostCrossfadeFrames,
+                draft.StartFrame,
+                Theme.Get("CrossfadePostBrush"),
+                draft.PostOutShape,
+                isPre: false);
+        }
+    }
+
+    private void DrawCrossfadeOverlapZone(
+        DrawingContext dc,
+        Rect wave,
+        double viewStart,
+        double viewSpan,
+        long viewStartFrame,
+        long length,
+        long sourceStart,
+        Color color,
+        FadeShape overlayShape,
+        bool isPre)
+    {
+        if (_document is null || length <= 0 || wave.Width < 2 || wave.Height < 4)
+        {
+            return;
+        }
+
+        var x0Full = (viewStartFrame - viewStart) / viewSpan * wave.Width;
+        var x1Full = (viewStartFrame + length - viewStart) / viewSpan * wave.Width;
+        if (x1Full <= x0Full || x1Full < 0 || x0Full > wave.Width)
+        {
+            return;
+        }
+
+        var x0 = Math.Max(0, x0Full);
+        var x1 = Math.Min(wave.Width, x1Full);
+        if (x1 <= x0)
+        {
+            return;
+        }
+
+        var spanX = x1Full - x0Full;
+        var offset0 = Math.Clamp((long)Math.Floor((x0 - x0Full) / spanX * length), 0, length);
+        var offset1 = Math.Clamp((long)Math.Ceiling((x1 - x0Full) / spanX * length), offset0, length);
+        var visibleLen = offset1 - offset0;
+        if (visibleLen <= 0)
+        {
+            return;
+        }
+
+        var dpi = UiDpi.Get(this);
+        var pixelW = Math.Max(1, (int)Math.Ceiling((x1 - x0) * dpi.DpiScaleX));
+        var pixelH = Math.Max(1, (int)Math.Ceiling(wave.Height * dpi.DpiScaleY));
+        var fillBgra = ScaleAlpha(ToBgra(color), _waveOpacity);
+        var key = HashCode.Combine(
+            _document.SampleRevision,
+            viewStartFrame,
+            length,
+            sourceStart,
+            offset0,
+            offset1,
+            HashCode.Combine(
+                pixelW,
+                pixelH,
+                (int)overlayShape,
+                fillBgra,
+                _compactMono,
+                BitConverter.DoubleToInt64Bits(_ampZoom)));
+
+        ref var cachedBitmap = ref (isPre ? ref _crossfadePreBitmap : ref _crossfadePostBitmap);
+        ref var cachedKey = ref (isPre ? ref _crossfadePreKey : ref _crossfadePostKey);
+        if (cachedBitmap is null
+            || cachedBitmap.PixelWidth != pixelW
+            || cachedBitmap.PixelHeight != pixelH
+            || cachedKey != key)
+        {
+            if (cachedBitmap is null
+                || cachedBitmap.PixelWidth != pixelW
+                || cachedBitmap.PixelHeight != pixelH)
+            {
+                cachedBitmap = new WriteableBitmap(
+                    pixelW,
+                    pixelH,
+                    dpi.PixelsPerInchX,
+                    dpi.PixelsPerInchY,
+                    PixelFormats.Bgra32,
+                    null);
+            }
+
+            RasterCrossfadeOverlapBitmap(
+                cachedBitmap,
+                pixelW,
+                pixelH,
+                dpi,
+                length,
+                sourceStart,
+                offset0,
+                offset1,
+                overlayShape,
+                isPre,
+                fillBgra);
+            cachedKey = key;
+        }
+
+        dc.DrawImage(cachedBitmap, new Rect(x0, wave.Top, x1 - x0, wave.Height));
+    }
+
+    private void RasterCrossfadeOverlapBitmap(
+        WriteableBitmap bitmap,
+        int width,
+        int height,
+        DpiScale dpi,
+        long totalLength,
+        long sourceStart,
+        long offset0,
+        long offset1,
+        FadeShape overlayShape,
+        bool isPre,
+        int fillBgra)
+    {
+        var document = _document!;
+        var channels = Math.Max(1, document.Channels);
+        var drawChannels = _compactMono ? 1 : channels;
+        var visibleLen = Math.Max(1L, offset1 - offset0);
+        var hasPcm = document.Interleaved.Length >= channels;
+        var polyline = hasPcm && WaveformView.IsPolylineZoom(visibleLen, width);
+        var laneGap = drawChannels > 1 ? 4d * dpi.DpiScaleY : 0d;
+        var usable = height - laneGap * (drawChannels - 1);
+        var laneHeight = Math.Max(1d, usable / drawChannels);
+        var fadeIn = isPre;
+
+        bitmap.Lock();
+        try
+        {
+            unsafe
+            {
+                var buffer = (int*)bitmap.BackBuffer;
+                var stride = bitmap.BackBufferStride / 4;
+                new Span<int>(buffer, stride * height).Clear();
+
+                if (polyline)
+                {
+                    var samples = document.Interleaved;
+                    var frameCount = document.FrameCount;
+                    var safeScaleX = Math.Max(1d, dpi.DpiScaleX);
+                    var dotCount = (int)Math.Min(int.MaxValue, visibleLen);
+                    var collectDots = WaveformView.ShouldDrawSamplePoints(dotCount, width / safeScaleX);
+                    var dotRadius = Math.Max(1, (int)Math.Round(WaveformView.SamplePointRadius * safeScaleX));
+                    for (var ch = 0; ch < drawChannels; ch++)
+                    {
+                        var top = ch * (laneHeight + laneGap);
+                        var mid = top + laneHeight * 0.5;
+                        var amp = laneHeight * LayerMusicDbScale.WaveAmpFraction * _ampZoom;
+                        var clipTop = Math.Max(0, (int)Math.Floor(top));
+                        var clipBottom = Math.Min(height, (int)Math.Ceiling(top + laneHeight));
+                        if (clipBottom <= clipTop)
+                        {
+                            continue;
+                        }
+
+                        var prevX = 0;
+                        var prevY = 0;
+                        var havePrev = false;
+                        for (var i = 0L; i < visibleLen; i++)
+                        {
+                            var rel = offset0 + i;
+                            var srcFrame = sourceStart + rel;
+                            if (srcFrame < 0 || srcFrame >= frameCount)
+                            {
+                                havePrev = false;
+                                continue;
+                            }
+
+                            var baseOff = (int)srcFrame * channels;
+                            float sample;
+                            if (_compactMono && channels > 1)
+                            {
+                                if (baseOff < 0 || baseOff + channels > samples.Length)
+                                {
+                                    break;
+                                }
+
+                                double sum = 0;
+                                for (var c = 0; c < channels; c++)
+                                {
+                                    sum += samples[baseOff + c];
+                                }
+
+                                sample = (float)(sum / channels);
+                            }
+                            else
+                            {
+                                var off = baseOff + ch;
+                                if ((uint)off >= (uint)samples.Length)
+                                {
+                                    break;
+                                }
+
+                                sample = samples[off];
+                            }
+
+                            var gain = FadeCurves.GainAtFrame(overlayShape, fadeIn, rel, 0, totalLength);
+                            var y = Math.Clamp((int)Math.Round(mid - sample * gain * amp), clipTop, clipBottom - 1);
+                            var x = visibleLen <= 1
+                                ? width / 2
+                                : (int)Math.Round(i / (double)(visibleLen - 1) * (width - 1));
+                            if (havePrev)
+                            {
+                                DrawThickLine(buffer, stride, width, clipTop, clipBottom, prevX, prevY, x, y, fillBgra);
+                            }
+                            else if (visibleLen == 1)
+                            {
+                                FillVLine(buffer, stride, width, clipTop, clipBottom, x, y - 3, y + 3, fillBgra);
+                            }
+
+                            prevX = x;
+                            prevY = y;
+                            havePrev = true;
+                            if (collectDots)
+                            {
+                                WaveformView.FillDot(buffer, stride, width, clipTop, clipBottom, x, y, dotRadius, fillBgra);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    var src0 = Math.Clamp(sourceStart + offset0, 0, document.FrameCount);
+                    var src1 = Math.Clamp(sourceStart + offset1, src0, document.FrameCount);
+                    if (src1 > src0)
+                    {
+                        var peakCh = document.Peaks.IsEmpty ? channels : Math.Max(1, document.Peaks.Channels);
+                        var usePeaks = !document.Peaks.IsEmpty && peakCh == channels;
+                        var cols = Math.Max(1, width);
+                        WaveformRasterPeaks.EnsureBufferSize(cols, channels, ref _crossfadeScratchMins, ref _crossfadeScratchMaxs);
+                        Array.Clear(_crossfadeScratchMins, 0, cols * channels);
+                        Array.Clear(_crossfadeScratchMaxs, 0, cols * channels);
+                        var count = usePeaks
+                            ? document.Peaks.ReadRangePacked(src0, src1, cols, _crossfadeScratchMins, _crossfadeScratchMaxs)
+                            : 0;
+                        if (count <= 0 && hasPcm)
+                        {
+                            WaveformRasterPeaks.FillFromInterleaved(
+                                document.Interleaved,
+                                channels,
+                                src0,
+                                src1,
+                                cols,
+                                _crossfadeScratchMins,
+                                _crossfadeScratchMaxs);
+                            count = cols;
+                        }
+
+                        var n = Math.Min(count, width);
+                        if (n > 0)
+                        {
+                            EnsureColumnEdges(n);
+                            var connect = WaveformView.ShouldConnectEnvelopeNeighbors(visibleLen, width);
+                            for (var ch = 0; ch < drawChannels; ch++)
+                            {
+                                var top = ch * (laneHeight + laneGap);
+                                var mid = top + laneHeight * 0.5;
+                                var amp = laneHeight * LayerMusicDbScale.WaveAmpFraction * _ampZoom;
+                                var bottom = top + laneHeight;
+                                for (var x = 0; x < n; x++)
+                                {
+                                    var rel = offset0 + (long)Math.Floor((x + 0.5) / n * visibleLen);
+                                    var gain = FadeCurves.GainAtFrame(overlayShape, fadeIn, rel, 0, totalLength);
+                                    float maxVal;
+                                    float minVal;
+                                    if (_compactMono && channels > 1)
+                                    {
+                                        var baseIdx = x * channels;
+                                        maxVal = _crossfadeScratchMaxs[baseIdx];
+                                        minVal = _crossfadeScratchMins[baseIdx];
+                                        for (var c = 1; c < channels; c++)
+                                        {
+                                            if (_crossfadeScratchMaxs[baseIdx + c] > maxVal)
+                                            {
+                                                maxVal = _crossfadeScratchMaxs[baseIdx + c];
+                                            }
+
+                                            if (_crossfadeScratchMins[baseIdx + c] < minVal)
+                                            {
+                                                minVal = _crossfadeScratchMins[baseIdx + c];
+                                            }
+                                        }
+                                    }
+                                    else
+                                    {
+                                        var idx = x * channels + ch;
+                                        maxVal = _crossfadeScratchMaxs[idx];
+                                        minVal = _crossfadeScratchMins[idx];
+                                    }
+
+                                    var y1 = Math.Clamp(mid - maxVal * gain * amp, top, bottom - 1);
+                                    var y2 = Math.Clamp(mid - minVal * gain * amp, top, bottom - 1);
+                                    if (y2 < y1)
+                                    {
+                                        (y1, y2) = (y2, y1);
+                                    }
+
+                                    if (y2 - y1 < 1)
+                                    {
+                                        y2 = y1 + 1;
+                                    }
+
+                                    _columnYHi[x] = (int)Math.Floor(y1);
+                                    _columnYLo[x] = (int)Math.Ceiling(y2);
+                                }
+
+                                for (var x = 0; x < n; x++)
+                                {
+                                    var hi = _columnYHi[x];
+                                    var lo = _columnYLo[x];
+                                    if (connect && x + 1 < n)
+                                    {
+                                        hi = Math.Min(hi, _columnYHi[x + 1]);
+                                        lo = Math.Max(lo, _columnYLo[x + 1]);
+                                    }
+
+                                    hi = Math.Clamp(hi, 0, height - 1);
+                                    lo = Math.Clamp(lo, hi, height - 1);
+                                    var p = buffer + hi * stride + x;
+                                    for (var y = hi; y <= lo; y++)
+                                    {
+                                        *p = fillBgra;
+                                        p += stride;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            bitmap.AddDirtyRect(new Int32Rect(0, 0, width, height));
+        }
+        finally
+        {
+            bitmap.Unlock();
+        }
     }
 
     private static int ToBgra(Color color) =>

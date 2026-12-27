@@ -1039,6 +1039,12 @@ internal sealed class AppSettings
         copy.ShowStatusBar ??= defaults.ShowStatusBar;
         // ライブラリ列は設定に出さないため、常にスロット既定へ寄せる。
         copy.ShowLibraryAndFavorites = defaults.ShowLibraryAndFavorites;
+        // F3 は設定画面にプリセット編集を持たないため、旧 settings.json の "Off" が残っていても既定トグルを使う。
+        if (slot == WindowLayoutSlot.F3)
+        {
+            copy.FullscreenMode = defaults.FullscreenMode;
+            copy.FullscreenToggleStartsOn = defaults.FullscreenToggleStartsOn;
+        }
 
         return copy;
     }

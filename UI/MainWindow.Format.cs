@@ -59,6 +59,12 @@ public partial class MainWindow
             Activate();
         }
 
+        if (IsLayerMusicCheckerActive)
+        {
+            LayerMusicChecker.Focus();
+            return;
+        }
+
         Waveform.Focus();
     }
 
@@ -148,7 +154,7 @@ public partial class MainWindow
 
         // 複数ファイル編集ではお試し視聴のみオミット（適用は一括、サイズ見積もりはアクティブのまま）。
         var batch = HasBatchEditTargets;
-        var document = _document ?? ResolveBatchEditTargets().FirstOrDefault()?.Document;
+        var document = ResolveFormatConvertReferenceDocument();
         if (document is null)
         {
             OwnerCenteredMessageBox.Show(this, UiStrings.ErrorNoDocument, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
@@ -201,7 +207,7 @@ public partial class MainWindow
         }
 
         var batch = HasBatchEditTargets;
-        var document = _document ?? ResolveBatchEditTargets().FirstOrDefault()?.Document;
+        var document = ResolveFormatConvertReferenceDocument();
         if (document is null)
         {
             OwnerCenteredMessageBox.Show(this, UiStrings.ErrorNoDocument, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
@@ -474,7 +480,12 @@ public partial class MainWindow
 
         if (key == Key.C && modifiers == ModifierKeys.None)
         {
-            PromptFormatConvert(FormatConvertKind.Channels);
+            if (!(IsLayerMusicCheckerActive
+                    && EditorModeCapabilities.BlocksLayerMusicShortcut(key, modifiers)))
+            {
+                PromptFormatConvert(FormatConvertKind.Channels);
+            }
+
             return true;
         }
 
@@ -806,9 +817,23 @@ public partial class MainWindow
         _formatPreview.PreviewSampleRate = 0;
     }
 
+    /// <summary>フォーマット変換ダイアログの初期値／見積もりに使う代表ドキュメント。</summary>
+    private AudioDocument? ResolveFormatConvertReferenceDocument()
+    {
+        if (IsLayerMusicCheckerActive)
+        {
+            return ResolveLayerMusicHistorySession()?.Document
+                ?? ResolveBatchEditTargets().FirstOrDefault()?.Document
+                ?? _document;
+        }
+
+        return _document ?? ResolveBatchEditTargets().FirstOrDefault()?.Document;
+    }
+
     private void RebindOriginalDocument()
     {
-        if (_document is null)
+        // F3 は _layerMixer が再生エンジンへ載っているため単体 _document へ戻さない。
+        if (IsLayerMusicCheckerActive || _document is null)
         {
             return;
         }

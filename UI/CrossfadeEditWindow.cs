@@ -375,7 +375,15 @@ internal sealed class CrossfadeEditWindow : Window
 
     public void SetDocument(AudioDocument? document)
     {
+        _splice.LayerMixer = null;
         _splice.Document = document;
+        _splice.InvalidateVisual();
+    }
+
+    public void SetLayerMixer(LayerMusicMixer? mixer)
+    {
+        _splice.Document = null;
+        _splice.LayerMixer = mixer;
         _splice.InvalidateVisual();
     }
 
@@ -672,8 +680,11 @@ internal sealed class CrossfadeEditWindow : Window
 
     private bool ShowSamples => _showSamples;
 
-    private int CurrentSampleRate =>
-        Math.Max(1, _splice.Document?.SampleRate ?? 48_000);
+    private int CurrentSampleRate => _splice.SourceSampleRate;
+
+    private long CurrentFrameCount => _splice.SourceFrameCount;
+
+    private bool HasAudioSource => _splice.HasSource;
 
     private void RefreshUnitToggle()
     {
@@ -1297,7 +1308,7 @@ internal sealed class CrossfadeEditWindow : Window
     private bool CanNudgeValueBox(TextBox box, bool requireFocus) =>
         !_syncing
         && _state is not null
-        && _splice.Document is not null
+        && HasAudioSource
         && (!requireFocus || box.IsKeyboardFocusWithin);
 
     private bool TryNudgeValueBox(
@@ -1326,7 +1337,7 @@ internal sealed class CrossfadeEditWindow : Window
 
         var step = StatusTimeEdit.NudgeStep(ShowSamples, CurrentSampleRate, modifiers);
         _state!.Focus = focus;
-        _state.Nudge(focus, direction * step, _splice.Document!.FrameCount);
+        _state.Nudge(focus, direction * step, CurrentFrameCount);
         SyncFromState();
         NotifyDraftChanged(debounceWave: true, focus);
         return true;
@@ -1352,9 +1363,9 @@ internal sealed class CrossfadeEditWindow : Window
         _state.TruncateOutside = value;
         AppStorage.Settings.FadeToolTruncateOutside = value;
         AppStorage.Save();
-        if (_splice.Document is not null)
+        if (HasAudioSource)
         {
-            _state.Clamp(_splice.Document.FrameCount);
+            _state.Clamp(CurrentFrameCount);
         }
 
         NotifyDraftChanged();
@@ -1370,9 +1381,9 @@ internal sealed class CrossfadeEditWindow : Window
         _state.DeleteAfterLoop = value;
         AppStorage.Settings.FadeToolDeleteAfterLoop = value;
         AppStorage.Save();
-        if (_splice.Document is not null)
+        if (HasAudioSource)
         {
-            _state.Clamp(_splice.Document.FrameCount);
+            _state.Clamp(CurrentFrameCount);
         }
 
         NotifyDraftChanged();
@@ -1388,9 +1399,9 @@ internal sealed class CrossfadeEditWindow : Window
         _state.AlignLoopEndsToTwentyEight = value;
         AppStorage.Settings.FadeToolAlignLoopEndsToTwentyEight = value;
         AppStorage.Save();
-        if (_splice.Document is not null)
+        if (HasAudioSource)
         {
-            _state.Clamp(_splice.Document.FrameCount);
+            _state.Clamp(CurrentFrameCount);
         }
 
         SyncFromState();
@@ -1440,12 +1451,12 @@ internal sealed class CrossfadeEditWindow : Window
         bool notify,
         bool debounceWave)
     {
-        if (_syncing || _state is null || _splice.Document is null)
+        if (_syncing || _state is null || !HasAudioSource)
         {
             return false;
         }
 
-        var frames = _splice.Document.FrameCount;
+        var frames = CurrentFrameCount;
         var raw = box.Text;
         var dbIdx = raw.IndexOf('(');
         if (dbIdx >= 0)

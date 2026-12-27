@@ -196,7 +196,8 @@ internal sealed class WindowLayoutPreset
         {
             WindowLayoutSlot.F3 => new WindowLayoutPreset
             {
-                FullscreenMode = "Off",
+                FullscreenMode = "Toggle",
+                FullscreenToggleStartsOn = true,
                 ShowLibraryAndFavorites = false,
                 ShowWaveform = false,
                 ShowAnalyzerArea = true,
@@ -302,7 +303,8 @@ internal static class WindowLayoutPresetLogic
     public static string PlacementKindName(WindowLayoutSlot slot, bool fullscreenOn) =>
         (slot, fullscreenOn) switch
         {
-            (WindowLayoutSlot.F3, _) => "Player",
+            (WindowLayoutSlot.F3, true) => "AnalyzerFullscreen",
+            (WindowLayoutSlot.F3, false) => "Player",
             (WindowLayoutSlot.F9, true) => "WaveformFullscreen",
             (WindowLayoutSlot.F9, false) => "MinimalPlayer",
             (WindowLayoutSlot.F10, true) => "AnalyzerFullscreen",

@@ -142,21 +142,9 @@ internal static class MarkerRolePaint
         return true;
     }
 
-    /// <summary>コメント／リージョン名の前景ブラシキー。役割なしは null。</summary>
-    public static string? ForeBrushKeyOf(MarkerRole role) =>
-        role switch
-        {
-            MarkerRole.Anacrusis => "MarkerRoleForeAnacrusisBrush",
-            MarkerRole.Loop => "MarkerRoleForeLoopBrush",
-            MarkerRole.Exit => "MarkerRoleForeExitBrush",
-            MarkerRole.Remove => "MarkerRoleForeExcludedBrush",
-            _ => null,
-        };
-
-    /// <summary>-A/-L/-E/-R は役割色。無ければ選択シアン／通常前景。</summary>
-    public static string CommentForeBrushKey(string? text, bool selected = false) =>
-        ForeBrushKeyOf(MarkerRoles.FromComment(text))
-        ?? (selected ? "AccentCyanBrush" : "PrimaryForeBrush");
+    /// <summary>コメント／リージョン名の前景ブラシキー。役割にかかわらず選択シアン／通常前景。</summary>
+    public static string CommentForeBrushKey(bool selected = false) =>
+        selected ? "AccentCyanBrush" : "PrimaryForeBrush";
 
     private static Brush BrushOf(MarkerRole role) =>
         WpfControlHelpers.FrozenBrush(Theme.Get(role switch

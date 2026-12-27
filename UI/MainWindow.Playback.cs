@@ -1526,6 +1526,23 @@ public partial class MainWindow
 
     private void SyncPlayWindowFromDocument()
     {
+        if (IsLayerMusicCheckerActive)
+        {
+            if (_player.HasLayerMixer)
+            {
+                ResolveLayerMusicPlayWindow(out var layerRange, out var layerLoop, out _);
+                var window = layerRange.IsEmpty ? null : (WaveSelection?)layerRange;
+                _player.SetPlayWindow(window, layerLoop);
+                ApplyFadeToolPlaybackLayers(window);
+            }
+            else
+            {
+                ApplyFadeToolPlaybackLayers(null);
+            }
+
+            return;
+        }
+
         if (_document is null)
         {
             return;
@@ -1679,19 +1696,25 @@ public partial class MainWindow
     /// </summary>
     private void ApplyFadeToolPlaybackLayers(WaveSelection? playRange)
     {
-        if (IsCrossfadeEditMode && _crossfadeEdit is not null && _document is not null)
+        if (IsCrossfadeEditMode && _crossfadeEdit is not null)
         {
-            _crossfadeEdit.Clamp(_document.FrameCount);
-            // プリ／ポストクロスは LoopFadePreview で合成。Exit 二重再生は使わない。
-            _player.SetLoopFadePreview(LoopFadePreview.From(_crossfadeEdit));
-            _player.SetExitSpan(null);
-            _player.PlayExitLayer = false;
-            return;
+            var frames = _crossfadeLayerMode
+                ? Math.Max(0, _layerMixer.TimelineFrames)
+                : (_document?.FrameCount ?? 0);
+            if (frames > 0)
+            {
+                _crossfadeEdit.Clamp(frames);
+                // プリ／ポストクロスは LoopFadePreview で合成。Exit 二重再生は使わない。
+                _player.SetLoopFadePreview(LoopFadePreview.From(_crossfadeEdit));
+                _player.SetExitSpan(null);
+                _player.PlayExitLayer = false;
+                return;
+            }
         }
 
         _player.SetLoopFadePreview(null);
-        _player.SetExitSpan(ComputeExitLayerSpan(playRange));
-        _player.PlayExitLayer = WaapiBar.PlayPostExitChecked;
+        _player.SetExitSpan(IsLayerMusicCheckerActive ? null : ComputeExitLayerSpan(playRange));
+        _player.PlayExitLayer = !IsLayerMusicCheckerActive && WaapiBar.PlayPostExitChecked;
     }
 
     private WaveSelection? ComputeExitLayerSpan(WaveSelection? window)
@@ -2387,7 +2410,13 @@ public partial class MainWindow
 
     private void CycleChannelSolo(int direction = 1)
     {
-        if (IsLayerMusicCheckerActive || _document is null || _activeSession is null)
+        if (IsLayerMusicCheckerActive)
+        {
+            LayerMusicChecker.CycleSolo(direction < 0 ? -1 : 1);
+            return;
+        }
+
+        if (_document is null || _activeSession is null)
         {
             return;
         }
@@ -3469,8 +3498,13 @@ public partial class MainWindow
             }
             else if (_layoutFullscreenOn && !wasFullscreen)
             {
-                // SetWaveformMaximizeMode が枠を付けたあと、保存済み全画面スロットを載せる。
-                TryApplyCurrentModePlacement();
+                // F3 は今いるモニターのまま単に全画面化する（F12 の保存全画面座標へ飛ばさない）。
+                if (!IsLayerMusicCheckerActive)
+                {
+                    // SetWaveformMaximizeMode が枠を付けたあと、保存済み全画面スロットを載せる。
+                    TryApplyCurrentModePlacement();
+                }
+
                 ApplyWaveformFullscreenFrame();
             }
 
@@ -3478,6 +3512,10 @@ public partial class MainWindow
             if (WindowLayoutPreset.IsPlayerLayoutSlot(_activeLayoutSlot ?? slot))
             {
                 FocusLibraryPaneForPlaylist();
+            }
+            else if (_waveformMaximizeMode == WaveformMaximizeMode.LayerMusic)
+            {
+                LayerMusicChecker.Focus();
             }
             else
             {
@@ -3610,21 +3648,31 @@ public partial class MainWindow
             RememberWindowFrameBeforeFullscreen(fromLibrary: IsLibraryMaximized);
             ApplyWaveformFullscreenFrame();
             SyncShellFullscreen();
-            // 入場時は詳細列を消し、チャンク選択まで出さない。
-            PrepareEditorHeaderDetailForFullscreenEnter();
-            SyncEditorHeaderDetailPlacement();
+            if (!IsLayerMusicCheckerActive)
+            {
+                // 入場時は詳細列を消し、チャンク選択まで出さない。
+                PrepareEditorHeaderDetailForFullscreenEnter();
+                SyncEditorHeaderDetailPlacement();
+            }
+
             return;
         }
 
         if (!want && wasFullscreen)
         {
             RestoreWaveformWindowChrome();
-            // 位置は ApplyLayoutPreset 側で非全画面スロットから戻す。
-            PrepareEditorHeaderDetailForFullscreenLeave();
+            if (!IsLayerMusicCheckerActive)
+            {
+                // 位置は ApplyLayoutPreset 側で非全画面スロットから戻す。
+                PrepareEditorHeaderDetailForFullscreenLeave();
+            }
         }
 
         SyncShellFullscreen();
-        SyncEditorHeaderDetailPlacement();
+        if (!IsLayerMusicCheckerActive)
+        {
+            SyncEditorHeaderDetailPlacement();
+        }
     }
 
     internal bool IsWaveformMaximized =>
@@ -3660,7 +3708,7 @@ public partial class MainWindow
             return;
         }
 
-        if (mode == WaveformMaximizeMode.Library)
+        if (mode is WaveformMaximizeMode.Library or WaveformMaximizeMode.LayerMusic)
         {
             CancelCrossfadeEditMode();
         }
@@ -3991,6 +4039,11 @@ public partial class MainWindow
     private bool TryGetSavedFullscreenBounds(out Rect saved)
     {
         saved = default;
+        if (IsLayerMusicCheckerActive)
+        {
+            return false;
+        }
+
         var kind = CurrentPlacementKind();
         if (kind is not (MainWindowPlacementKind.WaveformFullscreen or MainWindowPlacementKind.AnalyzerFullscreen))
         {
@@ -4020,6 +4073,12 @@ public partial class MainWindow
 
         if (IsWaveformMaximized)
         {
+            // F3 全画面は今いるモニターをそのまま覆うだけで、F12 の全画面座標スロットは書き換えない。
+            if (IsLayerMusicCheckerActive)
+            {
+                return;
+            }
+
             // 最大化解除の途中寸法を全画面スロットへ残すと、次回は作業領域のままタスクバーが出る。
             if (WindowPlacement.TryGetContainingMonitorDip(this, out var monitor)
                 && (Width < monitor.Width - 4 || Height < monitor.Height - 4))
@@ -4415,24 +4474,41 @@ public partial class MainWindow
     /// 全画面かつメーター／アナライザ帯のどれかが出ているとき拡大。
     /// F11（メーターのみ）も F12（帯＋メーター）と同じ倍率にする。
     /// </summary>
-    private double AnalyzerMaximizeLayoutScale
+    /// <summary>
+    /// 全画面時にアナライザ／メーターを拡大する倍率。
+    /// F3 はレイアウトを変えずウィンドウだけ全画面にするため常に等倍。
+    /// </summary>
+    internal static double ResolveAnalyzerMaximizeLayoutScale(
+        WindowLayoutSlot? activeSlot,
+        WaveformMaximizeMode mode,
+        WindowLayoutPreset? preset,
+        bool layoutFullscreenOn)
     {
-        get
+        if (mode == WaveformMaximizeMode.LayerMusic
+            || activeSlot == WindowLayoutSlot.F3)
         {
-            var preset = ActiveLayoutPresetOrNull();
-            if (preset is not null)
-            {
-                var showChrome = preset.ShowAnalyzerArea || preset.ShowLevelMeter;
-                return showChrome && _layoutFullscreenOn
-                    ? DesignMetrics.AnalyzerMaximizeScale
-                    : 1d;
-            }
+            return 1d;
+        }
 
-            return _waveformMaximizeMode == WaveformMaximizeMode.Analyzers
+        if (preset is not null)
+        {
+            var showChrome = preset.ShowAnalyzerArea || preset.ShowLevelMeter;
+            return showChrome && layoutFullscreenOn
                 ? DesignMetrics.AnalyzerMaximizeScale
                 : 1d;
         }
+
+        return mode == WaveformMaximizeMode.Analyzers
+            ? DesignMetrics.AnalyzerMaximizeScale
+            : 1d;
     }
+
+    private double AnalyzerMaximizeLayoutScale =>
+        ResolveAnalyzerMaximizeLayoutScale(
+            _activeLayoutSlot,
+            _waveformMaximizeMode,
+            ActiveLayoutPresetOrNull(),
+            _layoutFullscreenOn);
 
     /// <summary>動画ミニ専用の窓比例倍率。F10 では常に 1。基準は作業領域（最大化相当＝1）。</summary>
     private double VideoMiniOverlayLayoutScale
