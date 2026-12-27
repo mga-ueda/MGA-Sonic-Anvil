@@ -40,7 +40,26 @@ public partial class MainWindow
             return;
         }
 
-        if (_document is null)
+        var isLayerMusic = IsLayerMusicCheckerActive;
+        LayerMusicExportTrackInput[] layerInputs = [];
+        if (isLayerMusic)
+        {
+            // 未確定の Vol. / Fade 入力を確定してからエクスポート値を読む。
+            LayerMusicChecker.TryReleaseVolKeyboardFocus();
+            TryReleaseLayerMusicFadeBoxFocus();
+            layerInputs = CollectLayerMusicExportInputs();
+            if (layerInputs.Length == 0)
+            {
+                OwnerCenteredMessageBox.Show(
+                    this,
+                    UiStrings.PreflightNoDocument,
+                    UiStrings.DialogExportTitle,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+        }
+        else if (_document is null)
         {
             OwnerCenteredMessageBox.Show(
                 this,
@@ -92,28 +111,74 @@ public partial class MainWindow
             AppStorage.Settings.WaapiOutputDirectory = preflight.OutputDirectory;
             AppStorage.Save();
 
-            var plan = WaveOnlyPlanBuilder.Build(_document);
-            if (plan.Segments.Count == 0)
+            string succeededMessage;
+            if (isLayerMusic)
             {
-                OwnerCenteredMessageBox.Show(
-                    this,
-                    UiStrings.PreflightNoParts,
-                    UiStrings.DialogExportTitle,
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-                return;
-            }
+                var additiveLayers = false;
+                if (layerInputs.Length >= 2)
+                {
+                    if (!TryPromptLayerMusicExportMode(out additiveLayers))
+                    {
+                        return;
+                    }
+                }
 
-            var created = await WaveOnlyWaapiImporter.ImportAsync(
-                    _waapiSettings,
-                    plan,
-                    _document,
-                    preflight.TargetPath,
-                    preflight.OutputDirectory,
-                    playPostExit: WaapiBar.PlayPostExitChecked,
-                    prefetchLengthMs: AppStorage.Settings.ResolvedWwisePrefetchLengthMs(),
-                    lookAheadTimeMs: AppStorage.Settings.ResolvedWwiseLookAheadTimeMs())
-                .ConfigureAwait(true);
+                var layerPlan = LayerMusicPlanBuilder.Build(
+                    layerInputs,
+                    LayerMusicChecker.FadeSeconds,
+                    additiveLayers);
+                if (layerPlan.Segments.Count == 0)
+                {
+                    OwnerCenteredMessageBox.Show(
+                        this,
+                        UiStrings.PreflightNoParts,
+                        UiStrings.DialogExportTitle,
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+
+                var imported = await LayerMusicWaapiImporter.ImportAsync(
+                        _waapiSettings,
+                        layerPlan,
+                        preflight.TargetPath,
+                        preflight.OutputDirectory,
+                        playPostExit: WaapiBar.PlayPostExitChecked,
+                        prefetchLengthMs: AppStorage.Settings.ResolvedWwisePrefetchLengthMs(),
+                        lookAheadTimeMs: AppStorage.Settings.ResolvedWwiseLookAheadTimeMs())
+                    .ConfigureAwait(true);
+
+                succeededMessage = !string.IsNullOrEmpty(imported.StateGroupPath)
+                    ? UiStrings.DialogLayerExportSucceeded(imported.ContainerPath, imported.StateGroupPath)
+                    : UiStrings.DialogExportSucceeded(imported.ContainerPath);
+            }
+            else
+            {
+                var plan = WaveOnlyPlanBuilder.Build(_document!);
+                if (plan.Segments.Count == 0)
+                {
+                    OwnerCenteredMessageBox.Show(
+                        this,
+                        UiStrings.PreflightNoParts,
+                        UiStrings.DialogExportTitle,
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                    return;
+                }
+
+                var created = await WaveOnlyWaapiImporter.ImportAsync(
+                        _waapiSettings,
+                        plan,
+                        _document!,
+                        preflight.TargetPath,
+                        preflight.OutputDirectory,
+                        playPostExit: WaapiBar.PlayPostExitChecked,
+                        prefetchLengthMs: AppStorage.Settings.ResolvedWwisePrefetchLengthMs(),
+                        lookAheadTimeMs: AppStorage.Settings.ResolvedWwiseLookAheadTimeMs())
+                    .ConfigureAwait(true);
+
+                succeededMessage = UiStrings.DialogExportSucceeded(created);
+            }
 
             if (WaapiBar.AutoActiveChecked)
             {
@@ -122,7 +187,7 @@ public partial class MainWindow
 
             OwnerCenteredMessageBox.Show(
                 this,
-                UiStrings.DialogExportSucceeded(created),
+                succeededMessage,
                 UiStrings.DialogExportTitle,
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -141,6 +206,52 @@ public partial class MainWindow
             _exportBusy = false;
             RefreshExportEnabled();
         }
+    }
+
+    private LayerMusicExportTrackInput[] CollectLayerMusicExportInputs()
+    {
+        if (_layerEnterSessions.Length == 0)
+        {
+            return [];
+        }
+
+        var list = new List<LayerMusicExportTrackInput>(_layerEnterSessions.Length);
+        foreach (var session in _layerEnterSessions)
+        {
+            if (!HasLayerMusicPcm(session.Document))
+            {
+                continue;
+            }
+
+            list.Add(new LayerMusicExportTrackInput(
+                session.Document,
+                session.DisplayName,
+                _layerMixer.VolumeForDocument(session.Document)));
+        }
+
+        return [.. list];
+    }
+
+    private bool TryPromptLayerMusicExportMode(out bool additiveLayers)
+    {
+        additiveLayers = false;
+        var choice = OwnerCenteredMessageBox.Show(
+            this,
+            UiStrings.ConfirmLayerMusicExportMode,
+            UiStrings.DialogExportTitle,
+            MessageBoxButton.YesNoCancel,
+            MessageBoxImage.Question,
+            defaultResult: MessageBoxResult.Yes,
+            yesText: UiStrings.ButtonLayerExportSwitch,
+            noText: UiStrings.ButtonLayerExportAdditive,
+            orangeNo: true);
+        if (choice == MessageBoxResult.Cancel)
+        {
+            return false;
+        }
+
+        additiveLayers = choice == MessageBoxResult.No;
+        return true;
     }
 
     private string ResolveExportOutputDirectory(WaapiProbeResult? probe)

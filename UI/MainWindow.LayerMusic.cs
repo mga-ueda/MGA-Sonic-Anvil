@@ -231,6 +231,7 @@ public partial class MainWindow
         SelectLayerMusicEnterTabs();
         SyncDocumentTabHostVisibility();
         RefreshTransportCommandsEnabled();
+        RefreshExportEnabled();
         StartLayerMusicUiTimer();
         Transport.SetPlaying(false);
         StopMeterRendering();
@@ -711,6 +712,7 @@ public partial class MainWindow
         SelectLayerMusicEnterTabs(preferredCaret);
         LayerMusicChecker.FitLaneControlsToHost();
         RefreshTransportCommandsEnabled();
+        RefreshExportEnabled();
         ScheduleLayerMusicStoppedLoudness(immediate: true);
     }
 
@@ -772,6 +774,7 @@ public partial class MainWindow
         CancelLayerMusicStoppedLoudness(clearCache: true);
         LoudnessMeter.Document = _document;
         LoudnessMeter.ResetLive();
+        RefreshExportEnabled();
     }
 
     private void BindLayerMusicOverview()

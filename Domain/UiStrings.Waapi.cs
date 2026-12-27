@@ -169,6 +169,16 @@ internal static partial class UiStrings
         "Wwise へ書き出しました。\n{0}",
         "Exported to Wwise.\n{0}",
         path);
+    public static string DialogLayerExportSucceeded(string containerPath, string stateGroupPath) => Format(
+        "Wwise へ書き出しました。\n{0}\nState Group: {1}",
+        "Exported to Wwise.\n{0}\nState Group: {1}",
+        containerPath,
+        stateGroupPath);
+    public static string ConfirmLayerMusicExportMode => Get(
+        "レイヤーの切替方法を選んでください。\n\nスイッチ：State ごとに 1 レイヤーだけ鳴らします（A=1本目、B=2本目…）。\n重ねる：State に応じて上乗せして鳴らします（A=1本目、B=1+2本目…）。",
+        "Choose how layers switch in Wwise.\n\nSwitch: plays one layer per State (A = lane 1, B = lane 2, ...).\nAdditive: stacks layers cumulatively (A = lane 1, B = lanes 1+2, ...).");
+    public static string ButtonLayerExportSwitch => Get("スイッチ(_S)", "_Switch");
+    public static string ButtonLayerExportAdditive => Get("重ねる(_A)", "_Additive");
 
     public static string ErrMusicClipNotFound(string trackPath) => Format(
         "Music Track 配下の MusicClip が見つかりません（{0}）。",
@@ -210,4 +220,51 @@ internal static partial class UiStrings
         containerName,
         expected,
         actual);
+    public static string ErrGroupStateFallbackNameExhausted(string desired) => Format(
+        "State Group のフォールバック名（{0}）を割り当てられませんでした。",
+        "Could not allocate a fallback State Group name ({0}).",
+        desired);
+    public static string ErrGroupStateMissing(string stateGroupPath, string stateName) => Format(
+        "State Group 内に State {1} が見つかりません（{0}）。",
+        "State {1} was not found under State Group ({0}).",
+        stateGroupPath,
+        stateName);
+    public static string ErrGroupStateWorkUnitNotFound(string stateGroupPath) => Format(
+        "State Group の WWU ファイルパスを取得できませんでした（{0}）。",
+        "Could not get the WWU file path for State Group ({0}).",
+        stateGroupPath);
+    public static string ErrGroupStateTrackWorkUnitNotFound(string trackPath) => Format(
+        "Music Track の WWU ファイルパスを取得できませんでした（{0}）。",
+        "Could not get the WWU file path for Music Track ({0}).",
+        trackPath);
+    public static string ErrGroupStateXmlMissing(string stateGroupName, string wwuPath) => Format(
+        "WWU 内に StateGroup {0} が見つかりません（{1}）。",
+        "StateGroup {0} was not found in the WWU ({1}).",
+        stateGroupName,
+        wwuPath);
+    public static string ErrGroupStateTransitionVerifyFailed(string stateGroupName, int actual) => Format(
+        "StateGroup {0} の TransitionList クリア検証に失敗しました（残存ルール数={1}）。",
+        "Failed to verify TransitionList cleanup for StateGroup {0} (remaining rules={1}).",
+        stateGroupName,
+        actual);
+    public static string ErrGroupStateTrackXmlMissing(string trackName, string trackId, string wwuPath) => Format(
+        "WWU 内に MusicTrack {0}（{1}）が見つかりません（{2}）。",
+        "MusicTrack {0} ({1}) was not found in the WWU ({2}).",
+        trackName,
+        trackId,
+        wwuPath);
+    public static string ErrGroupStateVolumeVerifyFailed(string trackName, string stateName, double expected, string actual) => Format(
+        "MusicTrack {0} の State {1} Volume 検証に失敗しました（期待値={2:0.###}dB 実値={3}）。",
+        "State Volume verification failed for MusicTrack {0} state {1} (expected={2:0.###}dB actual={3}).",
+        trackName,
+        stateName,
+        expected,
+        actual);
+    public static string ErrGroupStateMusicSyncTypeVerifyFailed(string trackName, string stateGroupName, int expected, int? actual) => Format(
+        "MusicTrack {0} の StateGroup {1} MusicSyncType 検証に失敗しました（期待値={2} 実値={3}）。",
+        "MusicSyncType verification failed for MusicTrack {0} StateGroup {1} (expected={2} actual={3}).",
+        trackName,
+        stateGroupName,
+        expected,
+        actual?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? Get("(なし)", "(none)"));
 }

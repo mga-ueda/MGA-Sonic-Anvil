@@ -210,13 +210,18 @@ public partial class MainWindow
         RefreshExportEnabled();
     }
 
+    private bool HasExportableDocument =>
+        IsLayerMusicCheckerActive
+            ? _layerEnterSessions.Any(s => HasLayerMusicPcm(s.Document))
+            : _document is not null;
+
     private void RefreshExportEnabled()
     {
         WaapiBar.ExportEnabled =
             _waapiPanelVisible
             && !_exportBusy
             && !IsUiBusy
-            && _document is not null
+            && HasExportableDocument
             && _waapiLastResult is { Ok: true };
     }
 

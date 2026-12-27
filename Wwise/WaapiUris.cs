@@ -7,7 +7,11 @@ internal static class WaapiUris
     public const string CoreObjectGet = "ak.wwise.core.object.get";
     public const string CoreObjectSet = "ak.wwise.core.object.set";
     public const string CoreObjectSetProperty = "ak.wwise.core.object.setProperty";
+    public const string CoreObjectSetStateGroups = "ak.wwise.core.object.setStateGroups";
+    public const string CoreObjectSetStateProperties = "ak.wwise.core.object.setStateProperties";
     public const string CoreProjectSave = "ak.wwise.core.project.save";
+
+    public const string SoundEngineSetState = "ak.soundengine.setState";
 
     public const string UiBringToForeground = "ak.wwise.ui.bringToForeground";
     public const string UiCommandsExecute = "ak.wwise.ui.commands.execute";
