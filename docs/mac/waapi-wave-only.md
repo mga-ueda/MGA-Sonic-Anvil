@@ -28,8 +28,8 @@ Mac 再実装時の契約メモ。API 詳細はコードを優先する。
    Begin/End Trim Offset で区間を合わせる。  
    負の PlayAt が必要な場合は WAAPI 制約のため **WWU 直接編集**で補正（Windows 実装と同じ制約）。
 
-6. **Play post-exit（任意）**  
-   Play -E 相当。Playlist の PlaySourcePostExit も WWU パッチ（WAAPI 非対応な部分あり）。
+6. **Play post-exit（Play -E）**  
+   Playlist の既定ルール（Any to Any）の PlaySourcePostExit をオン／オフとも明示的に WWU パッチ（WAAPI 非対応な部分あり）。
 
 7. **選択**  
    作成したコンテナを Wwise UI 上で選択（失敗しても致命ではない実装あり）。

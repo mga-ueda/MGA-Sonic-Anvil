@@ -147,6 +147,7 @@
             <li><a href="#export-plan">リージョンの組み立て</a></li>
             <li><a href="#export-suffix">名前の末尾</a></li>
             <li><a href="#export-wwise">Wwise に作られるもの</a></li>
+            <li><a href="#export-layer">Layer Music Checker（F3）からの EXPORT</a></li>
           </ol>
         </li>
         <li><a href="#settings">設定と言語</a>
@@ -4157,7 +4158,7 @@
           <tr><td>ストリーム</td><td>ストリーム再生は、いつもオンです。</td></tr>
           <tr><td>先頭の Segment</td><td>Zero Latency をオンにします。Prefetch Length は設定の値です。Look-ahead は 50 ms 固定です。</td></tr>
           <tr><td>2 本目以降</td><td>Look-ahead Time は設定の値です。</td></tr>
-          <tr><td><span class="ui">Play -E</span> オン</td><td>プレイリストの既定ルールで、出口のあとも鳴らします。</td></tr>
+          <tr><td><span class="ui">Play -E</span></td><td>プレイリストの既定ルール（Any to Any）の Play post-exit へ反映します。オフのときは Exit Cue 以降を再生しません。</td></tr>
         </tbody>
       </table>
       <p>Prefetch Length と Look-ahead Time は、設定の <span class="ui">Wwise</span> タブで決めます。どちらも最初は 500 ms で、0〜10000 ms の範囲です。</p>
@@ -4171,7 +4172,7 @@
           <li>Segment の Entry Cue は、<code>-A</code> がなければ区間の先頭です。</li>
           <li><code>-A</code> があるときの Entry Cue は、次の区間の先頭です。</li>
           <li>Exit Cue は、最初の <code>-E</code> の先頭です。<code>-E</code> がなければ区間の終わりです。</li>
-          <li>区間の始まりが 0 でないとき、または <span class="ui">Play -E</span> がオンのときは、Wwise プロジェクトを保存して、いったん閉じます。</li>
+          <li><span class="ui">Play -E</span> の反映や区間の始まりが 0 でないときの補正のため、Wwise プロジェクトを保存して、いったん閉じます。</li>
           <li>そのあと、ワークユニットを直接書き換えて、プロジェクトを開き直します。</li>
           <li>開き直したあとに、クリップの位置を確かめます。合わなければエラーにします。</li>
         </ul>
@@ -4180,6 +4181,32 @@
         <p>同名の Container があれば、中身を置き換えます。Originals に同名の WAV があれば、確認なしで上書きします。</p>
         <p>Wwise で作業中の変更も、書き換えの前に保存されます。最終確認は、必ず Wwise 上で行ってください。</p>
       </div>
+
+      <h3 id="export-layer">9-5. Layer Music Checker（F3）からの EXPORT</h3>
+      <p>Layer Music Checker（<kbd>F3</kbd>）のまま <span class="ui">EXPORT</span>（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>）すると、持ち込みレーンをレイヤー構造のまま Wwise へ渡せます。</p>
+      <table>
+        <thead><tr><th>作られるもの</th><th>内容</th></tr></thead>
+        <tbody>
+          <tr><td>Music Playlist Container</td><td>1 つです。名前は先頭レーンのファイル名です。</td></tr>
+          <tr><td>Music Segment</td><td>先頭レーンのサンプルループやマーカー（<code>-A</code>／<code>-L</code>／<code>-E</code>）から作ります。</td></tr>
+          <tr><td>Music Track</td><td>各 Segment の中に、持ち込みレーン数ぶんを縦に並べます。名前と WAV 名は各レーンのファイル名です。</td></tr>
+          <tr><td>各レーンの Vol.</td><td>WAV には焼き込まず、各 Music Track の <span class="ui">Make-Up Gain</span> に非破壊で設定します（−∞ は −96 dB）。</td></tr>
+          <tr><td>State Group</td><td>2 レーン以上のとき、<code>\States\Default Work Unit</code> に作ります。State は <code>A</code>、<code>B</code>、<code>C</code>… です。</td></tr>
+          <tr><td>Default Transition Time</td><td>F3 の <span class="ui">Fade</span> 欄の秒数を設定します。</td></tr>
+          <tr><td>レイヤーの切替方法</td><td>EXPORT 時にダイアログで「スイッチ（1 レイヤーずつ切替）」か「重ねる（A=1本目、B=1+2本目…の累積）」を選びます。</td></tr>
+        </tbody>
+      </table>
+      <details class="more">
+        <summary>くわしく</summary>
+        <ul>
+          <li>WAV はレーンごとに分割せず Originals へ書き出します。同じファイル名のレーンがあるときは <code>_2</code> などを付けて区別します。</li>
+          <li>State Group 名には先頭レーンのファイル名を使います（ASCII 記号は <code>_</code> へ整形）。日本語などの非 ASCII や数字始まりの名前は <code>Music_1</code>（既存と重なるときは <code>Music_2</code>…）にします。</li>
+          <li>各 Music Track に State Group を割り当て、State Volume（0 dB／−108 dB）と Change Occurs At（Immediate）をワークユニットへ直接書き込みます。</li>
+          <li><span class="ui">Play -E</span> のオン／オフも、Playlist Container の既定ルール（Any to Any）の Play post-exit へ反映します。オフのときは Exit Cue 以降を再生しません。</li>
+          <li>書き換えが終わったら、プレビュー用に現在 State を先頭（<code>A</code>）へ合わせます。</li>
+          <li>1 レーンだけのときは State Group を作らず、Make-Up Gain だけを反映して単一トラックとして書き出します。</li>
+        </ul>
+      </details>
 
       <h2 id="settings">10. 設定と言語</h2>
       <p>設定は、ツールバーの歯車か <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> で開きます。タブと各項目の内容は、<a href="#layout-settings">画面の見方 → 設定</a> にあります。</p>
@@ -4935,7 +4962,7 @@
           <tr><td><kbd>Alt</kbd>+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd></td><td>Wwise プロジェクトを起動／前面に出す</td><td>プレイヤー最大化中は無効。WAAPI がオフでもバーを表示します。覚えたプロジェクトが無ければ、起動せずに通知します。波形の右クリック → Wwise → プロジェクトを起動でも同じです</td></tr>
           <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd></td><td><span class="ui">Play -E</span> の切替</td><td>WAAPI バーが表示されているときだけ</td></tr>
           <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd></td><td><span class="ui">Auto Active</span> の切替</td><td>WAAPI バーが表示されているときだけ。EXPORT 後に Wwise を前面へ出します</td></tr>
-          <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd></td><td>Wwise EXPORT</td><td>Wave 単体を書き出します</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd></td><td>Wwise EXPORT</td><td>Wave 単体を書き出します（F3 中はレイヤー構造で書き出し → <a href="#export-layer">9-5</a>）</td></tr>
         </tbody>
       </table>
 
@@ -5581,6 +5608,7 @@
           <tr><td><kbd>S</kbd>／<kbd>B</kbd></td><td>サンプルレート コンバータ／ビット深度（持ち込み全レーンへ一括適用。試聴なし）</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd></td><td>ラウドネスを揃える（メニュー／ツールバーも可）</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd></td><td>ミックスダウン</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd></td><td>レイヤー構造で Wwise へ EXPORT（WAAPI 接続中。各レーンの Vol. は Make-Up Gain へ反映。→ <a href="#export-layer">9-5</a>）</td></tr>
         </tbody>
       </table>
       <details class="more">

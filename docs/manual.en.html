@@ -147,6 +147,7 @@
             <li><a href="#export-plan">How ranges are built</a></li>
             <li><a href="#export-suffix">Name endings</a></li>
             <li><a href="#export-wwise">What Wwise gets</a></li>
+            <li><a href="#export-layer">EXPORT from Layer Music Checker (F3)</a></li>
           </ol>
         </li>
         <li><a href="#settings">Settings and language</a>
@@ -4152,7 +4153,7 @@
           <tr><td>Streaming</td><td>Streaming is always on.</td></tr>
           <tr><td>First Segment</td><td>Zero Latency is turned on. Prefetch Length is the value in Settings. Look-ahead is fixed at 50 ms.</td></tr>
           <tr><td>Second and later</td><td>Look-ahead Time is the value in Settings.</td></tr>
-          <tr><td><span class="ui">Play -E</span> on</td><td>Keeps playing after the exit under the playlist's default rule.</td></tr>
+          <tr><td><span class="ui">Play -E</span></td><td>Applied to Play post-exit on the playlist's default rule (Any to Any). When off, playback does not continue past the Exit Cue.</td></tr>
         </tbody>
       </table>
       <p>Set Prefetch Length and Look-ahead Time on the <span class="ui">Wwise</span> tab in Settings. Both start at 500 ms, with a range of 0 to 10000 ms.</p>
@@ -4166,7 +4167,7 @@
           <li>The Segment's Entry Cue is the start of the range if there is no <code>-A</code>.</li>
           <li>When there is an <code>-A</code>, the Entry Cue is the start of the next range.</li>
           <li>The Exit Cue is the start of the first <code>-E</code>. If there is no <code>-E</code>, it is the end of the range.</li>
-          <li>If a range does not start at 0, or if <span class="ui">Play -E</span> is on, the Wwise project is saved and closed once.</li>
+          <li>To apply <span class="ui">Play -E</span> (on or off) and adjust ranges that do not start at 0, the Wwise project is saved and closed once.</li>
           <li>The work unit is then rewritten directly and the project is reopened.</li>
           <li>After reopening, the clip positions are checked. If they do not match, it is treated as an error.</li>
         </ul>
@@ -4175,6 +4176,32 @@
         <p>If a Container with the same name exists, its contents are replaced. If a WAV with the same name exists in Originals, it is overwritten without confirmation.</p>
         <p>Changes you were working on in Wwise are also saved before the rewrite. Always do the final check in Wwise.</p>
       </div>
+
+      <h3 id="export-layer">9-5. EXPORT from Layer Music Checker (F3)</h3>
+      <p>Running <span class="ui">EXPORT</span> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>) in Layer Music Checker (<kbd>F3</kbd>) sends the brought-in lanes to Wwise as a layered structure.</p>
+      <table>
+        <thead><tr><th>Created</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td>Music Playlist Container</td><td>One. Its name is the first lane's file name.</td></tr>
+          <tr><td>Music Segment</td><td>Built from the first lane's sample loop or markers (<code>-A</code> / <code>-L</code> / <code>-E</code>).</td></tr>
+          <tr><td>Music Track</td><td>Inside each Segment, one track per brought-in lane is stacked vertically. Each track and WAV uses its lane's file name.</td></tr>
+          <tr><td>Each lane's Vol.</td><td>Applied nondestructively to each Music Track's <span class="ui">Make-Up Gain</span> instead of baking into the WAVs (−∞ becomes −96 dB).</td></tr>
+          <tr><td>State Group</td><td>With 2 or more lanes, created under <code>\States\Default Work Unit</code> with States <code>A</code>, <code>B</code>, <code>C</code>…</td></tr>
+          <tr><td>Default Transition Time</td><td>Uses the seconds set in the F3 <span class="ui">Fade</span> box.</td></tr>
+          <tr><td>Layer switching mode</td><td>At EXPORT time, a dialog asks you to choose Switch (one layer per State) or Additive (cumulative: A = lane 1, B = lanes 1+2, …).</td></tr>
+        </tbody>
+      </table>
+      <details class="more">
+        <summary>Details</summary>
+        <ul>
+          <li>Each lane is written as an unsplit WAV into Originals. If multiple lanes share the same file name, suffixes such as <code>_2</code> are added to keep them unique.</li>
+          <li>The State Group uses the first lane's file name (ASCII symbols are normalized to <code>_</code>). Names with non-ASCII characters or leading digits fall back to <code>Music_1</code> (or <code>Music_2</code>… if taken).</li>
+          <li>The State Group is assigned to every Music Track, and State Volumes (0 dB / −108 dB) and Change Occurs At (Immediate) are written directly to the Work Unit.</li>
+          <li><span class="ui">Play -E</span> on/off is also written to Play post-exit on the Playlist Container's default rule (Any to Any); when off, playback stops at the Exit Cue.</li>
+          <li>After reopening the project, the active State is set to the first State (<code>A</code>) for preview.</li>
+          <li>With only 1 lane, no State Group is created and only Make-Up Gain is applied on a single track.</li>
+        </ul>
+      </details>
 
       <h2 id="settings">10. Settings and language</h2>
       <p>Open Settings with the gear on the toolbar or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>. For the tabs and each item, see <a href="#layout-settings">Layout → Settings</a>.</p>
@@ -4930,7 +4957,7 @@
           <tr><td><kbd>Alt</kbd>+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd></td><td>Launch the Wwise project / bring it to the front</td><td>Disabled while the player is maximized. Shows the bar even if WAAPI is off. If there is no remembered project, it notifies you without launching. Same as right-clicking the waveform → Wwise → Launch Project</td></tr>
           <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd></td><td>Toggle <span class="ui">Play -E</span></td><td>Only while the WAAPI bar is shown</td></tr>
           <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd></td><td>Toggle <span class="ui">Auto Active</span></td><td>Only while the WAAPI bar is shown. Brings Wwise to the front after EXPORT</td></tr>
-          <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd></td><td>Wwise EXPORT</td><td>Exports a single Wave</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd></td><td>Wwise EXPORT</td><td>Exports a single Wave (in F3, exports as a layered structure → <a href="#export-layer">9-5</a>)</td></tr>
         </tbody>
       </table>
 
@@ -5575,6 +5602,7 @@
           <tr><td><kbd>S</kbd>/<kbd>B</kbd></td><td>Sample Rate Converter / Bit depth (applied to all brought-in lanes; no audition)</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd></td><td>Match loudness (also available from the menu/toolbar)</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd></td><td>Mixdown</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd></td><td>EXPORT to Wwise as a layered structure (while WAAPI is connected; each lane's Vol. is applied to Make-Up Gain → <a href="#export-layer">9-5</a>)</td></tr>
         </tbody>
       </table>
       <details class="more">
