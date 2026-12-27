@@ -1439,10 +1439,10 @@
         <details class="more">
           <summary>Details (exceptions and cautions)</summary>
           <ul>
-            <li>You cannot rename: drive roots, the network heading, or a playlist in Browse Preview. Renaming in the playlist works only after the full load.</li>
-            <li>In This PC, you can also create a new folder directly under a drive root. You cannot on the network heading. This is the same as New Folder on the Edit menu.</li>
+            <li>You cannot rename: drive roots, the network heading, network computers, share roots, or a playlist in Browse Preview. Renaming in the playlist works only after the full load.</li>
+            <li>In This PC, you can also create a new folder directly under a drive root or share root. You cannot on the network heading or a network computer. This is the same as New Folder on the Edit menu.</li>
             <li>In the tree, you cannot duplicate or delete a root itself. Removing a root (unregistering it) is a separate operation.</li>
-            <li>In This PC, you cannot delete drive roots or the network heading. Duplicating and unregistering (removing a root) are not available either.</li>
+            <li>In This PC, you cannot delete drive roots, the network heading, network computers, or share roots. Duplicating and unregistering (removing a root) are not available either.</li>
             <li><kbd>Ctrl</kbd>+<kbd>Delete</kbd> for clearing temporary waveform markers works only while the waveform has focus.</li>
             <li>In a Browse Preview list, disk operations such as rename, new folder, duplicate and delete are not available (they work as usual on the tree side).</li>
           </ul>
@@ -1558,6 +1558,7 @@
           <li>A * registered directly under a drive covers only one level below it.</li>
           <li>A registered root that cannot be found is shown in red in the tree.</li>
           <li>When a folder on Google Drive is registered as a library tree root, that root uses the Google Drive icon.</li>
+          <li>When a network shared folder (<code>\\server\share</code>) is registered as a library tree root, it is shown by its share name with the network computer icon.</li>
         </ul>
         <table>
           <thead><tr><th>Goal</th><th>How</th></tr></thead>
@@ -5313,7 +5314,7 @@
         <summary>Details</summary>
         <ul>
           <li><kbd>F2</kbd> does not apply to This PC, and in the playlist works only after the full load (not in the simple view). It also rewrites the full path in the catalog, so <kbd>Ctrl</kbd>+<kbd>F5</kbd> is not needed. It is separate from the editor's file renaming.</li>
-          <li><kbd>F7</kbd> also works directly under a drive root in This PC. It does not work on the network heading. It does nothing in the playlist (including the simple view).</li>
+          <li><kbd>F7</kbd> also works directly under a drive root or share root in This PC. It does not work on the network heading or a network computer. It does nothing in the playlist (including the simple view).</li>
           <li><kbd>F5</kbd> reflects additions and deletions on disk in the tree, and rebuilds the display of the open tracks in the playlist. Expansion and selection are kept as far as possible. If the tree is active, it stays on the tree; if the playlist is active, it stays on the playlist. When pressed from This PC or the waveform, This PC stays active if it was active; otherwise focus moves to the tree.</li>
           <li><kbd>Ctrl</kbd>+<kbd>F5</kbd> caches tags, cover art, and waveforms under the registered roots in advance. It does not add anything to the playlist. If playback is running, it stops first, and you can interrupt with <kbd>Esc</kbd>. It is not needed normally; use it when you want tag searches on unread files or the first display to be faster. From the second time on, only changed files are slow. For details, see <a href="#layout-library">Player mode → Library</a>.</li>
           <li><kbd>Delete</kbd> works when the list has focus. It does not close with <kbd>Ctrl</kbd>+<kbd>W</kbd>. It is disabled while the front UI is hidden (during full video playback, bright PDF display, and so on). When This PC has focus, it does not remove from the list, because those are system items.</li>
