@@ -2925,6 +2925,92 @@ public sealed class LibraryBrowserSelectionTests
     }
 
     [Fact]
+    public void ExplorerRoot_GoogleDriveFolder_KeepsGoogleDriveIconWhenExpandedAndLeavesChildrenAsFolder()
+    {
+        if (string.IsNullOrEmpty(GoogleDrivePaths.FindInstalledGoogleDriveExe()))
+        {
+            return;
+        }
+
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var tempRoot = Path.Combine(Path.GetTempPath(), "mga-gdrive-tree-" + Guid.NewGuid().ToString("N"));
+            var mirrorRoot = Path.Combine(tempRoot, "My Drive");
+            var rootFolder = Path.Combine(mirrorRoot, "Master");
+            var childFolder = Path.Combine(rootFolder, "Child");
+            var grandChild = Path.Combine(childFolder, "Leaf");
+            Directory.CreateDirectory(grandChild);
+            File.WriteAllText(
+                Path.Combine(mirrorRoot, "desktop.ini"),
+                "[.ShellClassInfo]\r\nIconResource=C:\\Program Files\\Google\\Drive File Stream\\135.0.1.0\\GoogleDriveFS.exe,50\r\n");
+            Window? window = null;
+            try
+            {
+                var view = new LibraryBrowserView();
+                view.SetExplorerRoots([rootFolder]);
+                window = new Window
+                {
+                    Content = view,
+                    Width = 900,
+                    Height = 480,
+                    ShowInTaskbar = false,
+                    WindowStyle = WindowStyle.ToolWindow,
+                };
+                window.Show();
+                Flush();
+
+                var closed = ShellFileIconCache.Folder(open: false);
+                var open = ShellFileIconCache.Folder(open: true);
+                var rootFull = Path.GetFullPath(rootFolder).TrimEnd('\\', '/');
+                var childFull = Path.GetFullPath(childFolder).TrimEnd('\\', '/');
+
+                var rootItem = Assert.Single(
+                    FindDescendants<TreeViewItem>(view),
+                    item => item.Tag is string tag
+                        && Path.GetFullPath(tag).TrimEnd('\\', '/')
+                            .Equals(rootFull, StringComparison.OrdinalIgnoreCase));
+                var rootImage = Assert.IsType<Image>(Assert.IsType<StackPanel>(rootItem.Header).Children[0]);
+                var expectedGoogleIcon = rootImage.Source;
+                Assert.NotNull(expectedGoogleIcon);
+                Assert.False(ReferenceEquals(expectedGoogleIcon, closed));
+                Assert.False(ReferenceEquals(expectedGoogleIcon, open));
+
+                // ルートを展開しても Google Drive アイコンのまま維持される。
+                rootItem.IsExpanded = true;
+                Flush();
+                Assert.Same(expectedGoogleIcon, rootImage.Source);
+
+                // 子フォルダは通常の開閉フォルダアイコンのまま。
+                var childItem = Assert.Single(
+                    FindDescendants<TreeViewItem>(view),
+                    item => item.Tag is string tag
+                        && Path.GetFullPath(tag).TrimEnd('\\', '/')
+                            .Equals(childFull, StringComparison.OrdinalIgnoreCase));
+                var childImage = Assert.IsType<Image>(Assert.IsType<StackPanel>(childItem.Header).Children[0]);
+                Assert.Same(closed, childImage.Source);
+
+                childItem.IsExpanded = true;
+                Flush();
+                Assert.Same(open, childImage.Source);
+
+                // ルートを閉じても Google Drive アイコンのまま。
+                rootItem.IsExpanded = false;
+                Flush();
+                Assert.Same(expectedGoogleIcon, rootImage.Source);
+            }
+            finally
+            {
+                window?.Close();
+                if (Directory.Exists(tempRoot))
+                {
+                    Directory.Delete(tempRoot, recursive: true);
+                }
+            }
+        });
+    }
+
+    [Fact]
     public void ExplorerRoots_MoveAndDropRegister()
     {
         RunSta(() =>

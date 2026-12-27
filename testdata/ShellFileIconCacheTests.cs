@@ -139,6 +139,80 @@ public sealed class ShellFileIconCacheTests
     }
 
     [Fact]
+    public void ForTreeFolder_GoogleDriveSubfolder_UsesGoogleDriveIconOnlyForLibraryRoot()
+    {
+        var closed = ShellFileIconCache.Folder(open: false);
+        var open = ShellFileIconCache.Folder(open: true);
+
+        // 環境に Google Drive 仮想ドライブがあれば実ドライブ配下で検証する。
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            if (drive.DriveType != DriveType.Fixed
+                || !LibraryThisPcPaths.CanReadVolumeLabel(drive)
+                || !GoogleDrivePaths.IsGoogleDriveVolumeLabel(drive.VolumeLabel)
+                || !LibraryThisPcPaths.TryGetRootPath(drive, out var driveRoot))
+            {
+                continue;
+            }
+
+            var driveIcon = ShellFileIconCache.ForTreeFolder(driveRoot);
+            var subPath = Path.Combine(driveRoot, "My Drive", "Master");
+            var rootCollapsed = ShellFileIconCache.ForTreeFolder(subPath, missing: false, expanded: false, isLibraryRoot: true);
+            var rootExpanded = ShellFileIconCache.ForTreeFolder(subPath, missing: false, expanded: true, isLibraryRoot: true);
+            var childCollapsed = ShellFileIconCache.ForTreeFolder(subPath, missing: false, expanded: false, isLibraryRoot: false);
+            var childExpanded = ShellFileIconCache.ForTreeFolder(subPath, missing: false, expanded: true, isLibraryRoot: false);
+
+            Assert.Same(driveIcon, rootCollapsed);
+            Assert.Same(driveIcon, rootExpanded);
+            Assert.False(ReferenceEquals(rootCollapsed, closed));
+            Assert.Same(closed, childCollapsed);
+            Assert.Same(open, childExpanded);
+            AssertMonochromeIcon(Assert.IsAssignableFrom<BitmapSource>(rootCollapsed));
+            return;
+        }
+    }
+
+    [Fact]
+    public void ForTreeFolder_GoogleDriveMirrorDesktopIni_UsesGoogleDriveIconForLibraryRootWhenExeInstalled()
+    {
+        if (string.IsNullOrEmpty(GoogleDrivePaths.FindInstalledGoogleDriveExe()))
+        {
+            return;
+        }
+
+        var tempRoot = Path.Combine(Path.GetTempPath(), "mga-gdrive-icon-test-" + Guid.NewGuid().ToString("N"));
+        var mirrorRoot = Path.Combine(tempRoot, "My Drive");
+        var subDir = Path.Combine(mirrorRoot, "Master");
+        try
+        {
+            Directory.CreateDirectory(subDir);
+            File.WriteAllText(
+                Path.Combine(mirrorRoot, "desktop.ini"),
+                "[.ShellClassInfo]\r\nIconResource=C:\\Program Files\\Google\\Drive File Stream\\135.0.1.0\\GoogleDriveFS.exe,50\r\n");
+
+            var closed = ShellFileIconCache.Folder(open: false);
+            var open = ShellFileIconCache.Folder(open: true);
+            var rootIcon = ShellFileIconCache.ForTreeFolder(subDir, missing: false, expanded: false, isLibraryRoot: true);
+            var rootExpandedIcon = ShellFileIconCache.ForTreeFolder(subDir, missing: false, expanded: true, isLibraryRoot: true);
+            var childIcon = ShellFileIconCache.ForTreeFolder(subDir, missing: false, expanded: false, isLibraryRoot: false);
+            var childExpandedIcon = ShellFileIconCache.ForTreeFolder(subDir, missing: false, expanded: true, isLibraryRoot: false);
+
+            Assert.False(ReferenceEquals(rootIcon, closed));
+            Assert.Same(rootIcon, rootExpandedIcon);
+            Assert.Same(closed, childIcon);
+            Assert.Same(open, childExpandedIcon);
+            AssertMonochromeIcon(Assert.IsAssignableFrom<BitmapSource>(rootIcon));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public void DriveRoot_IsMonochromePrimaryForeTones()
     {
         foreach (var drive in DriveInfo.GetDrives())
