@@ -12,8 +12,8 @@ namespace MgaSonicAnvil.Wwise;
 /// エクスポート WAV は分割せず常に 1 ファイル（元ファイル名を維持）。
 /// 各 Music Segment のクリップは同一 WAV を参照し、Begin/End Trim Offset（WAAPI）と
 /// 負の PlayAt（WAAPI 制約 [0, 1e10] のため WWU 直接編集）で区間を合わせる。
-/// Play -E オン時は Playlist Container 既定ルール（Any to Any）の
-/// PlaySourcePostExit も WWU 直接編集で立てる（WAAPI 非対応）。
+/// Play -E のオン／オフに合わせて Playlist Container 既定ルール（Any to Any）の
+/// PlaySourcePostExit も WWU 直接編集で設定する（WAAPI 非対応）。
 /// </para>
 /// </summary>
 internal static class WaveOnlyWaapiImporter
@@ -80,17 +80,16 @@ internal static class WaveOnlyWaapiImporter
                 cancellationToken)
             .ConfigureAwait(false);
 
-        if (playAtFixes.Count > 0 || playPostExit)
-        {
-            await ApplyWorkUnitPatchesAsync(
-                    client,
-                    containerPath,
-                    plan.ContainerName,
-                    playAtFixes,
-                    playPostExit,
-                    cancellationToken)
-                .ConfigureAwait(false);
-        }
+        // PlaySourcePostExit は Wwise 既定値や前回値が True のまま残ることがあるため、
+        // Play -E のオン／オフに関わらず常に WWU パッチで明示的に揃える。
+        await ApplyWorkUnitPatchesAsync(
+                client,
+                containerPath,
+                plan.ContainerName,
+                playAtFixes,
+                playPostExit,
+                cancellationToken)
+            .ConfigureAwait(false);
 
         await WaapiSelection.TrySelectAsync(settings, containerPath, cancellationToken).ConfigureAwait(false);
         return containerPath;
@@ -500,22 +499,25 @@ internal static class WaveOnlyWaapiImporter
             UpsertReal64Property(doc, propertyList, "PlayAt", fix.PlayAtMs);
         }
 
-        if (playPostExit)
-        {
-            var rule = FindPlaylistAnyToAnyRule(doc, containerName)
-                ?? throw new InvalidOperationException(
-                    UiStrings.ErrPlaylistAnyToAnyRuleMissing(containerName, wwuPath));
-            var propertyList = EnsureChildElement(doc, rule, "PropertyList", prepend: true);
-            // UI「Play -E」＝ WObjects の PlaySourcePostExit（@PlayPostExit は無効）。
-            UpsertBoolProperty(doc, propertyList, "PlaySourcePostExit", value: true);
-        }
+        PatchPlaylistPostExitInDocument(doc, wwuPath, containerName, playPostExit);
 
         doc.Save(wwuPath);
 
-        if (playPostExit)
-        {
-            VerifyPlaylistPostExitInWorkUnitFile(wwuPath, containerName, expected: true);
-        }
+        VerifyPlaylistPostExitInWorkUnitFile(wwuPath, containerName, expected: playPostExit);
+    }
+
+    internal static void PatchPlaylistPostExitInDocument(
+        System.Xml.XmlDocument doc,
+        string wwuPath,
+        string containerName,
+        bool playPostExit)
+    {
+        var rule = FindPlaylistAnyToAnyRule(doc, containerName)
+            ?? throw new InvalidOperationException(
+                UiStrings.ErrPlaylistAnyToAnyRuleMissing(containerName, wwuPath));
+        var propertyList = EnsureChildElement(doc, rule, "PropertyList", prepend: true);
+        // UI「Play -E」＝ WObjects の PlaySourcePostExit（@PlayPostExit は無効）。
+        UpsertBoolProperty(doc, propertyList, "PlaySourcePostExit", value: playPostExit);
     }
 
     private static void VerifyPlaylistPostExitInWorkUnitFile(
@@ -525,6 +527,15 @@ internal static class WaveOnlyWaapiImporter
     {
         var doc = new System.Xml.XmlDocument { PreserveWhitespace = true };
         doc.Load(wwuPath);
+        VerifyPlaylistPostExitInDocument(doc, wwuPath, containerName, expected);
+    }
+
+    internal static void VerifyPlaylistPostExitInDocument(
+        System.Xml.XmlDocument doc,
+        string wwuPath,
+        string containerName,
+        bool expected)
+    {
         var rule = FindPlaylistAnyToAnyRule(doc, containerName)
             ?? throw new InvalidOperationException(
                 UiStrings.ErrPlaylistAnyToAnyRuleMissing(containerName, wwuPath));
