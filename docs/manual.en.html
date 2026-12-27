@@ -866,7 +866,7 @@
         <ul>
           <li>Muted lanes are shown in gray.</li>
           <li>You can switch even during playback.</li>
-          <li>Channel solo is not available in the Interactive Music Checker (<kbd>F3</kbd>).</li>
+          <li>Channel solo is not available in the Layer Music Checker (<kbd>F3</kbd>).</li>
         </ul>
         <details class="more">
           <summary>Details (channels and editing)</summary>
@@ -1355,7 +1355,7 @@
             <tr><td><kbd>Ctrl</kbd>+<kbd>→</kbd></td><td>Go to the playlist.</td></tr>
             <tr><td><kbd>Tab</kbd>/<kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>Move through tree → This PC → playlist. With <kbd>Shift</kbd> the order is reversed.</td></tr>
             <tr><td><kbd>F1</kbd></td><td>Open/close the This PC pane (works in any pane).</td></tr>
-            <tr><td><kbd>F3</kbd></td><td>Open the Interactive Music Checker. You can also open it with <span class="ui">F3: Interactive Music Checker</span> under Display Mode, or with the same button on the toolbar.</td></tr>
+            <tr><td><kbd>F3</kbd></td><td>Open the Layer Music Checker. You can also open it with <span class="ui">F3: Layer Music Checker</span> under Display Mode, or with the same button on the toolbar.</td></tr>
           </tbody>
         </table>
         <ul>
@@ -1377,7 +1377,7 @@
           <li>While header info is shown, <kbd>Ctrl</kbd>+<kbd>→</kbd> moves through playlist → header structure → info.</li>
           <li><kbd>Ctrl</kbd>+<kbd>←</kbd> moves back through info → structure → playlist.</li>
           <li>Press <kbd>Esc</kbd> while it has focus to return to the waveform. The display stays as it is.</li>
-          <li>In the Interactive Music Checker (<kbd>F3</kbd>), neither showing nor toggling works.</li>
+          <li>In the Layer Music Checker (<kbd>F3</kbd>), neither showing nor toggling works.</li>
         </ul>
         <details class="more">
           <summary>Details (how the display works)</summary>
@@ -1956,7 +1956,7 @@
               <tr><td>Discard all</td><td><kbd>Alt</kbd>+<kbd>D</kbd></td></tr>
             </tbody>
           </table>
-          <p>In Interactive Music Checker (<kbd>F3</kbd>), <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> is disabled.</p>
+          <p>In Layer Music Checker (<kbd>F3</kbd>), <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> is disabled.</p>
         </details>
 
         <h4>Right-Click Menu</h4>
@@ -1988,9 +1988,9 @@
             <li>When several tabs are selected, the item becomes "Show Selected File Times (I)" and shows only the selected files.</li>
             <li>Tile arrangements can be chosen only with 2 or more tabs. Arrangements that do not fit in the waveform area cannot be chosen. The check mark shows the current arrangement.</li>
             <li>"Find Tabs" works only while tiled; "Clear Tab Search" works only while a filter is active.</li>
-            <li>In Interactive Music Checker (<kbd>F3</kbd>), every close item except "Close This Tab" is disabled.</li>
-            <li>In Interactive Music Checker, "Select All Tabs" is also disabled, because everything is always selected.</li>
-            <li>In Interactive Music Checker, the tile-arrangement items are also disabled.</li>
+            <li>In Layer Music Checker (<kbd>F3</kbd>), every close item except "Close This Tab" is disabled.</li>
+            <li>In Layer Music Checker, "Select All Tabs" is also disabled, because everything is always selected.</li>
+            <li>In Layer Music Checker, the tile-arrangement items are also disabled.</li>
           </ul>
         </details>
 
@@ -2029,7 +2029,7 @@
           <ul>
             <li>The save dialog's initial folder is where you last mixed down.</li>
             <li>If there is none yet, it is the folder of the first selected tab that has a file; failing that, the last export folder. The folder you pick is used next time too.</li>
-            <li>It also works in Interactive Music Checker (<kbd>F3</kbd>). It is enabled when there are 2 or more imported lanes.</li>
+            <li>It also works in Layer Music Checker (<kbd>F3</kbd>). It is enabled when there are 2 or more imported lanes.</li>
             <li>In F3, MAX/MIN/S/M are ignored, but each lane's Vol. is reflected in the mix.</li>
             <li>In F3, the result is only saved to a file; it is not added to a tab or lane.</li>
             <li>In F3, VST inserts are not applied either. If any active insert exists, a warning appears before saving.</li>
@@ -2145,7 +2145,7 @@
             <li>If you narrow the window so that the current arrangement no longer fits, it also tries the grid. If the grid does not fit either, it returns to tab view.</li>
             <li>In Settings → General → "Multiple files", you can choose the arrangement applied automatically after opening 2 or more files. The default is "Keep tabs".</li>
             <li>For automatic tiling and for restoring at launch too, if it does not fit, it tries the grid; if the grid does not fit either, it does not tile.</li>
-            <li>In Interactive Music Checker (<kbd>F3</kbd>), the tile-arrangement items are disabled.</li>
+            <li>In Layer Music Checker (<kbd>F3</kbd>), the tile-arrangement items are disabled.</li>
           </ul>
         </details>
 
@@ -2268,9 +2268,9 @@
           </ul>
         </details>
         <details class="more">
-          <summary>Details: Interactive Music Checker (F3)</summary>
+          <summary>Details: Layer Music Checker (F3)</summary>
           <ul>
-            <li>It is disabled in Interactive Music Checker (<kbd>F3</kbd>); silence is not skipped during playback either.</li>
+            <li>It is disabled in Layer Music Checker (<kbd>F3</kbd>); silence is not skipped during playback either.</li>
             <li>The status bar button, <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, the Playback menu, and the toolbar cannot be pressed either.</li>
             <li>When you leave F3, the editor's on/off state is restored.</li>
           </ul>
@@ -2444,7 +2444,7 @@
             <li>Switching between the editor and the player is instant, like the meters.</li>
             <li>When you stay in the same mode and, for example, close all tabs, they fade out over 1 second. Showing is always instant.</li>
             <li>When the waveform is docked to the left of the loudness display, only the large timecode is hidden. The header info, edit history, and VST remain.</li>
-            <li>Interactive Music Checker (<kbd>F3</kbd>) does not show header info, and <kbd>H</kbd> has no effect.</li>
+            <li>Layer Music Checker (<kbd>F3</kbd>) does not show header info, and <kbd>H</kbd> has no effect.</li>
           </ul>
         </details>
 
@@ -2677,7 +2677,7 @@
         <ul>
           <li>The group of buttons is in front of the speaker icon.</li>
           <li>In the player, Center Lock and Marker Click are hidden, and only the other three are shown.</li>
-          <li>In Interactive Music Checker (<kbd>F3</kbd>), Silent Skip is disabled and does not skip even during playback.</li>
+          <li>In Layer Music Checker (<kbd>F3</kbd>), Silent Skip is disabled and does not skip even during playback.</li>
         </ul>
 
         <h4>Speaker</h4>
@@ -2833,7 +2833,7 @@
           <tr><td>Fade before and after audible parts</td><td>20 ms</td></tr>
         </tbody>
       </table>
-      <p>It cannot be used in the Interactive Music Checker (<kbd>F3</kbd>).</p>
+      <p>It cannot be used in the Layer Music Checker (<kbd>F3</kbd>).</p>
       <details class="more">
         <summary>Details</summary>
         <ul>
@@ -2854,7 +2854,7 @@
           <tr><td>Click a channel name on the left</td><td>Solos that channel. Clicking the same name again clears it.</td></tr>
         </tbody>
       </table>
-      <p>Works while playing or stopped. The time selection on the waveform does not change. Waveform edits apply only to that channel. It cannot be used in the Interactive Music Checker (<kbd>F3</kbd>).</p>
+      <p>Works while playing or stopped. The time selection on the waveform does not change. Waveform edits apply only to that channel. It cannot be used in the Layer Music Checker (<kbd>F3</kbd>).</p>
       <details class="more">
         <summary>Details</summary>
         <ul>
@@ -2916,7 +2916,7 @@
           <li>Turning it off forgets the width and selection, and stops parsing.</li>
           <li>If it is visible when you save, it is reloaded from disk.</li>
           <li><kbd>Esc</kbd> while it has focus returns focus to the waveform. The pane stays visible.</li>
-          <li>It cannot be used in the Interactive Music Checker.</li>
+          <li>It cannot be used in the Layer Music Checker.</li>
           <li>For use in the player, see <a href="#layout-player">Player mode → List and focus</a>.</li>
         </ul>
       </details>
@@ -3053,7 +3053,7 @@
         <summary>Details</summary>
         <ul>
           <li>Even with several tabs selected, <kbd>X</kbd> affects only the active file.</li>
-          <li>In Interactive Music Checker, <kbd>X</kbd> is applied to every brought-in lane using the same view window and playback position.</li>
+          <li>In Layer Music Checker, <kbd>X</kbd> is applied to every brought-in lane using the same view window and playback position.</li>
         </ul>
       </details>
 
@@ -3102,7 +3102,7 @@
       <ul>
         <li>Player: playlist right-click, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>.</li>
         <li>Editor: select several tabs, then press <kbd>Ctrl</kbd>+<kbd>L</kbd> or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>.</li>
-        <li>Interactive Music Checker (<kbd>F3</kbd>): <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>, the menu, or the toolbar.</li>
+        <li>Layer Music Checker (<kbd>F3</kbd>): <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>, the menu, or the toolbar.</li>
       </ul>
       <p>This is a different feature from curve-based volume (<kbd>Ctrl</kbd>+<kbd>L</kbd>) and the <a href="#volume-curve">Volume Curve</a> (<kbd>V</kbd>).</p>
       <details class="more">
@@ -3386,7 +3386,7 @@
         <ul>
           <li>Waveform right-click → Tabs has “Select All Tabs (A)” (same as <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd>).</li>
           <li>It also has “Select All Same Color (Y)” (same as <kbd>Shift</kbd>+<kbd>C</kbd>).</li>
-          <li>In Interactive Music Checker, “Select All Tabs” is disabled.</li>
+          <li>In Layer Music Checker, “Select All Tabs” is disabled.</li>
         </ul>
       </details>
 
@@ -3682,7 +3682,7 @@
       <details class="more">
         <summary>Details</summary>
         <ul>
-          <li><kbd>Ctrl</kbd>+<kbd>D</kbd> does not work during recording or in F3 (Interactive Music Checker).</li>
+          <li><kbd>Ctrl</kbd>+<kbd>D</kbd> does not work during recording or in F3 (Layer Music Checker).</li>
           <li>When there are no stretches or hits to detect, it shows "No spans were detected." or "No hit points were detected."</li>
         </ul>
       </details>
@@ -4217,7 +4217,7 @@
           <tr><td>Player</td><td>The songs in the list are not remembered.</td></tr>
           <tr><td>Editor (nothing unsaved), relaunched in player startup mode</td><td>The previous tabs come back lightly, as a playlist.</td></tr>
           <tr><td>Editor (with unsaved edits)</td><td>Fully restored as in the editor, with waveforms shown.</td></tr>
-          <tr><td>Interactive Music Checker (<kbd>F3</kbd>)</td><td>If entered from the editor, the brought-in tabs and the parked tabs are restored the same way.</td></tr>
+          <tr><td>Layer Music Checker (<kbd>F3</kbd>)</td><td>If entered from the editor, the brought-in tabs and the parked tabs are restored the same way.</td></tr>
         </tbody>
       </table>
       <p>When restoring as a playlist, startup is not held up, even with many items.</p>
@@ -4507,7 +4507,7 @@
       <ul>
         <li>The table columns are <strong>Key | Action | Notes</strong>. The Notes column lists the modes and conditions in which a key works.</li>
         <li>Keys are written like <kbd>Ctrl</kbd>+<kbd>S</kbd>. ←/→/↑/↓ are the arrow keys.</li>
-        <li>A key whose Notes name a mode works only in that mode. Keys that do not work in Interactive Music Checker (<kbd>F3</kbd>) are also noted there.</li>
+        <li>A key whose Notes name a mode works only in that mode. Keys that do not work in Layer Music Checker (<kbd>F3</kbd>) are also noted there.</li>
         <li>Keys that work only while a specific screen is open (playlist, video, PDF, tree, and so on) are listed under <a href="#shortcuts-context">Context-specific</a> at the end of this chapter.</li>
       </ul>
       <p>Tables in this chapter: <a href="#shortcuts-accesskeys">Access keys</a> / <a href="#shortcuts-file">File / Tabs</a> / <a href="#shortcuts-play">Playback</a> / <a href="#shortcuts-view">View / Zoom</a> / <a href="#shortcuts-seek">Seek / Selection</a> / <a href="#shortcuts-edit">Editing</a> / <a href="#shortcuts-vst">VST Inserts</a> / <a href="#shortcuts-mark">Markers / Regions / Loops</a> / <a href="#shortcuts-format">Format</a> / <a href="#shortcuts-waapi">WAAPI</a> / <a href="#shortcuts-mouse">Mouse / Pointer</a> / <a href="#shortcuts-context">Context-specific</a></p>
@@ -4705,7 +4705,7 @@
       <table>
         <thead><tr><th>Key</th><th>Action</th><th>Notes</th></tr></thead>
         <tbody>
-          <tr><td><kbd>F3</kbd></td><td>Interactive Music Checker</td><td>Synchronized playback of up to 8 layers. The selected audio files line up in the order you selected them. You can also switch with the toolbar button or View → Display Mode</td></tr>
+          <tr><td><kbd>F3</kbd></td><td>Layer Music Checker</td><td>Synchronized playback of up to 8 layers. The selected audio files line up in the order you selected them. You can also switch with the toolbar button or View → Display Mode</td></tr>
           <tr><td><kbd>F8</kbd></td><td>Video / PDF mini player</td><td>A toggle. <kbd>Esc</kbd>/<kbd>Q</kbd> return to the playlist</td></tr>
           <tr><td><kbd>F9</kbd></td><td>Show only the playlist and waveform</td><td>Works from any mode. Pressing <kbd>F9</kbd> again does not return to the editor</td></tr>
           <tr><td><kbd>F10</kbd></td><td>Player mode</td><td>Does not go full screen. To return to the editor, use <kbd>F11</kbd>/<kbd>F12</kbd>. See <a href="#layout-player">Player mode</a></td></tr>
@@ -4971,7 +4971,7 @@
         <li>Menus: <a href="#shortcuts-ctx-fade-curve">Fade curve</a> / <a href="#shortcuts-ctx-volume-menu">Volume</a> / <a href="#shortcuts-ctx-stretch-menu">Time stretch</a> / <a href="#shortcuts-ctx-bit-menu">Bit depth</a></li>
         <li>Tools: <a href="#shortcuts-ctx-fade-adjust">Fade adjustment</a> / <a href="#shortcuts-ctx-silence">Silence/hit detection</a> / <a href="#shortcuts-ctx-volume-curve">Volume curve</a> / <a href="#shortcuts-ctx-pitch-curve">Pitch curve</a> / <a href="#shortcuts-ctx-pitch-batch">Batch pitch</a></li>
         <li>Player / layout: <a href="#shortcuts-ctx-layout">Layout switching and pane movement</a> / <a href="#shortcuts-ctx-tree-list">Tree and playlist</a> / <a href="#shortcuts-ctx-file-ops">File operations</a> / <a href="#shortcuts-ctx-player-play">Player playback</a> / <a href="#shortcuts-ctx-video-pdf">Video and PDF</a> / <a href="#shortcuts-ctx-lib-search">Library/playlist search</a></li>
-        <li><a href="#shortcuts-ctx-f3">Interactive Music Checker (F3)</a></li>
+        <li><a href="#shortcuts-ctx-f3">Layer Music Checker (F3)</a></li>
         <li><a href="#shortcuts-ctx-settings">Settings window</a></li>
       </ul>
 
@@ -5213,7 +5213,7 @@
           <tr><td><kbd>Ctrl</kbd>+<kbd>↑</kbd></td><td>Go to the folder tree</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>→</kbd></td><td>Go to the playlist</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>↓</kbd></td><td>Go to This PC</td></tr>
-          <tr><td><kbd>H</kbd></td><td>Toggle Header info (disabled in Interactive Music Checker)</td></tr>
+          <tr><td><kbd>H</kbd></td><td>Toggle Header info (disabled in Layer Music Checker)</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>Go to the search box of the focused Library or playlist</td></tr>
         </tbody>
       </table>
@@ -5461,7 +5461,7 @@
         </ul>
       </details>
 
-      <h4 id="shortcuts-ctx-f3">Interactive Music Checker (F3)</h4>
+      <h4 id="shortcuts-ctx-f3">Layer Music Checker (F3)</h4>
       <p>This mode plays up to 8 selected audio files in sync so you can compare them by ear. It works almost the same as the editor, but some operations are unavailable.</p>
       <h5>Open/close</h5>
       <table>

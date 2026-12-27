@@ -867,7 +867,7 @@
         <ul>
           <li>ミュートしたレーンはグレーで表示します。</li>
           <li>再生中でも切り替えられます。</li>
-          <li>Interactive Music Checker（<kbd>F3</kbd>）では、チャンネルソロは使えません。</li>
+          <li>Layer Music Checker（<kbd>F3</kbd>）では、チャンネルソロは使えません。</li>
         </ul>
         <details class="more">
           <summary>くわしく（チャンネルと編集の関係）</summary>
@@ -1357,7 +1357,7 @@
             <tr><td><kbd>Ctrl</kbd>+<kbd>→</kbd></td><td>プレイリストへ。</td></tr>
             <tr><td><kbd>Tab</kbd>／<kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>ツリー → このPC → プレイリストの順に進みます。<kbd>Shift</kbd> なら逆順です。</td></tr>
             <tr><td><kbd>F1</kbd></td><td>このPCペインの開閉（どのペインでも有効）。</td></tr>
-            <tr><td><kbd>F3</kbd></td><td>Interactive Music Checker を開きます。表示 → 表示モードの <span class="ui">F3：インタラクティブミュージックチェッカー</span> や、ツールバーの同じボタンでも開けます。</td></tr>
+            <tr><td><kbd>F3</kbd></td><td>Layer Music Checker を開きます。表示 → 表示モードの <span class="ui">F3：Layer Music Checker</span> や、ツールバーの同じボタンでも開けます。</td></tr>
           </tbody>
         </table>
         <ul>
@@ -1379,7 +1379,7 @@
           <li>ヘッダ情報が出ているとき、<kbd>Ctrl</kbd>+<kbd>→</kbd> は プレイリスト → ヘッダ構造 → 情報 の順に進みます。</li>
           <li><kbd>Ctrl</kbd>+<kbd>←</kbd> は 情報 → 構造 → プレイリスト の順に戻ります。</li>
           <li>フォーカス中に <kbd>Esc</kbd> を押すと波形へ戻ります。表示はそのままです。</li>
-          <li>Interactive Music Checker（<kbd>F3</kbd>）では、表示も切り替えも無効です。</li>
+          <li>Layer Music Checker（<kbd>F3</kbd>）では、表示も切り替えも無効です。</li>
         </ul>
         <details class="more">
           <summary>くわしく（表示の仕様）</summary>
@@ -1960,7 +1960,7 @@
               <tr><td>まとめて破棄</td><td><kbd>Alt</kbd>+<kbd>D</kbd></td></tr>
             </tbody>
           </table>
-          <p>Interactive Music Checker（<kbd>F3</kbd>）では、<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> は無効です。</p>
+          <p>Layer Music Checker（<kbd>F3</kbd>）では、<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> は無効です。</p>
         </details>
 
         <h4>右クリックメニュー</h4>
@@ -1992,9 +1992,9 @@
             <li>複数のタブを選んでいるときは「選択ファイルの時間を表示(I)」になり、選んだファイルだけを出します。</li>
             <li>タイル配置は 2 タブ以上のときだけ選べます。波形エリアに収まらない配置は選べません。チェックが今の配置です。</li>
             <li>「タブを検索」はタイル表示中のみ、「検索を解除」は絞り込み中のみ使えます。</li>
-            <li>Interactive Music Checker（<kbd>F3</kbd>）では、「このタブを閉じる」以外の閉じる項目は無効です。</li>
-            <li>Interactive Music Checker では、「全部のタブを選択する」も無効です。常に全部が選択状態のためです。</li>
-            <li>Interactive Music Checker では、タイル配置の項目も無効です。</li>
+            <li>Layer Music Checker（<kbd>F3</kbd>）では、「このタブを閉じる」以外の閉じる項目は無効です。</li>
+            <li>Layer Music Checker では、「全部のタブを選択する」も無効です。常に全部が選択状態のためです。</li>
+            <li>Layer Music Checker では、タイル配置の項目も無効です。</li>
           </ul>
         </details>
 
@@ -2033,7 +2033,7 @@
           <ul>
             <li>保存ダイアログの初期フォルダは、前回ミックスダウンした場所です。</li>
             <li>まだ無ければ、ファイルを持つ最初の選択タブの場所、それも無ければ前回の書き出し先です。選んだ場所は次回以降も使います。</li>
-            <li>Interactive Music Checker（<kbd>F3</kbd>）でも使えます。持ち込みレーンが 2 本以上あれば有効です。</li>
+            <li>Layer Music Checker（<kbd>F3</kbd>）でも使えます。持ち込みレーンが 2 本以上あれば有効です。</li>
             <li>F3 では MAX／MIN／S／M は見ませんが、各レーンの Vol. はミックスに反映します。</li>
             <li>F3 の結果はファイルへ保存するだけで、タブやレーンには載せません。</li>
             <li>F3 でも VST インサートは通りません。有効なインサートがあると、保存前に注意します。</li>
@@ -2149,7 +2149,7 @@
             <li>ウィンドウを狭くして今の配置が収まらなくなったときも、格子を試します。格子も無理ならタブ表示へ戻します。</li>
             <li>設定の一般タブ「複数ファイル」で、2 つ以上のファイルを開いたあとに自動で並べる配置を選べます。既定はタブのままです。</li>
             <li>自動で並べるときや起動時の復元でも、収まらなければ格子を試し、格子も無理なら並べません。</li>
-            <li>Interactive Music Checker（<kbd>F3</kbd>）では、タイル配置の項目は無効です。</li>
+            <li>Layer Music Checker（<kbd>F3</kbd>）では、タイル配置の項目は無効です。</li>
           </ul>
         </details>
 
@@ -2272,9 +2272,9 @@
           </ul>
         </details>
         <details class="more">
-          <summary>くわしく：Interactive Music Checker（F3）</summary>
+          <summary>くわしく：Layer Music Checker（F3）</summary>
           <ul>
-            <li>Interactive Music Checker（<kbd>F3</kbd>）では無効で、再生中も無音を飛ばしません。</li>
+            <li>Layer Music Checker（<kbd>F3</kbd>）では無効で、再生中も無音を飛ばしません。</li>
             <li>ステータスバーのボタン、<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>、再生メニュー、ツールバーも押せません。</li>
             <li>F3 を退出すると、エディタのオン／オフを戻します。</li>
           </ul>
@@ -2449,7 +2449,7 @@
             <li>エディタとプレイヤーの切り替えは、メーター類と同様に即座に切り替わります。</li>
             <li>同じモードのまま全部のタブを閉じたときなどは、1 秒かけてフェードアウトします。表示するときは常に即座です。</li>
             <li>波形をラウドネスの左へドックしているときは、大きなタイムコードだけ隠します。ヘッダ情報・編集履歴・VST は残ります。</li>
-            <li>Interactive Music Checker（<kbd>F3</kbd>）ではヘッダ情報を出さず、<kbd>H</kbd> も効きません。</li>
+            <li>Layer Music Checker（<kbd>F3</kbd>）ではヘッダ情報を出さず、<kbd>H</kbd> も効きません。</li>
           </ul>
         </details>
 
@@ -2682,7 +2682,7 @@
         <ul>
           <li>ボタン群はスピーカーアイコンの手前にあります。</li>
           <li>プレイヤーでは、Center Lock と Marker Click は隠れ、残りの 3 つだけ出ます。</li>
-          <li>Interactive Music Checker（<kbd>F3</kbd>）では Silent Skip は無効で、再生中も飛ばしません。</li>
+          <li>Layer Music Checker（<kbd>F3</kbd>）では Silent Skip は無効で、再生中も飛ばしません。</li>
         </ul>
 
         <h4>スピーカー</h4>
@@ -2838,7 +2838,7 @@
           <tr><td>可聴部分の前後のフェード</td><td>20 ms</td></tr>
         </tbody>
       </table>
-      <p>Interactive Music Checker（<kbd>F3</kbd>）では使えません。</p>
+      <p>Layer Music Checker（<kbd>F3</kbd>）では使えません。</p>
       <details class="more">
         <summary>くわしく</summary>
         <ul>
@@ -2859,7 +2859,7 @@
           <tr><td>左端のチャンネル名をクリック</td><td>そのチャンネルをソロにします。同じ名前をもう一度クリックすると解除します。</td></tr>
         </tbody>
       </table>
-      <p>再生中でも停止中でも使えます。波形の時間選択は変わりません。波形の操作は、そのチャンネルだけに効きます。Interactive Music Checker（<kbd>F3</kbd>）では使えません。</p>
+      <p>再生中でも停止中でも使えます。波形の時間選択は変わりません。波形の操作は、そのチャンネルだけに効きます。Layer Music Checker（<kbd>F3</kbd>）では使えません。</p>
       <details class="more">
         <summary>くわしく</summary>
         <ul>
@@ -2921,7 +2921,7 @@
           <li>オフにすると、幅と選択を忘れ、解析も止めます。</li>
           <li>保存したとき表示中なら、ディスクから取り直します。</li>
           <li>フォーカス中の <kbd>Esc</kbd> は、波形へフォーカスを戻します。表示は維持します。</li>
-          <li>Interactive Music Checker では使えません。</li>
+          <li>Layer Music Checker では使えません。</li>
           <li>プレイヤーでの使い方は <a href="#layout-player">プレイヤーモード → リストとフォーカス</a>を見てください。</li>
         </ul>
       </details>
@@ -3058,7 +3058,7 @@
         <summary>くわしく</summary>
         <ul>
           <li>複数タブを選んでいても、<kbd>X</kbd> はアクティブなファイルだけに効きます。</li>
-          <li>Interactive Music Checker では、<kbd>X</kbd> を持ち込み全レーンへ同じ表示窓・再生位置で適用します。</li>
+          <li>Layer Music Checker では、<kbd>X</kbd> を持ち込み全レーンへ同じ表示窓・再生位置で適用します。</li>
         </ul>
       </details>
 
@@ -3107,7 +3107,7 @@
       <ul>
         <li>プレイヤー：プレイリストの右クリック、または <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>。</li>
         <li>エディタ：タブを複数選んで <kbd>Ctrl</kbd>+<kbd>L</kbd> または <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>。</li>
-        <li>Interactive Music Checker（<kbd>F3</kbd>）：<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>、メニュー、ツールバー。</li>
+        <li>Layer Music Checker（<kbd>F3</kbd>）：<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>、メニュー、ツールバー。</li>
       </ul>
       <p>曲線ベースの音量（<kbd>Ctrl</kbd>+<kbd>L</kbd>）や<a href="#volume-curve">音量カーブ</a>（<kbd>V</kbd>）とは別の機能です。</p>
       <details class="more">
@@ -3391,7 +3391,7 @@
         <ul>
           <li>波形右クリック → タブに、「全部のタブを選択する(A)」（<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> と同じ）があります。</li>
           <li>同じく「同じ色のファイルをすべて選択(Y)」（<kbd>Shift</kbd>+<kbd>C</kbd> と同じ）もあります。</li>
-          <li>Interactive Music Checker では、「全部のタブを選択する」は無効です。</li>
+          <li>Layer Music Checker では、「全部のタブを選択する」は無効です。</li>
         </ul>
       </details>
 
@@ -3687,7 +3687,7 @@
       <details class="more">
         <summary>くわしく</summary>
         <ul>
-          <li>録音中と、F3（Interactive Music Checker）のあいだは、<kbd>Ctrl</kbd>+<kbd>D</kbd> は働きません。</li>
+          <li>録音中と、F3（Layer Music Checker）のあいだは、<kbd>Ctrl</kbd>+<kbd>D</kbd> は働きません。</li>
           <li>検出できる区間やヒットが無いときは、「検出できる区間がありません。」「検出できるヒットポイントがありません。」と表示します。</li>
         </ul>
       </details>
@@ -4222,7 +4222,7 @@
           <tr><td>プレイヤー</td><td>リストの曲は覚えません。</td></tr>
           <tr><td>エディタ（未保存なし）で、プレイヤー起動モードで開き直す</td><td>前回のタブを、プレイリストとして軽く戻します。</td></tr>
           <tr><td>エディタ（未保存あり）</td><td>エディタと同じにフル復元し、波形を出します。</td></tr>
-          <tr><td>Interactive Music Checker（<kbd>F3</kbd>）</td><td>エディタ起点なら、持ち込んだタブと退避したタブを同じように戻します。</td></tr>
+          <tr><td>Layer Music Checker（<kbd>F3</kbd>）</td><td>エディタ起点なら、持ち込んだタブと退避したタブを同じように戻します。</td></tr>
         </tbody>
       </table>
       <p>プレイリストとして戻すときは、件数が多くても、起動を待たせません。</p>
@@ -4512,7 +4512,7 @@
       <ul>
         <li>表の列は <strong>キー｜動作｜備考</strong> です。使えるモードや条件は、備考に書いています。</li>
         <li>キーは <kbd>Ctrl</kbd>+<kbd>S</kbd> の形で書きます。←／→／↑／↓ は矢印キーです。</li>
-        <li>備考にモードの指定があるキーは、そのモードだけで使えます。Interactive Music Checker（<kbd>F3</kbd>）で使えないものも、備考に書いています。</li>
+        <li>備考にモードの指定があるキーは、そのモードだけで使えます。Layer Music Checker（<kbd>F3</kbd>）で使えないものも、備考に書いています。</li>
         <li>プレイリスト、動画、PDF、ツリーなど、特定の画面が開いているときだけ効くキーは、この章の最後の <a href="#shortcuts-context">状況別</a> にあります。</li>
       </ul>
       <p>この章の表：<a href="#shortcuts-accesskeys">アクセスキー</a>／<a href="#shortcuts-file">ファイル／タブ</a>／<a href="#shortcuts-play">再生</a>／<a href="#shortcuts-view">表示／ズーム</a>／<a href="#shortcuts-seek">シーク／選択</a>／<a href="#shortcuts-edit">編集</a>／<a href="#shortcuts-vst">VST インサート</a>／<a href="#shortcuts-mark">マーカー／リージョン／ループ</a>／<a href="#shortcuts-format">フォーマット</a>／<a href="#shortcuts-waapi">WAAPI</a>／<a href="#shortcuts-mouse">マウス／ポインタ</a>／<a href="#shortcuts-context">状況別</a></p>
@@ -4710,7 +4710,7 @@
       <table>
         <thead><tr><th>キー</th><th>動作</th><th>備考</th></tr></thead>
         <tbody>
-          <tr><td><kbd>F3</kbd></td><td>Interactive Music Checker</td><td>最大 8 レイヤーの同期再生。選択した音声が、選択順に並びます。ツールバーのボタン、表示 → 表示モードでも切り替えられます</td></tr>
+          <tr><td><kbd>F3</kbd></td><td>Layer Music Checker</td><td>最大 8 レイヤーの同期再生。選択した音声が、選択順に並びます。ツールバーのボタン、表示 → 表示モードでも切り替えられます</td></tr>
           <tr><td><kbd>F8</kbd></td><td>動画／PDF ミニプレイヤー</td><td>トグルです。<kbd>Esc</kbd>／<kbd>Q</kbd> でプレイリストへ戻ります</td></tr>
           <tr><td><kbd>F9</kbd></td><td>プレイリストと波形だけを表示</td><td>どのモードからでも使えます。同じ <kbd>F9</kbd> ではエディタへ戻りません</td></tr>
           <tr><td><kbd>F10</kbd></td><td>プレイヤーモード</td><td>全画面にはしません。エディタへ戻すときは <kbd>F11</kbd>／<kbd>F12</kbd> です。くわしくは <a href="#layout-player">プレイヤーモード</a></td></tr>
@@ -4977,7 +4977,7 @@
         <li>メニュー：<a href="#shortcuts-ctx-fade-curve">フェードカーブ</a>／<a href="#shortcuts-ctx-volume-menu">音量</a>／<a href="#shortcuts-ctx-stretch-menu">タイムストレッチ</a>／<a href="#shortcuts-ctx-bit-menu">ビット深度</a></li>
         <li>ツール：<a href="#shortcuts-ctx-fade-adjust">フェード調整</a>／<a href="#shortcuts-ctx-silence">無音・ヒット検出</a>／<a href="#shortcuts-ctx-volume-curve">音量カーブ</a>／<a href="#shortcuts-ctx-pitch-curve">ピッチカーブ</a>／<a href="#shortcuts-ctx-pitch-batch">ピッチ一括</a></li>
         <li>プレイヤー／レイアウト：<a href="#shortcuts-ctx-layout">レイアウト切替とペイン移動</a>／<a href="#shortcuts-ctx-tree-list">ツリーとプレイリスト</a>／<a href="#shortcuts-ctx-file-ops">ファイル操作</a>／<a href="#shortcuts-ctx-player-play">プレイヤーの再生</a>／<a href="#shortcuts-ctx-video-pdf">動画と PDF</a>／<a href="#shortcuts-ctx-lib-search">ライブラリ／プレイリスト検索</a></li>
-        <li><a href="#shortcuts-ctx-f3">Interactive Music Checker（F3）</a></li>
+        <li><a href="#shortcuts-ctx-f3">Layer Music Checker（F3）</a></li>
         <li><a href="#shortcuts-ctx-settings">設定ウィンドウ</a></li>
       </ul>
 
@@ -5219,7 +5219,7 @@
           <tr><td><kbd>Ctrl</kbd>+<kbd>↑</kbd></td><td>フォルダツリーへ</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>→</kbd></td><td>プレイリストへ</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>↓</kbd></td><td>このPCへ</td></tr>
-          <tr><td><kbd>H</kbd></td><td>ヘッダ情報の表示切替（Interactive Music Checker では無効）</td></tr>
+          <tr><td><kbd>H</kbd></td><td>ヘッダ情報の表示切替（Layer Music Checker では無効）</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>フォーカス中のライブラリまたはプレイリストの検索欄へ</td></tr>
         </tbody>
       </table>
@@ -5467,7 +5467,7 @@
         </ul>
       </details>
 
-      <h4 id="shortcuts-ctx-f3">Interactive Music Checker（F3）</h4>
+      <h4 id="shortcuts-ctx-f3">Layer Music Checker（F3）</h4>
       <p>選択した音声を最大 8 本まで同期再生して聴き比べるモードです。エディタとほぼ同じ操作で使えますが、使えない操作もあります。</p>
       <h5>開く／閉じる</h5>
       <table>
