@@ -3095,6 +3095,22 @@ internal static class LibraryPlayerMode
     }
 
     /// <summary>
+    /// テンキー 1／3 押し続け中に Ctrl／Alt を足す・離したときの目標倍率。
+    /// Ctrl ありで半速（Alt 併用で 1/4 速）、Ctrl なしで 3 倍速。
+    /// </summary>
+    public static double ResolveNumpadShuttleSpeed(bool ctrlDown, bool altDown)
+    {
+        if (!ctrlDown)
+        {
+            return PlaybackSampleProvider.FastSpeed;
+        }
+
+        return altDown
+            ? PlaybackSampleProvider.QuarterSpeed
+            : PlaybackSampleProvider.HalfSpeed;
+    }
+
+    /// <summary>
     /// テンキー再生操作（プレイヤー／エディタ共通）。
     /// 2／8 は割り当てなし（呼び出し側で握りつぶし。割合ジャンプにはしない）。
     /// </summary>

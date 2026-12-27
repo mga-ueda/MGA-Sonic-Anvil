@@ -818,6 +818,18 @@ public partial class MainWindow
         if (key is Key.LeftCtrl or Key.RightCtrl)
         {
             FlushDeferredVstInsertSync();
+            // テンキー 1／3 押し続け中に Ctrl を離したら 3 倍速へ戻す（止めない）。
+            var otherCtrlDown = key == Key.LeftCtrl
+                ? Keyboard.IsKeyDown(Key.RightCtrl) || IsVkDown(0xA3)
+                : Keyboard.IsKeyDown(Key.LeftCtrl) || IsVkDown(0xA2);
+            if (!otherCtrlDown
+                && TryRetargetNumpadPlaybackShuttle(
+                    ctrlDown: false,
+                    altDown: IsPhysicalAltDown(),
+                    requireSlow: false))
+            {
+                e.Handled = true;
+            }
         }
 
         if (key is Key.Home or Key.End or Key.PageUp or Key.PageDown)
@@ -1101,6 +1113,18 @@ public partial class MainWindow
         {
             StopPlaybackShuttle();
             return false;
+        }
+
+        // テンキー 1／3 の早戻し／早送り中に Ctrl を足す→止めずに半速（Alt 併用で 1/4 速）へ即移行。
+        if (key is Key.LeftCtrl or Key.RightCtrl)
+        {
+            if (TryRetargetNumpadPlaybackShuttle(
+                ctrlDown: true,
+                altDown: IsPhysicalAltDown(),
+                requireSlow: false))
+            {
+                return true;
+            }
         }
 
         // Ctrl＋テンキー半速中に Alt を足す／離す（KeyDown）→ 止めずに 1/4 速へ。

@@ -800,28 +800,24 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Ctrl＋テンキー半速／1/4 速の押し中に Alt を足す／離すとき、止めずに倍率だけ切り替える。
-    /// ±3x シャトルは対象外。
+    /// テンキー 1／3 押し続け中に Ctrl／Alt を足す／離すとき、止めずに倍率だけ切り替える。
     /// </summary>
-    private bool TryRetargetSlowPlaybackShuttle()
+    private bool TryRetargetNumpadPlaybackShuttle(bool ctrlDown, bool altDown, bool requireSlow)
     {
         if (_playbackShuttleDirection == 0)
         {
             return false;
         }
 
-        var magnitude = _playbackShuttleMagnitude;
-        var isSlow = Math.Abs(magnitude - PlaybackSampleProvider.HalfSpeed) < 1e-9
-            || Math.Abs(magnitude - PlaybackSampleProvider.QuarterSpeed) < 1e-9;
-        if (!isSlow)
+        if (requireSlow)
         {
-            return false;
-        }
-
-        var ctrlDown = IsVkDown(0x11) || IsVkDown(0xA2) || IsVkDown(0xA3);
-        if (!ctrlDown)
-        {
-            return false;
+            var magnitude = _playbackShuttleMagnitude;
+            var isSlow = Math.Abs(magnitude - PlaybackSampleProvider.HalfSpeed) < 1e-9
+                || Math.Abs(magnitude - PlaybackSampleProvider.QuarterSpeed) < 1e-9;
+            if (!isSlow || !ctrlDown)
+            {
+                return false;
+            }
         }
 
         var numpadVk = _playbackShuttleDirection < 0 ? 0x61 : 0x63;
@@ -830,11 +826,22 @@ public partial class MainWindow
             return false;
         }
 
-        var next = IsPhysicalAltDown()
-            ? PlaybackSampleProvider.QuarterSpeed
-            : PlaybackSampleProvider.HalfSpeed;
+        var next = LibraryPlayerMode.ResolveNumpadShuttleSpeed(ctrlDown, altDown);
         BeginOrContinuePlaybackShuttle(_playbackShuttleDirection, next);
         return true;
+    }
+
+    /// <summary>
+    /// Ctrl＋テンキー半速／1/4 速の押し中に Alt を足す／離すとき、止めずに倍率だけ切り替える。
+    /// ±3x シャトルは対象外。
+    /// </summary>
+    private bool TryRetargetSlowPlaybackShuttle()
+    {
+        var ctrlDown = IsVkDown(0x11) || IsVkDown(0xA2) || IsVkDown(0xA3);
+        return TryRetargetNumpadPlaybackShuttle(
+            ctrlDown,
+            IsPhysicalAltDown(),
+            requireSlow: true);
     }
 
     private void StopPlaybackShuttle()
