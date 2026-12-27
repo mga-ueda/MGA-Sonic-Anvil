@@ -92,4 +92,45 @@ public sealed class LaunchFilesTests
             LaunchFiles.SetStartup([]);
         }
     }
+
+    [Fact]
+    public void ShouldRevealOnExternalActivation_WaitsForStartupRestoreCompletion()
+    {
+        Assert.False(LaunchFiles.ShouldRevealOnExternalActivation(startupRestoreCompleted: false));
+        Assert.True(LaunchFiles.ShouldRevealOnExternalActivation(startupRestoreCompleted: true));
+    }
+
+    [Fact]
+    public void ShouldPlayLaunchBatch_PlaysFirstBatchOrUpgradeToVideoMiniOnly()
+    {
+        // 初回バッチは常に再生開始。
+        Assert.True(LaunchFiles.ShouldPlayLaunchBatch(
+            burstStartedPlayback: false,
+            batchHasVideo: false,
+            videoMiniActive: false));
+        Assert.True(LaunchFiles.ShouldPlayLaunchBatch(
+            burstStartedPlayback: false,
+            batchHasVideo: true,
+            videoMiniActive: false));
+
+        // 同一バーストで既に再生開始済みなら、後続の音声・動画ミニ中の追加動画は割り込まず追加のみ。
+        Assert.False(LaunchFiles.ShouldPlayLaunchBatch(
+            burstStartedPlayback: true,
+            batchHasVideo: false,
+            videoMiniActive: false));
+        Assert.False(LaunchFiles.ShouldPlayLaunchBatch(
+            burstStartedPlayback: true,
+            batchHasVideo: false,
+            videoMiniActive: true));
+        Assert.False(LaunchFiles.ShouldPlayLaunchBatch(
+            burstStartedPlayback: true,
+            batchHasVideo: true,
+            videoMiniActive: true));
+
+        // 音声バッチで再生開始直後に動画が来たときだけ動画ミニへ昇格して再生する。
+        Assert.True(LaunchFiles.ShouldPlayLaunchBatch(
+            burstStartedPlayback: true,
+            batchHasVideo: true,
+            videoMiniActive: false));
+    }
 }
