@@ -673,6 +673,7 @@ public partial class MainWindow
             return;
         }
 
+        ReleaseStuckScrub();
         var playing = _player.IsPlaying;
         var frame = _player.CursorFrame;
         try
@@ -737,6 +738,7 @@ public partial class MainWindow
     {
         CommitTimelineNudgeSession();
         StopMarkerNudge();
+        LayerMusicChecker.AbandonScrub();
         LayerMusicChecker.CancelMarkerCommentEdit();
         LayerMusicChecker.ClearMarkerSelection();
         HookLayerMusicCheckerEvents(false);
@@ -1171,6 +1173,12 @@ public partial class MainWindow
         {
             LayerMusicChecker.SeekRatioChanged -= LayerMusicChecker_SeekRatioChanged;
             LayerMusicChecker.SeekRatioChanged += LayerMusicChecker_SeekRatioChanged;
+            LayerMusicChecker.ScrubStarted -= LayerMusicChecker_ScrubStarted;
+            LayerMusicChecker.ScrubStarted += LayerMusicChecker_ScrubStarted;
+            LayerMusicChecker.ScrubPreviewed -= LayerMusicChecker_ScrubPreviewed;
+            LayerMusicChecker.ScrubPreviewed += LayerMusicChecker_ScrubPreviewed;
+            LayerMusicChecker.ScrubEnded -= LayerMusicChecker_ScrubEnded;
+            LayerMusicChecker.ScrubEnded += LayerMusicChecker_ScrubEnded;
             LayerMusicChecker.FadeSecondsChanged -= LayerMusicChecker_FadeSecondsChanged;
             LayerMusicChecker.FadeSecondsChanged += LayerMusicChecker_FadeSecondsChanged;
             LayerMusicChecker.CueChanged -= LayerMusicChecker_CueChanged;
@@ -1203,6 +1211,9 @@ public partial class MainWindow
         else
         {
             LayerMusicChecker.SeekRatioChanged -= LayerMusicChecker_SeekRatioChanged;
+            LayerMusicChecker.ScrubStarted -= LayerMusicChecker_ScrubStarted;
+            LayerMusicChecker.ScrubPreviewed -= LayerMusicChecker_ScrubPreviewed;
+            LayerMusicChecker.ScrubEnded -= LayerMusicChecker_ScrubEnded;
             LayerMusicChecker.FadeSecondsChanged -= LayerMusicChecker_FadeSecondsChanged;
             LayerMusicChecker.CueChanged -= LayerMusicChecker_CueChanged;
             LayerMusicChecker.SelectionChanged -= LayerMusicChecker_SelectionChanged;
@@ -2408,6 +2419,119 @@ public partial class MainWindow
         SeekLayerMusicToFrame(frame);
     }
 
+    private void LayerMusicChecker_ScrubStarted(object? sender, long frame) =>
+        OnLayerMusicScrubStarted(frame);
+
+    private void LayerMusicChecker_ScrubPreviewed(object? sender, long frame) =>
+        OnLayerMusicScrubPreviewed(frame);
+
+    private void LayerMusicChecker_ScrubEnded(object? sender, (long Frame, bool Commit) e) =>
+        OnLayerMusicScrubEnded(e.Frame, e.Commit);
+
+    private void OnLayerMusicScrubStarted(long frame)
+    {
+        if (!IsLayerMusicCheckerActive || _layerMixer.TimelineFrames <= 0)
+        {
+            return;
+        }
+
+        StopPlaybackShuttle();
+        StopSeekNudge();
+        CancelLayerMusicStoppedLoudness(clearCache: false);
+        _resumeAfterScrub = _player.IsPlaying && !_player.IsScrubbing;
+        _playTimer.Stop();
+        LayerMusicChecker.ScrubPlayheadFollowsAudio = _player.UsesTapeScrub;
+        _tapeScrubUiFrame = long.MinValue;
+        _tapeScrubMetersIdle = false;
+        try
+        {
+            ApplyScrubViewSpan();
+            _player.BeginLayerScrub(_layerMixer, frame);
+            _playbackGeneration = _player.Generation;
+            LayerMusicChecker.ScrubPlayheadFollowsAudio = _player.UsesTapeScrub;
+            Transport.SetPlaying(true);
+            StartMeterRendering();
+            if (_player.UsesTapeScrub)
+            {
+                StartTapeScrubUiFollow();
+                SyncTapeScrubPlayhead();
+            }
+            else
+            {
+                SyncLayerMusicTimecode(
+                    frame,
+                    _layerMixer.TimelineFrames,
+                    Math.Max(1, _layerMixer.SampleRate));
+            }
+        }
+        catch (Exception ex)
+        {
+            _resumeAfterScrub = false;
+            PausePlaybackSoft();
+            OwnerCenteredMessageBox.Show(this, ex.Message, UiStrings.AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnLayerMusicScrubPreviewed(long frame)
+    {
+        if (!IsLayerMusicCheckerActive || !_player.IsScrubbing)
+        {
+            return;
+        }
+
+        ApplyScrubViewSpan();
+        _player.CaptureLayerScrub(frame);
+        if (_player.UsesTapeScrub)
+        {
+            StartTapeScrubUiFollow();
+            return;
+        }
+
+        SyncLayerMusicOverviewPlayhead(frame);
+        SyncLayerMusicTimecode(
+            frame,
+            _layerMixer.TimelineFrames,
+            Math.Max(1, _layerMixer.SampleRate));
+    }
+
+    private void OnLayerMusicScrubEnded(long frame, bool commit)
+    {
+        if (!IsLayerMusicCheckerActive)
+        {
+            return;
+        }
+
+        var resume = commit && _resumeAfterScrub;
+        _resumeAfterScrub = false;
+        // テープ追従は聞こえている位置で確定（マウス目標まで未到達でもよい）。
+        if (_player.UsesTapeScrub && _player.IsScrubbing)
+        {
+            frame = _player.CursorFrame;
+        }
+
+        if (_player.IsScrubbing)
+        {
+            _player.EndScrub();
+        }
+
+        LayerMusicChecker.ScrubPlayheadFollowsAudio = false;
+        StopTapeScrubUiFollow();
+        // 追いつきで止めた解析タイマー／無音ゲートを必ず戻す。
+        _player.SetScrubOutputIdle(false);
+        Spectrum.StartTicks();
+        VectorScope.StartTicks();
+
+        if (resume)
+        {
+            StartLayerMusicPlaybackAt(frame);
+            StartMeterRendering();
+            return;
+        }
+
+        PausePlaybackSoft();
+        SeekLayerMusicToFrame(frame);
+    }
+
     private void LayerMusicChecker_FadeSecondsChanged(object? sender, int seconds)
     {
         LayerMusicFadeBox.Text = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -2444,6 +2568,12 @@ public partial class MainWindow
             return;
         }
 
+        // テープスクラブ中は _tapeScrubUiTimer（SmoothCursorFrame）側で追従する。
+        if (_player.IsScrubbing && _player.UsesTapeScrub)
+        {
+            return;
+        }
+
         // 再生ヘッドだけ表示更新周期に合わせ、シークのカクつきを抑える。
         SyncLayerMusicPlayheadOnly();
     }
@@ -2455,11 +2585,16 @@ public partial class MainWindow
             return;
         }
 
+        LayerMusicChecker.RefreshWaveSources();
+        if (_player.IsScrubbing && _player.UsesTapeScrub)
+        {
+            return;
+        }
+
         var rate = Math.Max(1, _layerMixer.SampleRate);
         var timeline = Math.Max(0, _layerMixer.TimelineFrames);
         var frame = ClampLayerMusicDisplayFrame(_player.CursorFrame, timeline);
 
-        LayerMusicChecker.RefreshWaveSources();
         // 表示追従はここ（~16ms）。Composition 毎だとレーン波形の全再描画でタイムコードが詰まる。
         // 停止中はエディタ同様に追従しない。全体ビューでずらした窓をシーク位置へ戻さない。
         if (IsPlaybackActive() && !Overview.IsDragging)

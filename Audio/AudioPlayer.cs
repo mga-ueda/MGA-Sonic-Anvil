@@ -974,6 +974,49 @@ internal sealed class AudioPlayer : IDisposable
         _provider.CaptureScrub(document, frame);
     }
 
+    /// <summary>Layer Music Checker 用。ミキサーを維持したままテープスクラブを開始する。</summary>
+    public void BeginLayerScrub(LayerMusicMixer mixer, long frame)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(mixer);
+        var refillQueued = _playing && !_scrubbing && _output is not AsioOut;
+        if (!_provider.HasLayerMixer)
+        {
+            _provider.BindLayers(mixer, frame, loop: false);
+            ApplyPlaybackRouting();
+            EnsureDeviceMatchesProvider();
+        }
+        else
+        {
+            _provider.SeekFrame(frame);
+        }
+
+        _provider.SetScrubbing(true);
+        _provider.CaptureLayerScrub(frame);
+        EnsureOutputDevice();
+        if (_output is null)
+        {
+            throw new InvalidOperationException(UiStrings.ErrAudioOutputUnavailable);
+        }
+
+        _scrubbing = true;
+        ResetSmoothPlayhead(_provider.CursorFrame);
+        if (refillQueued)
+        {
+            RefillOutputForScrub();
+        }
+        else if (!_playing)
+        {
+            StartOutput();
+        }
+    }
+
+    public void CaptureLayerScrub(long frame)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _provider.CaptureLayerScrub(frame);
+    }
+
     public void EndScrub()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

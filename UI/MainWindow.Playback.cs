@@ -897,12 +897,18 @@ public partial class MainWindow
             Waveform.AbandonScrub();
         }
 
+        if (LayerMusicChecker.IsScrubbing)
+        {
+            LayerMusicChecker.AbandonScrub();
+        }
+
         if (_player.IsScrubbing)
         {
             _player.EndScrub();
         }
 
         Waveform.ScrubPlayheadFollowsAudio = false;
+        LayerMusicChecker.ScrubPlayheadFollowsAudio = false;
         _resumeAfterScrub = false;
         if (_player.IsPlaying)
         {
@@ -2603,7 +2609,10 @@ public partial class MainWindow
             return;
         }
 
-        _player.SetScrubViewSpan((long)Math.Max(1, Math.Round(Waveform.ViewSpanFrames)));
+        var span = IsLayerMusicCheckerActive
+            ? LayerMusicChecker.ViewSpanFrames
+            : Waveform.ViewSpanFrames;
+        _player.SetScrubViewSpan((long)Math.Max(1, Math.Round(span)));
     }
 
 
@@ -2698,7 +2707,40 @@ public partial class MainWindow
     /// <summary>テープスクラブ中、シークバーを外挿付き音声ヘッドへ合わせる。</summary>
     private void SyncTapeScrubPlayhead()
     {
-        if (_document is null || !_player.IsScrubbing || !_player.UsesTapeScrub)
+        if (!_player.IsScrubbing || !_player.UsesTapeScrub)
+        {
+            return;
+        }
+
+        if (IsLayerMusicCheckerActive)
+        {
+            var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+            if (timeline <= 0)
+            {
+                return;
+            }
+
+            var layerFrame = ClampLayerMusicDisplayFrame(_player.SmoothCursorFrame, timeline);
+            if (layerFrame == _tapeScrubUiFrame)
+            {
+                return;
+            }
+
+            _tapeScrubUiFrame = layerFrame;
+            LayerMusicChecker.SetPlayheadFromPlayback(layerFrame);
+            SyncLayerMusicOverviewPlayhead(layerFrame);
+            var rate = Math.Max(1, _layerMixer.SampleRate);
+            SyncLayerMusicTimecode(layerFrame, timeline, rate);
+            if (EditorPositionTimecodeHost.Visibility == Visibility.Visible)
+            {
+                EditorPositionTimecode.SetDisplay(
+                    UiStrings.FormatStatusTime(layerFrame, rate, StatusTimes.ShowSamples));
+            }
+
+            return;
+        }
+
+        if (_document is null)
         {
             return;
         }
@@ -2736,6 +2778,11 @@ public partial class MainWindow
         if (Waveform.IsScrubbing)
         {
             Waveform.AbandonScrub();
+        }
+
+        if (LayerMusicChecker.IsScrubbing)
+        {
+            LayerMusicChecker.AbandonScrub();
         }
 
         if (TryHandleEffectPreviewEnded(_fadePreview, () =>

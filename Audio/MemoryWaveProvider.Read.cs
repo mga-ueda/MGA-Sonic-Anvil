@@ -1746,8 +1746,8 @@ internal sealed partial class PlaybackSampleProvider
         var frame = (long)Math.Floor(sourceFrame);
         if (_layerMixer is { } layers)
         {
-            // ホスト無音バッファではなくレイヤー加算。端数は切り捨てで十分。
-            layers.MixFrame(frame, dest[..srcCh]);
+            // ホスト無音バッファではなくレイヤー加算。可変速スクラブ等で端数が出るときは線形補間。
+            layers.MixFrameInterpolated(sourceFrame, dest[..srcCh]);
             return;
         }
 

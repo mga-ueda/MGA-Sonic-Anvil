@@ -1686,6 +1686,9 @@ public partial class MainWindow
         // グローバル Capture 解除はフェード / 変換メニューを閉じ、Closed で試聴まで止める。
         Waveform.AbandonScrub();
         Waveform.ScrubPlayheadFollowsAudio = false;
+        LayerMusicChecker.AbandonScrub();
+        LayerMusicChecker.ScrubPlayheadFollowsAudio = false;
+        StopTapeScrubUiFollow();
         if (_player.IsScrubbing)
         {
             _player.EndScrub();

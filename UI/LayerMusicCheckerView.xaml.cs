@@ -35,6 +35,11 @@ internal partial class LayerMusicCheckerView : UserControl
     private int _volFocusSlot;
     private bool _laneSeeking;
     private bool _laneSelecting;
+    private bool _scrubbing;
+    private Grid? _scrubHost;
+    private Cursor? _scrubHostIdleCursor;
+    private double _centerScrubX;
+    private long _scrubPointerFrame;
     private long _laneAnchorFrame;
     private double _laneDragStartX;
     private WaveSelection _pointerDownSelection = WaveSelection.Empty;
@@ -179,6 +184,9 @@ internal partial class LayerMusicCheckerView : UserControl
     }
 
     public event EventHandler<double>? SeekRatioChanged;
+    public event EventHandler<long>? ScrubStarted;
+    public event EventHandler<long>? ScrubPreviewed;
+    public event EventHandler<(long Frame, bool Commit)>? ScrubEnded;
     public event EventHandler<int>? FadeSecondsChanged;
     public event EventHandler? SlotStateChanged;
 
@@ -272,6 +280,14 @@ internal partial class LayerMusicCheckerView : UserControl
 
     /// <summary>レーン上のシークドラッグ中。再生追従で表示を動かさない。</summary>
     public bool IsLaneSeeking => _laneSeeking;
+
+    /// <summary>Ctrl+ドラッグによるスクラブ中。</summary>
+    public bool IsScrubbing => _scrubbing;
+
+    /// <summary>
+    /// true の間（テープスクラブ）、シークバーはマウスではなく音声ヘッドへ追従する。
+    /// </summary>
+    public bool ScrubPlayheadFollowsAudio { get; set; }
 
     public void CenterViewOnPlayhead()
     {
@@ -517,6 +533,7 @@ internal partial class LayerMusicCheckerView : UserControl
     /// </param>
     public void BindMixer(LayerMusicMixer mixer, IReadOnlyList<string> names, bool preserveView = false)
     {
+        AbandonScrub();
         _mixer = mixer;
         var timeline = mixer.TimelineFrames;
         var keepSelection = preserveView ? _scratch.Selection : WaveSelection.Empty;
@@ -855,6 +872,11 @@ internal partial class LayerMusicCheckerView : UserControl
 
     public bool ClearSelection()
     {
+        if (_scrubbing)
+        {
+            FinishScrub(commit: false, PlayheadFrame);
+        }
+
         if (_scratch.Selection.IsEmpty)
         {
             return false;
@@ -1035,7 +1057,7 @@ internal partial class LayerMusicCheckerView : UserControl
     /// </param>
     public void SetTransportTime(double currentSeconds, double totalSeconds, bool followView = true)
     {
-        if (_laneSeeking)
+        if (_laneSeeking || _scrubbing)
         {
             return;
         }
@@ -1047,6 +1069,59 @@ internal partial class LayerMusicCheckerView : UserControl
         if (followView)
         {
             FollowPlayhead();
+        }
+    }
+
+    /// <summary>テープスクラブ等、音声ヘッド位置からシークバーを直接追従させる。</summary>
+    public void SetPlayheadFromPlayback(long frame)
+    {
+        var timeline = TimelineFrames;
+        if (timeline <= 0)
+        {
+            return;
+        }
+
+        frame = ClampScrubFrame(frame);
+        var ratio = frame / (double)timeline;
+        if (Math.Abs(ratio - _playRatio) < 1e-12)
+        {
+            return;
+        }
+
+        ApplyPlayRatio(ratio);
+        if (_centerLocked)
+        {
+            CenterViewOnPlayhead();
+        }
+    }
+
+    public bool CancelScrub()
+    {
+        if (!_scrubbing)
+        {
+            return false;
+        }
+
+        FinishScrub(commit: false, PlayheadFrame);
+        return true;
+    }
+
+    public void AbandonScrub()
+    {
+        var host = _scrubHost;
+        var idleCursor = _scrubHostIdleCursor;
+        _scrubbing = false;
+        _scrubHost = null;
+        _scrubHostIdleCursor = null;
+        ScrubPlayheadFollowsAudio = false;
+        if (host is not null)
+        {
+            if (host.IsMouseCaptured)
+            {
+                host.ReleaseMouseCapture();
+            }
+
+            host.Cursor = idleCursor;
         }
     }
 
@@ -1864,6 +1939,13 @@ internal partial class LayerMusicCheckerView : UserControl
             return;
         }
 
+        if ((Keyboard.Modifiers & ModifierKeys.Control) != 0 && _scratch.TimelineFrames > 0)
+        {
+            BeginScrubInteraction(host, x);
+            e.Handled = true;
+            return;
+        }
+
         if ((HasSelectedTimelineItems || HasSelectedRegions)
             && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == 0)
         {
@@ -1899,6 +1981,13 @@ internal partial class LayerMusicCheckerView : UserControl
 
     private void ContinueLanePointer(Grid host, MouseEventArgs e)
     {
+        if (_scrubbing)
+        {
+            ContinueScrubInteraction(host, e.GetPosition(host).X);
+            e.Handled = true;
+            return;
+        }
+
         if (_markerDragging)
         {
             ContinueMarkerDrag(host, e.GetPosition(host));
@@ -1936,6 +2025,13 @@ internal partial class LayerMusicCheckerView : UserControl
 
     private void EndLanePointer(Grid host, MouseButtonEventArgs e)
     {
+        if (_scrubbing)
+        {
+            FinishScrub(commit: true, ClampScrubFrame(FrameAt(host, e.GetPosition(host).X)));
+            e.Handled = true;
+            return;
+        }
+
         if (_markerDragging)
         {
             FinishMarkerDrag(commit: true);
@@ -1974,6 +2070,12 @@ internal partial class LayerMusicCheckerView : UserControl
 
     private void CommitLanePointerIfCaptured()
     {
+        if (_scrubbing)
+        {
+            FinishScrub(commit: true, _scrubPointerFrame);
+            return;
+        }
+
         if (_markerDragging)
         {
             FinishMarkerDrag(commit: false);
@@ -1997,6 +2099,119 @@ internal partial class LayerMusicCheckerView : UserControl
         {
             SelectionChanged?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    private void BeginScrubInteraction(Grid host, double x)
+    {
+        EndMarkerCommentEdit(commit: true);
+        _scrubbing = true;
+        _scrubHost = host;
+        _scrubHostIdleCursor = host.Cursor;
+        host.CaptureMouse();
+        host.Cursor = Cursors.ScrollWE;
+        _centerScrubX = x;
+        var frame = ClampScrubFrame(FrameAt(host, x));
+        _scrubPointerFrame = frame;
+        if (!ScrubPlayheadFollowsAudio)
+        {
+            ApplyPlayheadFrame(frame);
+            if (_centerLocked)
+            {
+                CenterViewOnPlayhead();
+            }
+        }
+
+        ScrubStarted?.Invoke(this, frame);
+    }
+
+    private void ContinueScrubInteraction(Grid host, double x)
+    {
+        host.Cursor = Cursors.ScrollWE;
+        if (_centerLocked)
+        {
+            var width = Math.Max(1d, host.ActualWidth);
+            var dx = x - _centerScrubX;
+            _centerScrubX = x;
+            var origin = ScrubPlayheadFollowsAudio ? _scrubPointerFrame : PlayheadFrame;
+            var scrubFrame = ClampScrubFrame(origin + (long)Math.Round(dx / width * ViewSpanFrames));
+            if (scrubFrame != origin)
+            {
+                _scrubPointerFrame = scrubFrame;
+                if (!ScrubPlayheadFollowsAudio)
+                {
+                    ApplyPlayheadFrame(scrubFrame);
+                    CenterViewOnPlayhead();
+                }
+
+                ScrubPreviewed?.Invoke(this, scrubFrame);
+            }
+
+            return;
+        }
+
+        var frameAtPointer = ClampScrubFrame(FrameAt(host, x));
+        if (ScrubPlayheadFollowsAudio)
+        {
+            if (frameAtPointer != _scrubPointerFrame)
+            {
+                _scrubPointerFrame = frameAtPointer;
+                ScrubPreviewed?.Invoke(this, frameAtPointer);
+            }
+
+            return;
+        }
+
+        if (frameAtPointer != PlayheadFrame)
+        {
+            ApplyPlayheadFrame(frameAtPointer);
+            ScrubPreviewed?.Invoke(this, frameAtPointer);
+        }
+    }
+
+    private void FinishScrub(bool commit, long frame)
+    {
+        if (!_scrubbing)
+        {
+            return;
+        }
+
+        var host = _scrubHost;
+        var idleCursor = _scrubHostIdleCursor;
+        _scrubbing = false;
+        _scrubHost = null;
+        _scrubHostIdleCursor = null;
+        if (host is not null)
+        {
+            if (host.IsMouseCaptured)
+            {
+                host.ReleaseMouseCapture();
+            }
+
+            host.Cursor = idleCursor;
+        }
+
+        frame = ScrubPlayheadFollowsAudio
+            ? ClampScrubFrame(PlayheadFrame)
+            : ClampScrubFrame(_centerLocked ? PlayheadFrame : frame);
+        ApplyPlayheadFrame(frame);
+        if (_centerLocked)
+        {
+            CenterViewOnPlayhead();
+        }
+
+        ScrubEnded?.Invoke(this, (frame, commit));
+    }
+
+    private long ClampScrubFrame(long frame)
+    {
+        var timeline = TimelineFrames;
+        return timeline <= 0 ? 0 : Math.Clamp(frame, 0, timeline - 1);
+    }
+
+    private void ApplyPlayheadFrame(long frame)
+    {
+        var timeline = TimelineFrames;
+        ApplyPlayRatio(timeline <= 0 ? 0 : ClampScrubFrame(frame) / (double)timeline);
     }
 
     private bool TryBeginMarkerInteraction(Grid host, Point pos, MouseButtonEventArgs e)

@@ -1108,6 +1108,11 @@ public partial class MainWindow : Window
             Waveform.CancelScrub();
         }
 
+        if (LayerMusicChecker.IsScrubbing)
+        {
+            LayerMusicChecker.CancelScrub();
+        }
+
         _player.Stop();
         _playTimer.Stop();
         if (!LibraryPlayerMode.PreservesVisualPlayheadOnBind(IsLibraryMaximized))

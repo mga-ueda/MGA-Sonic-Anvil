@@ -1862,12 +1862,33 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
     }
 
     /// <summary>
+    /// Layer Music Checker 用。バインド済みのレイヤーミキサーに対してテープスクラブ目標を更新する。
+    /// </summary>
+    public void CaptureLayerScrub(long frame)
+    {
+        lock (_gate)
+        {
+            if (_layerMixer is null || !UsesTapeScrubNoLock())
+            {
+                return;
+            }
+
+            CaptureTapeScrubFrameNoLock(frame);
+        }
+    }
+
+    /// <summary>
     /// テープスクラブの追従目標だけ更新する。ヘッドは飛ばさず、Read が上限速度で追いつく。
     /// </summary>
     private void CaptureTapeScrubNoLock(AudioDocument document, long frame)
     {
         // ストリーム切替時のソロ再 Capture 用にグレイン側も文書を揃える。
         _scrub.Bind(document);
+        CaptureTapeScrubFrameNoLock(frame);
+    }
+
+    private void CaptureTapeScrubFrameNoLock(long frame)
+    {
         var channels = Math.Max(1, _channels);
         var max = UsedFrameCountNoLock(channels);
         if (max <= 0)

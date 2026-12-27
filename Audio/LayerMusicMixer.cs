@@ -448,6 +448,43 @@ internal sealed class LayerMusicMixer
         }
     }
 
+    /// <summary>
+    /// 分数フレーム対応のリアルタイムミックス（テープスクラブ等の可変速再生用）。
+    /// 端数が無いときは整数版と同一の負荷になる。
+    /// </summary>
+    public void MixFrameInterpolated(double sourceFrame, Span<float> dest)
+    {
+        dest.Clear();
+        lock (_gate)
+        {
+            if (_timelineFrames <= 0
+                || dest.Length <= 0
+                || sourceFrame < 0
+                || sourceFrame >= _timelineFrames)
+            {
+                return;
+            }
+
+            var frame0 = (long)Math.Floor(sourceFrame);
+            var frac = (float)(sourceFrame - frame0);
+            if (frac <= 1e-6f || frame0 + 1 >= _timelineFrames)
+            {
+                MixFrameNoLock(frame0, dest, respectMuteSolo: true, applyFaderAndMaster: true);
+                return;
+            }
+
+            var n = Math.Min(dest.Length, ChannelLayout.MaxChannels);
+            Span<float> next = stackalloc float[n];
+            next.Clear();
+            MixFrameNoLock(frame0, dest, respectMuteSolo: true, applyFaderAndMaster: true);
+            MixFrameNoLock(frame0 + 1, next, respectMuteSolo: true, applyFaderAndMaster: true);
+            var w0 = 1f - frac;
+            for (var c = 0; c < n; c++)
+            {
+                dest[c] = dest[c] * w0 + next[c] * frac;
+            }
+        }
+    }
 
     private readonly record struct OfflineSlot(float[] Interleaved, int Channels, long Frames, float Balance);
 

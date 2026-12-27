@@ -3379,6 +3379,12 @@ public partial class MainWindow
             return true;
         }
 
+        if (IsLayerMusicCheckerActive && LayerMusicChecker.IsScrubbing)
+        {
+            LayerMusicChecker.CancelScrub();
+            return true;
+        }
+
         if (Waveform.CancelMarkerInteraction())
         {
             return true;
