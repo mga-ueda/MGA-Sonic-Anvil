@@ -117,7 +117,7 @@ dotnet publish MgaSonicAnvil.csproj -c Release -r win-x64 --self-contained true 
 | `MainWindow.File.cs` / `.Export.cs` / `.TabExport.cs` | 開く・保存・書き出し |
 | `MainWindow.Tabs.cs` / `.Tiles.cs` / `.TileSearch.cs` / `.TabBatch.cs` | タブ、タイル表示、複数タブ一括処理 |
 | `MainWindow.Library*.cs` | プレイヤーモード（ライブラリツリー、このPC、プレイリスト、動画/PDF） |
-| `MainWindow.LayerMusic.cs` | F3 Interactive Music Checker |
+| `MainWindow.LayerMusic.cs` | F3 Layer Music Checker |
 | `MainWindow.Vst.cs` | VST3 インサート |
 | `MainWindow.Waapi.cs` | Wwise EXPORT |
 | `MainWindow.VolumeCurve.cs` / `.PitchCurve.cs` / `.Crossfade.cs` / `.Record.cs` / `.Format.cs` | 各機能 |
@@ -137,13 +137,13 @@ dotnet publish MgaSonicAnvil.csproj -c Release -r win-x64 --self-contained true 
 | エディタモード（既定） | F11 / F12 で戻る | `MainWindow` 本体、`WaveformView` |
 | プレイヤーモード（ライブラリ） | F10 | `LibraryPlayerMode`、`LibraryBrowserView*`、`MainWindow.Library*` |
 | このPC ペイン | F1 で開閉 | `LibraryBrowserView.ThisPc.cs`、`LibraryThisPcPaths` |
-| Interactive Music Checker（「レイヤーミュージックモード」とも呼ぶ） | F3 | `LayerMusic*`（`LayerMusicCheckerView`、`MainWindow.LayerMusic.cs`） |
+| Layer Music Checker（「レイヤーミュージックモード」とも呼ぶ） | F3 | `LayerMusic*`（`LayerMusicCheckerView`、`MainWindow.LayerMusic.cs`） |
 | プレイリストと波形だけ | F9 | `WindowLayoutSlot.F9` |
 | 動画 / PDF ミニプレイヤー | F8 | `MainWindow.LibraryVideoMini.cs` |
 
 F9〜F12 はレイアウト枠（`WindowLayoutSlot`、`Config/WindowLayoutPreset.cs`、`Config/AppLaunchModes.cs`）。
 
-### F3（Interactive Music Checker）の設計方針 ★
+### F3（Layer Music Checker）の設計方針 ★
 
 **F3 は「エディタモードの機能を基本すべて共有し、できないものだけ拒否する」方針。** 個別実装を増やすとメンテが大変になるため、ユーザーがこの方針に切り替えている。
 
@@ -299,7 +299,7 @@ gh release view "v<版>" --json url,tagName,name,assets
 
 - 最新リリース: **1.5.1-beta**（2026-12-18 公開）。
 - `main` は `origin/main` より 1 コミット先行（`.cursor/rules/no-computer-use.mdc` の追加。未プッシュ）。
-- 直近の開発の中心は **F3 Interactive Music Checker** のエディタ仕様への寄せ込み（レーン Vol.、フェード、ノーマライズ／ミックスダウン、マーカー表示、フォーカス制御）と、プレイヤーモードのプレイリスト／このPC まわり。
+- 直近の開発の中心は **F3 Layer Music Checker** のエディタ仕様への寄せ込み（レーン Vol.、フェード、ノーマライズ／ミックスダウン、マーカー表示、フォーカス制御）と、プレイヤーモードのプレイリスト／このPC まわり。
 - 未着手: Mac 版（`docs/mac/README.md` の「次にやること」参照）、テスト全件実行時の WPF テスト不安定（第 3 章）。
 
 最近の流れを知るには `git log --oneline -50` を見るのが早い。コミットメッセージが日本語で具体的なので、変更の意図がそのまま読める。
