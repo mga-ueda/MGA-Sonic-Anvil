@@ -1643,7 +1643,7 @@ internal partial class LayerMusicCheckerView : UserControl
         ApplyVolume(i, LayerMusicMixer.BalanceFromDb(nextDb));
     }
 
-    private static Grid MakeVolRow(out TextBox box)
+    internal static Grid MakeVolRow(out TextBox box)
     {
         var row = new Grid
         {
@@ -1673,6 +1673,7 @@ internal partial class LayerMusicCheckerView : UserControl
             Padding = new Thickness(4, 1, 4, 1),
             FontSize = 11.333,
             FontFamily = new FontFamily("Consolas"),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             TextAlignment = TextAlignment.Center,
             Text = LayerMusicMixer.FormatBalanceBox(LayerMusicMixer.BalanceUnity),

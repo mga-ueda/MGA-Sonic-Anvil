@@ -562,8 +562,8 @@ internal static class DesignMetrics
     /// <summary>F3 の番号と IN のあいだ。番号側の既存余白に少し足す。</summary>
     public static double LayerMusicLaneIndexGap => From96(10);
 
-    /// <summary>F3 レーン Vol. dB 入力の幅。</summary>
-    public static double LayerMusicVolBoxWidth => From96(48);
+    /// <summary>F3 レーン Vol. dB 入力の幅（−59.9 / +12.0 の 5 文字が見切れない幅）。</summary>
+    public static double LayerMusicVolBoxWidth => From96(60);
 
     /// <summary>F3 フェード秒入力の幅。</summary>
     public static double LayerMusicFadeBoxWidth => From96(36);
