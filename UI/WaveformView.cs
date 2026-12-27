@@ -9002,6 +9002,7 @@ internal sealed partial class WaveformView : Grid
         var again = _staticRebuildAgain;
         _staticRebuildAgain = false;
         SyncMouseGuideHeight();
+        ApplyMouseGuideOverlay();
         _staticHost.InvalidateVisual();
         _overlayHost.InvalidateVisual();
         _playheadHost.InvalidateVisual();
@@ -9013,6 +9014,7 @@ internal sealed partial class WaveformView : Grid
 
     private void InvalidatePlayheadLayer()
     {
+        ApplyMouseGuideOverlay();
         _overlayHost.InvalidateVisual();
         _playheadHost.InvalidateVisual();
     }
@@ -9430,9 +9432,13 @@ internal sealed partial class WaveformView : Grid
         }
 
         var over = IsGuideOverSelection(mx, _viewStart, ViewSpanFrames, new Rect(0, 0, ActualWidth, ActualHeight));
+        var brush = over
+            ? (_mouseGuideOnSelectionBrush ?? _mouseGuideBrush)
+            : _mouseGuideBrush;
         var moved = double.IsNaN(_appliedGuideX) || Math.Abs(_appliedGuideX - mx) >= MouseGuideMoveEpsilonPx;
         if (!moved
             && over == _guideOverSelection
+            && ReferenceEquals(_mouseGuideBar.Fill, brush)
             && _mouseGuideBar.Visibility == Visibility.Visible)
         {
             return;
@@ -9441,15 +9447,21 @@ internal sealed partial class WaveformView : Grid
         _appliedGuideX = mx;
         _mouseGuideTransform.X = mx;
         _mouseGuideBar.Visibility = Visibility.Visible;
-        if (over != _guideOverSelection)
+        if (!ReferenceEquals(_mouseGuideBar.Fill, brush))
         {
-            _mouseGuideBar.Fill = over
-                ? (_mouseGuideOnSelectionBrush ?? _mouseGuideBrush)
-                : _mouseGuideBrush;
+            _mouseGuideBar.Fill = brush;
         }
 
         _guideOverSelection = over;
     }
+
+    internal void SetPointerXForTest(double x)
+    {
+        SetMouseGuideFromX(x);
+        ApplyMouseGuideOverlay();
+    }
+
+    internal Brush? MouseGuideFillForTest => _mouseGuideBar.Fill;
 
     private void UpdateHoverCursor(Point pos)
     {
