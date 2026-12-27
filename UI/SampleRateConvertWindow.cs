@@ -46,6 +46,18 @@ internal sealed class SampleRateConvertWindow : Window
 
     public bool HeaderOnly => _headerOnlyBox.IsChecked == true;
 
+    /// <summary>出力サンプルレート一覧（高いレートから順）。</summary>
+    internal static IReadOnlyList<int> BuildPresetSampleRates()
+    {
+        var rates = new int[FormatConvert.SampleRates.Length];
+        for (var i = 0; i < rates.Length; i++)
+        {
+            rates[i] = FormatConvert.SampleRates[rates.Length - 1 - i];
+        }
+
+        return rates;
+    }
+
     public static SampleRateConvertResult Show(
         Window owner,
         AudioDocument document,
@@ -102,7 +114,7 @@ internal sealed class SampleRateConvertWindow : Window
             activateOnReveal: true);
 
         _rateCombo = CreateCombo(140);
-        foreach (var rate in FormatConvert.SampleRates)
+        foreach (var rate in BuildPresetSampleRates())
         {
             _rateCombo.Items.Add(new AudioRateItem(rate));
         }

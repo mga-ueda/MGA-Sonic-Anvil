@@ -39,6 +39,18 @@ internal static class FormatConvertPicker
         public Action<int>? OnHighlight { get; init; }
     }
 
+    /// <summary>ビット深度一覧（高いビット深度から順）。</summary>
+    internal static int[] BuildPresetBitDepths()
+    {
+        var depths = new int[FormatConvert.BitDepths.Length];
+        for (var i = 0; i < depths.Length; i++)
+        {
+            depths[i] = FormatConvert.BitDepths[depths.Length - 1 - i];
+        }
+
+        return depths;
+    }
+
     public static ContextMenu Show(
         FrameworkElement placementTarget,
         int currentValue,
@@ -64,7 +76,7 @@ internal static class FormatConvertPicker
             },
         };
 
-        var presets = FormatConvert.BitDepths;
+        var presets = BuildPresetBitDepths();
         var matched = Array.IndexOf(presets, currentValue);
         for (var i = 0; i < presets.Length; i++)
         {
