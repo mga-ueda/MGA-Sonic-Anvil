@@ -1357,7 +1357,7 @@
             <tr><td><kbd>Ctrl</kbd>+<kbd>→</kbd></td><td>プレイリストへ。</td></tr>
             <tr><td><kbd>Tab</kbd>／<kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>ツリー → このPC → プレイリストの順に進みます。<kbd>Shift</kbd> なら逆順です。</td></tr>
             <tr><td><kbd>F1</kbd></td><td>このPCペインの開閉（どのペインでも有効）。</td></tr>
-            <tr><td><kbd>F3</kbd></td><td>Layer Music Checker を開きます。表示 → 表示モードの <span class="ui">F3：Layer Music Checker</span> や、ツールバーの同じボタンでも開けます。</td></tr>
+            <tr><td><kbd>F3</kbd></td><td>Layer Music Checker を開きます（F3 中にもう一度押すと全画面／通常表示を切り替えます）。表示 → 表示モードの <span class="ui">F3：Layer Music Checker</span> や、ツールバーの同じボタンでも開けます。</td></tr>
           </tbody>
         </table>
         <ul>
@@ -3769,7 +3769,7 @@
         </tbody>
       </table>
       <ul>
-        <li>波形帯の役割下塗りも、同じ色で半透明に塗ります。</li>
+        <li>波形帯の役割下塗りを、それぞれの色で半透明に塗ります（マーカー名／リージョン名の文字色は変わりません）。</li>
         <li>下塗りの四隅は、設定の GUI 角丸に従います。</li>
         <li><code>-E</code> の赤は、書いたときだけ付きます。ループやサンプルループの後ろは、自動では赤くしません。</li>
       </ul>
@@ -3883,6 +3883,7 @@
           <li>MP3 など、リージョンとループを持てない形式では開けません。メッセージが出ます。</li>
           <li>音量カーブやピッチカーブの編集中も、開けません。警告が出ます。</li>
           <li>焼き込んだ結果が 0 dBFS を超えるときは、確認が出ます。OK を押すと、波形全体を下げて 0 dBFS 以内に収めます。Cancel を押すと、下げずに適用します。</li>
+          <li>Layer Music Checker（<kbd>F3</kbd>）でも使えます。持ち込み全レーンへ同じ設定で一括適用します。左の継ぎ目プレビューは各レーン（Vol. 反映、MAX／MIN／S／M は無視）をレーン色で重ね表示し、自動探索とゼロクロス吸着（<span class="ui">0</span>）は全レーンの Vol. 付きミックスを参照します。0 dBFS を超えて下げる場合は、全レーンを共通の下げ幅で下げてバランスを保ちます。持ち込みに MP3 などが含まれると開けません。</li>
           <li>プリクロスフェードの旗は始点の手前、ポストクロスフェードの旗は始点側に出ます。旗の位置と、合成を描く位置は別です。</li>
         </ul>
       </details>
@@ -3959,6 +3960,7 @@
           <li>Preview は、現在と違うレートのときだけ押せます。</li>
           <li>複数選択のバッチ変換では、Preview は表示されません。</li>
           <li>現在と同じレートのまま実行すると、何も変えずに閉じます。</li>
+          <li>Layer Music Checker（<kbd>F3</kbd>）でも使え、持ち込み全レーンへ一括で適用します（Preview は表示されません）。</li>
         </ul>
       </details>
 
@@ -3975,6 +3977,7 @@
           <li>4 bit は聴き比べ用です。4 bit のままでは書き出さず、16 bit で書きます。</li>
           <li>Wave に書くのは 8 / 16 / 24 bit です。元が 32 bit のときは、そのままの 32 bit で書けます。</li>
           <li>ビット深度の選択肢に 32 bit はありません。</li>
+          <li>Layer Music Checker（<kbd>F3</kbd>）でも使え、持ち込み全レーンへ一括で適用します（試聴はできません）。</li>
         </ul>
       </details>
 
@@ -4702,7 +4705,7 @@
           <tr><td><kbd>Shift</kbd>+<kbd>A</kbd></td><td>通常の波形表示へ戻す</td><td>エディタのみ。ラウドネス曲線の表示中は効きません。<kbd>Ctrl</kbd>+<kbd>L</kbd> か <kbd>Esc</kbd> で閉じます</td></tr>
           <tr><td><kbd>Alt</kbd>+↑／↓</td><td>スペクトログラムの暗部を持ち上げ</td><td>エディタのみ。押しっぱなしで連続します</td></tr>
           <tr><td><kbd>Shift</kbd>+<kbd>T</kbd></td><td>タイル表示の配置を巡回</td><td>エディタのみ。2 タブ以上のとき。<kbd>Ctrl</kbd>+<kbd>T</kbd> のトリムとは別です</td></tr>
-          <tr><td><kbd>Tab</kbd>／<kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>チャンネルソロの次／前</td><td>エディタのみ。F3 では無効</td></tr>
+          <tr><td><kbd>Tab</kbd>／<kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>チャンネルソロの次／前</td><td>F3 では各波形のソロを順に切替し、ソロ中のトラックを拡大（他は小さくモノラル表示。最後の次で解除）</td></tr>
           <tr><td><kbd>G</kbd></td><td>ステータスバーの NOW POS を入力</td><td></td></tr>
           <tr><td><kbd>H</kbd></td><td>ヘッダ情報の表示切替</td><td>F3 では無効。既定はプレイヤーがオフ、エディタがオン</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd></td><td>色設定</td><td>ダーク固定です</td></tr>
@@ -4714,7 +4717,7 @@
       <table>
         <thead><tr><th>キー</th><th>動作</th><th>備考</th></tr></thead>
         <tbody>
-          <tr><td><kbd>F3</kbd></td><td>Layer Music Checker</td><td>最大 8 レイヤーの同期再生。選択した音声が、選択順に並びます。ツールバーのボタン、表示 → 表示モードでも切り替えられます</td></tr>
+          <tr><td><kbd>F3</kbd></td><td>Layer Music Checker</td><td>最大 8 レイヤーの同期再生。選択した音声が、選択順に並びます。F3 中にもう一度押すと全画面／通常表示をトグルします。ツールバーのボタン、表示 → 表示モードでも切り替えられます</td></tr>
           <tr><td><kbd>F8</kbd></td><td>動画／PDF ミニプレイヤー</td><td>トグルです。<kbd>Esc</kbd>／<kbd>Q</kbd> でプレイリストへ戻ります</td></tr>
           <tr><td><kbd>F9</kbd></td><td>プレイリストと波形だけを表示</td><td>どのモードからでも使えます。同じ <kbd>F9</kbd> ではエディタへ戻りません</td></tr>
           <tr><td><kbd>F10</kbd></td><td>プレイヤーモード</td><td>全画面にはしません。エディタへ戻すときは <kbd>F11</kbd>／<kbd>F12</kbd> です。くわしくは <a href="#layout-player">プレイヤーモード</a></td></tr>
@@ -4725,7 +4728,7 @@
       <details class="more">
         <summary>くわしく</summary>
         <ul>
-          <li><kbd>F3</kbd>：簡易表示の帯選択からも開けます。メーターやスペクトラムは、既存のものを使います。</li>
+          <li><kbd>F3</kbd>：簡易表示の帯選択からも開けます。メーターやスペクトラムは、既存のものを使います。F3 中にもう一度押すと、レイアウトやアナライザの拡大率を変えずにウィンドウだけを全画面／通常表示で切り替えます。</li>
           <li><kbd>F8</kbd>：プレイリストなどの前面 UI は出しません。</li>
           <li><kbd>F9</kbd>：ステータスバーが隠れても、<kbd>Alt</kbd>+<kbd>Shift</kbd> の S／T／L とモニター列は効きます。プレイヤー中は R／N／P も効きます。</li>
           <li><kbd>F10</kbd>：同じ <kbd>F10</kbd> の再押下では、エディタへ戻りません。見た目を再適用するだけです。</li>
@@ -4894,7 +4897,7 @@
           <tr><td><kbd>M</kbd>／<kbd>Ins</kbd></td><td>マーカーを置く</td><td>選択が無ければ再生位置に置きます。選択中は、範囲を等分します。押しっぱなしは 1 つの履歴です</td></tr>
           <tr><td><kbd>Shift</kbd>+<kbd>L</kbd></td><td>選択をサンプルループにする</td><td>同じ範囲でもう一度押すと解除します</td></tr>
           <tr><td><kbd>Shift</kbd>+<kbd>R</kbd></td><td>選択をリージョンにする</td><td>同じ範囲で続けて押すと、等分します。解除は右クリックか <kbd>Delete</kbd> です</td></tr>
-          <tr><td><kbd>Shift</kbd>+<kbd>X</kbd></td><td>フェード調整ツール</td><td>エディタのみ。サンプルループの継ぎ目を調整します。くわしくは <a href="#fade-adjust">7 章のフェード調整ツール</a></td></tr>
+          <tr><td><kbd>Shift</kbd>+<kbd>X</kbd></td><td>フェード調整ツール</td><td>エディタと Layer Music Checker（F3）。サンプルループの継ぎ目を調整します。くわしくは <a href="#fade-adjust">7 章のフェード調整ツール</a></td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd></td><td>リネーム</td><td></td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Delete</kbd></td><td>選択中のマーカーを削除</td><td></td></tr>
           <tr><td><kbd>Alt</kbd>+←／→</td><td>再生位置のマーカー／端を動かす</td><td>1 px ずつです。点表示のときは 1 サンプルずつ動きます</td></tr>
@@ -4909,9 +4912,9 @@
       <table>
         <thead><tr><th>キー</th><th>動作</th><th>備考</th></tr></thead>
         <tbody>
-          <tr><td><kbd>S</kbd></td><td>サンプルレート コンバータ</td><td>F3 では無効</td></tr>
-          <tr><td><kbd>B</kbd></td><td>ビット深度</td><td>メニューが開きます。カーソル直下を避けて出ます。<kbd>Space</kbd> で試聴します</td></tr>
-          <tr><td><kbd>C</kbd></td><td>チャンネル コンバータ</td><td>スピーカー配置の切替ではありません</td></tr>
+          <tr><td><kbd>S</kbd></td><td>サンプルレート コンバータ</td><td>F3 では持ち込み全レーンへ一括適用します</td></tr>
+          <tr><td><kbd>B</kbd></td><td>ビット深度</td><td>メニューが開きます。カーソル直下を避けて出ます。<kbd>Space</kbd> で試聴します（F3 では持ち込み全レーンへ一括適用・試聴なし）</td></tr>
+          <tr><td><kbd>C</kbd></td><td>チャンネル コンバータ</td><td>スピーカー配置の切替ではありません。F3 では無効</td></tr>
         </tbody>
       </table>
       <p>プレイヤーでは、この 3 つのキーでは実行しません。右クリックかツールバーから行います。</p>
@@ -5477,7 +5480,7 @@
       <table>
         <thead><tr><th>キー</th><th>動作</th></tr></thead>
         <tbody>
-          <tr><td><kbd>F3</kbd></td><td>開く（表示 → 表示モード、またはツールバーの同じボタンでも開く）</td></tr>
+          <tr><td><kbd>F3</kbd></td><td>開く。F3 中にもう一度押すと全画面／通常表示をトグル（表示 → 表示モード、またはツールバーの同じボタンでも切替）</td></tr>
           <tr><td><kbd>F9</kbd>／<kbd>F10</kbd>／<kbd>F11</kbd>／<kbd>F12</kbd></td><td>退出する</td></tr>
         </tbody>
       </table>
@@ -5524,6 +5527,7 @@
           <tr><td><kbd>L</kbd>／再生中のダブルクリック</td><td>選択（無ければサンプルループ）の終端をループエンドとし、3 秒前へ飛んで無限ループ</td></tr>
           <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd></td><td>Single Loop のオン／オフ（エディタと同じ）</td></tr>
           <tr><td><kbd>Shift</kbd>+上段 <kbd>0</kbd>–<kbd>9</kbd></td><td>リージョン番号の先頭へ飛ぶ</td></tr>
+          <tr><td><kbd>Tab</kbd>／<kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>各波形のソロを順に切替し、ソロ中のトラックを拡大（対象がミュートなら解除、MIN／OUT なら MAX に上げ、他へ移っても音量は下げない。他のトラックは見た目だけモノラルで小さく表示。最後の次で解除し均等へ戻す。表示 → ソロからも可）</td></tr>
           <tr><td><kbd>Ctrl</kbd>+ドラッグ</td><td>波形やタイムゲージをつまんで聴く（ミックス後のスクラブ再生）</td></tr>
         </tbody>
       </table>
@@ -5573,6 +5577,8 @@
           <tr><td><kbd>U</kbd></td><td>編集履歴のプレビュー（各レーンを同じ段数だけ動かす）</td></tr>
           <tr><td><kbd>I</kbd>／<kbd>O</kbd></td><td>フェードイン／アウトのカーブ選択（<kbd>Space</kbd> の試聴はミックス出力。<kbd>Enter</kbd> の適用は全レーン）</td></tr>
           <tr><td><kbd>X</kbd></td><td>シークバー前後をフェード（表示中の窓と再生位置で全レーンへ適用）</td></tr>
+          <tr><td><kbd>Shift</kbd>+<kbd>X</kbd></td><td>フェード調整ツール（持ち込み全レーンへ一括適用。試聴はミックス出力）</td></tr>
+          <tr><td><kbd>S</kbd>／<kbd>B</kbd></td><td>サンプルレート コンバータ／ビット深度（持ち込み全レーンへ一括適用。試聴なし）</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd></td><td>ラウドネスを揃える（メニュー／ツールバーも可）</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd></td><td>ミックスダウン</td></tr>
         </tbody>
@@ -5581,6 +5587,7 @@
         <summary>くわしく</summary>
         <ul>
           <li>破壊編集は、全レーンへ同じ内容を適用します。右クリックメニューとツールバーは、このモードで使える操作だけを有効にします。</li>
+          <li>フェード調整ツールでは、左の継ぎ目プレビューに各レーン（Vol. 反映、MAX／MIN／S／M は無視）をレーン色で重ね表示し、自動探索とゼロクロス吸着（<span class="ui">0</span>）には全レーンの Vol. 付きミックスを使います。0 dBFS を超えて下げる場合は、全レーンを共通の下げ幅で下げてバランスを保ちます。</li>
           <li>ノーマライズには、このモードだけの「バランスを保つ」チェック（既定オン）があります。オンなら、全レーンの Vol. 付きミックスの Peak／RMS／LKFS から共通ゲインを決め、相対レベルを保ちます。MAX／MIN／S／M は見ませんが、Vol. は反映します。オフならレーンごとにターゲットへ揃えます。</li>
           <li>ラウドネスを揃えるでは、<kbd>Ctrl</kbd>+<kbd>L</kbd> とラウドネスビューは無効です。揃えダイアログにバランス維持はありません。</li>
           <li>ミックスダウンは、持ち込み全レーンが対象です。MAX／MIN／S／M は見ませんが、Vol. はミックスに反映します。結果はファイルへ保存するだけで、タブやレーンには載せません。通常時と同じく VST インサートは通さないので、有効なら保存前に注意が出ます。再生中の VST はミックス出力へ作用し、レーンごとの等減衰ヘッドルームはしません。</li>
@@ -5610,7 +5617,7 @@
       <table>
         <thead><tr><th>操作</th><th>理由と退出後</th></tr></thead>
         <tbody>
-          <tr><td>チャンネルソロ（<kbd>Tab</kbd>／<kbd>Shift</kbd>+<kbd>Tab</kbd>、表示のソロ、チャンネル名クリック）</td><td>破壊編集は全チャンネルへ効く。退出するとエディタのチャンネルソロを戻す</td></tr>
+          <tr><td>チャンネルソロ（チャンネル名クリック）</td><td><kbd>Tab</kbd>／<kbd>Shift</kbd>+<kbd>Tab</kbd> と表示 → ソロは各波形のソロ切替として動作。破壊編集は全チャンネルへ効き、退出するとエディタのチャンネルソロを戻す</td></tr>
           <tr><td>Silent Skip（ステータスバー、<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>、再生メニュー、ツールバー）</td><td>再生中も無音を飛ばさない。退出するとエディタの Silent Skip を戻す</td></tr>
           <tr><td>ヘッダ情報の切替（<kbd>H</kbd>／ツールバー／メニュー）</td><td>ヘッダ情報を出さない。退出するとエディタの記憶どおりに戻す</td></tr>
           <tr><td>ファイル名の変更（<kbd>F2</kbd>、タブ／タイルの帯のダブルクリック、メニューの「ファイル名を変更」）</td><td>無効</td></tr>

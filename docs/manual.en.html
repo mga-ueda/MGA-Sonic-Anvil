@@ -1355,7 +1355,7 @@
             <tr><td><kbd>Ctrl</kbd>+<kbd>→</kbd></td><td>Go to the playlist.</td></tr>
             <tr><td><kbd>Tab</kbd>/<kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>Move through tree → This PC → playlist. With <kbd>Shift</kbd> the order is reversed.</td></tr>
             <tr><td><kbd>F1</kbd></td><td>Open/close the This PC pane (works in any pane).</td></tr>
-            <tr><td><kbd>F3</kbd></td><td>Open the Layer Music Checker. You can also open it with <span class="ui">F3: Layer Music Checker</span> under Display Mode, or with the same button on the toolbar.</td></tr>
+            <tr><td><kbd>F3</kbd></td><td>Open the Layer Music Checker (press again in F3 to toggle full screen). You can also open it with <span class="ui">F3: Layer Music Checker</span> under Display Mode, or with the same button on the toolbar.</td></tr>
           </tbody>
         </table>
         <ul>
@@ -3764,7 +3764,7 @@
         </tbody>
       </table>
       <ul>
-        <li>The role underlay on the waveform band is painted in the same colors, translucent.</li>
+        <li>The role underlay on the waveform band is painted in each color, translucent (the marker/region text color does not change).</li>
         <li>The corners of the underlay follow the GUI corner radius in Settings.</li>
         <li>The red for <code>-E</code> appears only when you write it. The stretch after a loop or sample loop is not painted red automatically.</li>
       </ul>
@@ -3878,6 +3878,7 @@
           <li>It cannot be opened on formats that cannot hold regions and loops, such as MP3. A message appears.</li>
           <li>It also cannot be opened while you are editing a volume curve or pitch curve. A warning appears.</li>
           <li>When the baked result exceeds 0 dBFS, a confirmation appears. OK lowers the whole waveform to stay within 0 dBFS. Cancel applies it without lowering.</li>
+          <li>It also works in Layer Music Checker (<kbd>F3</kbd>) and applies the same settings to all brought-in lanes. The seam preview on the left overlays each lane (including Vol., ignoring MAX/MIN/S/M) in its lane color, while auto-search and zero-crossing snap (<span class="ui">0</span>) use the mix of all lanes including Vol. When lowering after exceeding 0 dBFS, all lanes are lowered by the same gain to preserve relative balance. It cannot open if any brought-in file does not support loops, such as MP3.</li>
           <li>The pre-crossfade flag appears before the start, and the post-crossfade flag appears on the start side. The flag position and the position where the mix is drawn are separate.</li>
         </ul>
       </details>
@@ -3954,6 +3955,7 @@
           <li>Preview can be pressed only when the rate differs from the current one.</li>
           <li>Preview is not shown in a batch conversion of multiple selected files.</li>
           <li>If you run it with the same rate as the current one, the dialog closes without changing anything.</li>
+          <li>It also works in Layer Music Checker (<kbd>F3</kbd>), applying to all brought-in lanes at once (Preview is not shown).</li>
         </ul>
       </details>
 
@@ -3970,6 +3972,7 @@
           <li>4 bit is for listening comparisons. It is not written as 4 bit; it is written as 16 bit.</li>
           <li>Wave writes 8 / 16 / 24 bit. If the source is 32 bit, it can be written as 32 bit unchanged.</li>
           <li>32 bit is not among the bit-depth choices.</li>
+          <li>It also works in Layer Music Checker (<kbd>F3</kbd>), applying to all brought-in lanes at once (audition is unavailable).</li>
         </ul>
       </details>
 
@@ -4697,7 +4700,7 @@
           <tr><td><kbd>Shift</kbd>+<kbd>A</kbd></td><td>Return to the normal waveform view</td><td>Editor only. Has no effect while the loudness curve is shown. Close it with <kbd>Ctrl</kbd>+<kbd>L</kbd> or <kbd>Esc</kbd></td></tr>
           <tr><td><kbd>Alt</kbd>+↑/↓</td><td>Lift the dark parts of the spectrogram</td><td>Editor only. Holding the key repeats</td></tr>
           <tr><td><kbd>Shift</kbd>+<kbd>T</kbd></td><td>Cycle the tile layout</td><td>Editor only. When there are two or more tabs. Separate from the <kbd>Ctrl</kbd>+<kbd>T</kbd> trim</td></tr>
-          <tr><td><kbd>Tab</kbd>/<kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>Next / previous channel solo</td><td>Editor only. Disabled in F3</td></tr>
+          <tr><td><kbd>Tab</kbd>/<kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>Next / previous channel solo</td><td>In F3, cycles solo across the waveforms and expands the soloed track while showing others compact in mono (clears after the last one)</td></tr>
           <tr><td><kbd>G</kbd></td><td>Enter the NOW POS on the status bar</td><td></td></tr>
           <tr><td><kbd>H</kbd></td><td>Toggle header information</td><td>Disabled in F3. The default is off in the player and on in the editor</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd></td><td>Color settings</td><td>Always dark</td></tr>
@@ -4709,7 +4712,7 @@
       <table>
         <thead><tr><th>Key</th><th>Action</th><th>Notes</th></tr></thead>
         <tbody>
-          <tr><td><kbd>F3</kbd></td><td>Layer Music Checker</td><td>Synchronized playback of up to 8 layers. The selected audio files line up in the order you selected them. You can also switch with the toolbar button or View → Display Mode</td></tr>
+          <tr><td><kbd>F3</kbd></td><td>Layer Music Checker</td><td>Synchronized playback of up to 8 layers. The selected audio files line up in the order you selected them. Press again in F3 to toggle full screen. You can also switch with the toolbar button or View → Display Mode</td></tr>
           <tr><td><kbd>F8</kbd></td><td>Video / PDF mini player</td><td>A toggle. <kbd>Esc</kbd>/<kbd>Q</kbd> return to the playlist</td></tr>
           <tr><td><kbd>F9</kbd></td><td>Show only the playlist and waveform</td><td>Works from any mode. Pressing <kbd>F9</kbd> again does not return to the editor</td></tr>
           <tr><td><kbd>F10</kbd></td><td>Player mode</td><td>Does not go full screen. To return to the editor, use <kbd>F11</kbd>/<kbd>F12</kbd>. See <a href="#layout-player">Player mode</a></td></tr>
@@ -4720,7 +4723,7 @@
       <details class="more">
         <summary>Details</summary>
         <ul>
-          <li><kbd>F3</kbd>: You can also open it by selecting from the strip in the compact view. It uses the existing meters and spectrum.</li>
+          <li><kbd>F3</kbd>: You can also open it by selecting from the strip in the compact view. It uses the existing meters and spectrum. Pressing <kbd>F3</kbd> again in F3 toggles only full-screen / windowed display without changing the layout or analyzer scale.</li>
           <li><kbd>F8</kbd>: The front UI, such as the playlist, is not shown.</li>
           <li><kbd>F9</kbd>: Even if the status bar is hidden, the S/T/L keys of <kbd>Alt</kbd>+<kbd>Shift</kbd> and the monitor row still work. In the player, R/N/P work too.</li>
           <li><kbd>F10</kbd>: Pressing the same <kbd>F10</kbd> again does not return to the editor. It only reapplies the appearance.</li>
@@ -4889,7 +4892,7 @@
           <tr><td><kbd>M</kbd>/<kbd>Ins</kbd></td><td>Place a marker</td><td>With no selection, it is placed at the playback position. With a selection, it divides the range equally. Holding the key counts as one history entry</td></tr>
           <tr><td><kbd>Shift</kbd>+<kbd>L</kbd></td><td>Make the selection a sample loop</td><td>Press again on the same range to remove it</td></tr>
           <tr><td><kbd>Shift</kbd>+<kbd>R</kbd></td><td>Make the selection a region</td><td>Pressing repeatedly on the same range divides it equally. Remove with right-click or <kbd>Delete</kbd></td></tr>
-          <tr><td><kbd>Shift</kbd>+<kbd>X</kbd></td><td>Fade adjustment tool</td><td>Editor only. Adjusts the seam of a sample loop. See <a href="#fade-adjust">Fade adjustment tool in Chapter 7</a></td></tr>
+          <tr><td><kbd>Shift</kbd>+<kbd>X</kbd></td><td>Fade adjustment tool</td><td>Editor and Layer Music Checker (F3). Adjusts the seam of a sample loop. See <a href="#fade-adjust">Fade adjustment tool in Chapter 7</a></td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd></td><td>Rename</td><td></td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Delete</kbd></td><td>Delete the selected marker</td><td></td></tr>
           <tr><td><kbd>Alt</kbd>+←/→</td><td>Move the marker/edge at the playback position</td><td>1 px at a time. In dot view, one sample at a time</td></tr>
@@ -4904,9 +4907,9 @@
       <table>
         <thead><tr><th>Key</th><th>Action</th><th>Notes</th></tr></thead>
         <tbody>
-          <tr><td><kbd>S</kbd></td><td>Sample Rate Converter</td><td>Disabled in F3</td></tr>
-          <tr><td><kbd>B</kbd></td><td>Bit depth</td><td>A menu opens, placed to avoid the area right under the cursor. Audition with <kbd>Space</kbd></td></tr>
-          <tr><td><kbd>C</kbd></td><td>Channel Converter</td><td>Not a speaker layout switch</td></tr>
+          <tr><td><kbd>S</kbd></td><td>Sample Rate Converter</td><td>In F3, applies to all brought-in lanes at once</td></tr>
+          <tr><td><kbd>B</kbd></td><td>Bit depth</td><td>A menu opens, placed to avoid the area right under the cursor. Audition with <kbd>Space</kbd> (in F3, applies to all brought-in lanes with no audition)</td></tr>
+          <tr><td><kbd>C</kbd></td><td>Channel Converter</td><td>Not a speaker layout switch. Disabled in F3</td></tr>
         </tbody>
       </table>
       <p>In the player, these three keys do not run. Use the right-click menu or the toolbar.</p>
@@ -5471,7 +5474,7 @@
       <table>
         <thead><tr><th>Key</th><th>Action</th></tr></thead>
         <tbody>
-          <tr><td><kbd>F3</kbd></td><td>Open (also opens from View → Display mode, or the same toolbar button)</td></tr>
+          <tr><td><kbd>F3</kbd></td><td>Open. Press again in F3 to toggle full screen (also works from View → Display mode, or the same toolbar button)</td></tr>
           <tr><td><kbd>F9</kbd>/<kbd>F10</kbd>/<kbd>F11</kbd>/<kbd>F12</kbd></td><td>Exit</td></tr>
         </tbody>
       </table>
@@ -5518,6 +5521,7 @@
           <tr><td><kbd>L</kbd>/double-click during playback</td><td>Make the end of the selection (or the sample loop if there is none) the loop end, jump to 3 seconds before it, and loop endlessly</td></tr>
           <tr><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd></td><td>Turn Single Loop on/off (same as the editor)</td></tr>
           <tr><td><kbd>Shift</kbd>+top-row <kbd>0</kbd>–<kbd>9</kbd></td><td>Jump to the start of that region number</td></tr>
+          <tr><td><kbd>Tab</kbd>/<kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>Cycle solo across the waveforms in order and expand the soloed track (unmutes if muted and raises MIN/OUT to MAX without lowering other tracks when moving on; other tracks stay compact in mono visually; clears and restores equal heights after the last one; also available from View → Solo)</td></tr>
           <tr><td><kbd>Ctrl</kbd>+drag</td><td>Grab a waveform or the time gauge and listen (scrub the mixed output)</td></tr>
         </tbody>
       </table>
@@ -5567,6 +5571,8 @@
           <tr><td><kbd>U</kbd></td><td>Edit history preview (moves every lane by the same number of steps)</td></tr>
           <tr><td><kbd>I</kbd>/<kbd>O</kbd></td><td>Choose the fade-in/fade-out curve (the <kbd>Space</kbd> preview is the mix output; applying with <kbd>Enter</kbd> goes to all lanes)</td></tr>
           <tr><td><kbd>X</kbd></td><td>Fade before and after the seek bar (applied to all lanes using the visible window and the playback position)</td></tr>
+          <tr><td><kbd>Shift</kbd>+<kbd>X</kbd></td><td>Fade Adjust Tool (applied to all brought-in lanes; preview uses the mix output)</td></tr>
+          <tr><td><kbd>S</kbd>/<kbd>B</kbd></td><td>Sample Rate Converter / Bit depth (applied to all brought-in lanes; no audition)</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd></td><td>Match loudness (also available from the menu/toolbar)</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd></td><td>Mixdown</td></tr>
         </tbody>
@@ -5575,6 +5581,7 @@
         <summary>Details</summary>
         <ul>
           <li>Destructive edits apply the same content to all lanes. The right-click menu and toolbar enable only the operations that can be used in this mode.</li>
+          <li>In the Fade Adjust Tool, the seam preview on the left overlays each lane (including Vol., ignoring MAX/MIN/S/M) in its lane color, while auto-search and zero-crossing snap (<span class="ui">0</span>) use the mix of all lanes including Vol. When lowering after exceeding 0 dBFS, all lanes are lowered by the same gain to preserve relative balance.</li>
           <li>Normalize has a "Preserve balance" checkbox that exists only in this mode (on by default). When on, a common gain is determined from the Peak/RMS/LKFS of the mix of all lanes including Vol., and the relative levels are preserved. MAX/MIN/S/M are not considered, but Vol. is reflected. When off, each lane is matched to the target separately.</li>
           <li>In Match Loudness, <kbd>Ctrl</kbd>+<kbd>L</kbd> and the loudness view are disabled. The matching dialog has no balance-preserving option.</li>
           <li>Mixdown targets all brought-in lanes. MAX/MIN/S/M are not considered, but Vol. is reflected in the mix. The result is only saved to a file and is not added to a tab or lane. As in normal use, VST inserts are not applied, so if one is enabled a warning appears before saving. A VST during playback acts on the mix output, and there is no equal-attenuation headroom per lane.</li>
@@ -5604,7 +5611,7 @@
       <table>
         <thead><tr><th>Operation</th><th>Reason and what happens after exit</th></tr></thead>
         <tbody>
-          <tr><td>Channel solo (<kbd>Tab</kbd>/<kbd>Shift</kbd>+<kbd>Tab</kbd>, solo in the View menu, clicking a channel name)</td><td>Destructive edits apply to all channels. On exit, the editor's channel solo is restored</td></tr>
+          <tr><td>Channel solo (clicking a channel name)</td><td><kbd>Tab</kbd>/<kbd>Shift</kbd>+<kbd>Tab</kbd> and View → Solo cycle solo across the waveforms instead. Destructive edits apply to all channels, and on exit the editor's channel solo is restored</td></tr>
           <tr><td>Silent Skip (status bar, <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, Playback menu, toolbar)</td><td>Silence is not skipped even during playback. On exit, the editor's Silent Skip is restored</td></tr>
           <tr><td>Toggling Header info (<kbd>H</kbd>/toolbar/menu)</td><td>Header info is not shown. On exit, it returns to what the editor remembered</td></tr>
           <tr><td>Renaming files (<kbd>F2</kbd>, double-click on the tab/tile band, menu item "Rename File")</td><td>Disabled</td></tr>
