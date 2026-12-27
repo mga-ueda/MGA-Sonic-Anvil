@@ -2791,7 +2791,9 @@ public partial class MainWindow
             return false;
         }
 
-        if (!LayerMusicChecker.PreviewSelection.IsEmpty && !_layerMusicLoopConfirm)
+        if (!LayerMusicChecker.PreviewSelection.IsEmpty
+            && _selectionPlayOneShot
+            && !_layerMusicLoopConfirm)
         {
             return false;
         }

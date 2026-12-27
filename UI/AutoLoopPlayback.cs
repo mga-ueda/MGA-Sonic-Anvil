@@ -120,6 +120,66 @@ internal static class AutoLoopPlayback
     }
 
     /// <summary>
+    /// F3 の再生窓。エディタと同じく、選択範囲は既定でループし、
+    /// 範囲を選んでから再生を始めたときだけ一通（<paramref name="selectionOneShot"/>）。
+    /// <paramref name="loopConfirm"/> は L／再生中ダブルクリックのループ確認。
+    /// </summary>
+    public static void ResolveLayerMusicWindow(
+        bool autoLoopEnabled,
+        WaveSelection selection,
+        WaveSelection sampleLoop,
+        long timelineFrames,
+        bool selectionOneShot,
+        bool loopConfirm,
+        out WaveSelection playRange,
+        out bool loop,
+        out bool allowBeforeStart)
+    {
+        var timeline = Math.Max(0, timelineFrames);
+        allowBeforeStart = false;
+        playRange = WaveSelection.Empty;
+        loop = false;
+        var clampedSelection = selection.Clamp(timeline);
+        var clampedSample = sampleLoop.Clamp(timeline);
+        if (loopConfirm)
+        {
+            playRange = !clampedSelection.IsEmpty
+                ? clampedSelection
+                : (!clampedSample.IsEmpty ? clampedSample : new WaveSelection(0, timeline));
+            loop = !playRange.IsEmpty;
+            allowBeforeStart = clampedSelection.IsEmpty && !clampedSample.IsEmpty;
+            return;
+        }
+
+        if (!clampedSelection.IsEmpty)
+        {
+            playRange = clampedSelection;
+            loop = ShouldLoopPlayWindow(
+                hasPlayWindow: true,
+                selectionIsPlayWindow: true,
+                selectionOneShot: selectionOneShot);
+            return;
+        }
+
+        ResolveEditorStyleWindow(
+            autoLoopEnabled,
+            clampedSample,
+            timeline,
+            out playRange,
+            out loop,
+            out allowBeforeStart);
+    }
+
+    /// <summary>
+    /// 再生中に選択が変わったとき、現在カーソルが選択内（End は伸長端として含む）に収まるか。
+    /// false なら選択始点へシークして再生を続ける。
+    /// </summary>
+    public static bool IsCursorInsideSelection(long cursorFrame, WaveSelection selection) =>
+        !selection.IsEmpty
+        && cursorFrame >= selection.StartFrame
+        && cursorFrame <= selection.EndFrame;
+
+    /// <summary>
     /// 再生開始フレームを再生窓に合わせる。
     /// <paramref name="allowBeforeStart"/> が true のとき（Single Loop＋サンプルループ／フェード調整）は
     /// 窓の始点より前をそのまま許し、終端以降だけ始点へ戻す。

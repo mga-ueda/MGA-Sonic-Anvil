@@ -745,6 +745,7 @@ public partial class MainWindow
         _player.ClearLayers();
         _layerMixer.Clear();
         _layerMusicLoopConfirm = false;
+        _selectionPlayOneShot = false;
         LayerMusicChecker.SnapActiveFadesToTarget();
         ShowLayerMusicFade(false);
         LayerMusicChecker.Visibility = Visibility.Collapsed;
@@ -1011,9 +1012,10 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// プレビューキューの再生窓。エディタの Single Loop と同じ判定
-    /// （<see cref="AutoLoopPlayback.ResolveEditorStyleWindow"/>）。
-    /// 選択があれば一通。<paramref name="loopConfirm"/> は L／ダブルクリック確認。
+    /// プレビューキューの再生窓。エディタと同じ判定
+    /// （<see cref="AutoLoopPlayback.ResolveLayerMusicWindow"/>）。
+    /// 選択は既定でループ。選んでから再生を始めたときだけ一通。
+    /// <paramref name="loopConfirm"/> は L／ダブルクリック確認。
     /// </summary>
     private void ResolveLayerMusicPlayWindow(
         out WaveSelection playRange,
@@ -1021,34 +1023,13 @@ public partial class MainWindow
         out bool allowBeforeStart,
         bool loopConfirm = false)
     {
-        var timeline = Math.Max(0, _layerMixer.TimelineFrames);
-        allowBeforeStart = false;
-        playRange = WaveSelection.Empty;
-        loop = false;
-        var selection = LayerMusicChecker.PreviewSelection.Clamp(timeline);
-        var sample = LayerMusicChecker.PreviewSampleLoop.Clamp(timeline);
-        var confirm = loopConfirm || (_layerMusicLoopConfirm && !selection.IsEmpty);
-        if (confirm)
-        {
-            playRange = !selection.IsEmpty
-                ? selection
-                : (!sample.IsEmpty ? sample : new WaveSelection(0, timeline));
-            loop = true;
-            allowBeforeStart = selection.IsEmpty && !sample.IsEmpty;
-            return;
-        }
-
-        if (!selection.IsEmpty)
-        {
-            playRange = selection;
-            loop = false;
-            return;
-        }
-
-        AutoLoopPlayback.ResolveEditorStyleWindow(
+        AutoLoopPlayback.ResolveLayerMusicWindow(
             LibraryBrowser.AutoLoopEnabled,
-            sample,
-            timeline,
+            LayerMusicChecker.PreviewSelection,
+            LayerMusicChecker.PreviewSampleLoop,
+            _layerMixer.TimelineFrames,
+            selectionOneShot: _selectionPlayOneShot,
+            loopConfirm: loopConfirm || _layerMusicLoopConfirm,
             out playRange,
             out loop,
             out allowBeforeStart);
@@ -1100,8 +1081,7 @@ public partial class MainWindow
         if (_player.HasLayerMixer)
         {
             ResolveLayerMusicPlayWindow(out var range, out var loop, out _);
-            _player.SetPlayWindow(range.IsEmpty ? null : range, loop);
-            _player.Seek(frame);
+            _player.SetPlayWindowAndSeek(range.IsEmpty ? null : range, loop, frame);
         }
         else
         {
@@ -1127,6 +1107,7 @@ public partial class MainWindow
             return;
         }
 
+        _selectionPlayOneShot = false;
         _layerMusicLoopConfirm = true;
         ResolveLayerMusicPlayWindow(out var range, out var loop, out _, loopConfirm: true);
         if (range.IsEmpty)
@@ -1138,8 +1119,7 @@ public partial class MainWindow
         var start = range.Length < preroll ? range.StartFrame : range.EndFrame - preroll;
         if (_player.HasLayerMixer)
         {
-            _player.SetPlayWindow(range, loop);
-            _player.Seek(start);
+            _player.SetPlayWindowAndSeek(range, loop, start);
         }
         else
         {
@@ -1573,6 +1553,7 @@ public partial class MainWindow
         _layerMusicLoopConfirm = false;
         var frames = Math.Max(0, _layerMixer.TimelineFrames);
         var frame = Math.Clamp(_player.CursorFrame, 0, Math.Max(0, frames - 1));
+        _selectionPlayOneShot = !LayerMusicChecker.PreviewSelection.IsEmpty;
         RememberLayerMusicPlaybackStart(frame);
         PrepareLayerMusicAt(frame);
         _player.Play();
@@ -1627,22 +1608,60 @@ public partial class MainWindow
         }
 
         RefreshTransportCommandsEnabled();
-        if (LayerMusicChecker.PreviewSelection.IsEmpty)
+        var timeline = Math.Max(0, _layerMixer.TimelineFrames);
+        var selection = LayerMusicChecker.PreviewSelection.Clamp(timeline);
+        if (!IsPlaybackActive())
         {
-            _layerMusicLoopConfirm = false;
+            if (selection.IsEmpty)
+            {
+                _layerMusicLoopConfirm = false;
+                _selectionPlayOneShot = false;
+            }
+
+            _ = LayerMusicChecker.TakePendingSelectionPrerollJump();
+            return;
         }
 
-        if (LayerMusicChecker.TakePendingSelectionPrerollJump() && IsPlaybackActive())
+        if (selection.IsEmpty)
         {
+            _layerMusicLoopConfirm = false;
+            _selectionPlayOneShot = false;
+            if (!LayerMusicChecker.IsLaneSeeking && _player.HasLayerMixer)
+            {
+                ResolveLayerMusicPlayWindow(out var range, out var loop, out _);
+                _player.SetPlayWindow(range.IsEmpty ? null : range, loop);
+            }
+
+            _ = LayerMusicChecker.TakePendingSelectionPrerollJump();
+            return;
+        }
+
+        if (LayerMusicChecker.TakePendingSelectionPrerollJump())
+        {
+            _selectionPlayOneShot = false;
             JumpLayerMusicLoopPrerollAndPlay();
             return;
         }
 
-        if (_player.HasLayerMixer)
+        var cursor = _player.IsPlaying ? _player.CursorFrame : LayerMusicChecker.PlayheadFrame;
+        if (AutoLoopPlayback.IsCursorInsideSelection(cursor, selection))
         {
-            ResolveLayerMusicPlayWindow(out var range, out var loop, out _);
-            _player.SetPlayWindow(range.IsEmpty ? null : range, loop);
+            if (!LayerMusicChecker.IsLaneSeeking && _player.HasLayerMixer)
+            {
+                ResolveLayerMusicPlayWindow(out var range, out var loop, out _);
+                _player.SetPlayWindow(range.IsEmpty ? null : range, loop);
+            }
+
+            return;
         }
+
+        if (LayerMusicChecker.IsLaneSeeking)
+        {
+            return;
+        }
+
+        RememberLayerMusicPlaybackStart(selection.StartFrame);
+        SeekLayerMusicToFrame(selection.StartFrame);
     }
 
     /// <summary>F3 マーカー追加本体。入口は <see cref="TryAddMarkerAtPlayhead"/>。</summary>
@@ -2564,6 +2583,8 @@ public partial class MainWindow
             return;
         }
 
+        _layerMusicLoopConfirm = false;
+        _selectionPlayOneShot = !LayerMusicChecker.PreviewSelection.IsEmpty;
         PrepareLayerMusicAt(frame);
         _player.Play();
         Transport.SetPlaying(true);

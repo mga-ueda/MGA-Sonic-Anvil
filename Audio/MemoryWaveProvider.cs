@@ -1977,6 +1977,24 @@ internal sealed partial class PlaybackSampleProvider : ISampleProvider
         }
     }
 
+    /// <summary>
+    /// 再生窓の切り替えとシークを単一ロックで行う。
+    /// 現在位置より手前の範囲へ切り替える際に、間の Read が旧位置で終端判定するのを防ぐ。
+    /// </summary>
+    public void SetPlayWindowAndSeek(WaveSelection? playRange, bool loop, long frame)
+    {
+        lock (_gate)
+        {
+            var frames = UsedFrameCountNoLock(Math.Max(1, _channels));
+            var window = _layerMixer is not null
+                ? playRange
+                : Mp3Gapless.ResolveWindow(_boundDocument, frames, playRange);
+            ApplyPlayWindowNoLock(window, loop);
+            ClearSeekFadeNoLock();
+            SeekFrameNoLock(frame);
+        }
+    }
+
     private static int ResolveUsedSamplesNoLock(AudioDocument document)
     {
         var count = document.SampleCount;

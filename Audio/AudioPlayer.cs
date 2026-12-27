@@ -813,6 +813,18 @@ internal sealed class AudioPlayer : IDisposable
         _provider.SetPlayWindow(playRange, loop);
     }
 
+    public void SetPlayWindowAndSeek(WaveSelection? playRange, bool loop, long frame)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _provider.SetPlayWindowAndSeek(playRange, loop, frame);
+        var to = _provider.PendingSeekFrame ?? _provider.CursorFrame;
+        ResetSmoothPlayhead(to);
+        if (!_playing)
+        {
+            _discardQueuedOutput = true;
+        }
+    }
+
     /// <summary>
     /// Play -E：ループ折り返しで -E 区間を二重再生するか。
     /// false にすると進行中の Exit も直ちに止める。
