@@ -798,6 +798,41 @@ public sealed class DocumentSessionStoreTests
     }
 
     [Fact]
+    public void ApplyPersistedInserts_WithoutBypass_AppliesDefaultBypassToEmptyOrDifferentSlot()
+    {
+        var settings = new AppSettings();
+        var slot = new VstInsertSlot
+        {
+            PluginPath = @"C:\Plugins\Limiter.vst3",
+            ClassId = "lim",
+            DisplayName = "Limiter",
+            Bypassed = true,
+            StateBlob = [3, 4],
+        };
+        DocumentSessionStore.SetDefaultInsertSlot(settings, 0, DocumentSessionStore.CaptureSlot(slot));
+
+        // 空スロットへ flush 経路（applyBypass: false）で載せても、バイパス状態を引き継ぐ。
+        var emptyChain = new VstInsertChain();
+        Assert.True(DocumentSessionStore.ApplyPersistedInserts(
+            emptyChain,
+            settings.DefaultVstInserts,
+            applyBypass: false));
+        Assert.True(emptyChain.Slots[0].Bypassed);
+
+        // 別プラグインを置き換えるときも、既定のバイパス状態を載せる。
+        var differentChain = new VstInsertChain();
+        differentChain.Slots[0].PluginPath = @"C:\Plugins\Other.vst3";
+        differentChain.Slots[0].ClassId = "other";
+        differentChain.Slots[0].DisplayName = "Other";
+        differentChain.Slots[0].Bypassed = false;
+        Assert.True(DocumentSessionStore.ApplyPersistedInserts(
+            differentChain,
+            settings.DefaultVstInserts,
+            applyBypass: false));
+        Assert.True(differentChain.Slots[0].Bypassed);
+    }
+
+    [Fact]
     public void PersistReplacesSlotSettings_OnlyWhenPluginOrParametersWouldBeLost()
     {
         var incoming = new VstInsertSlot
