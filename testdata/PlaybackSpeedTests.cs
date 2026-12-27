@@ -260,6 +260,69 @@ public sealed class PlaybackSpeedTests
         Assert.Equal(0.2f, unity[0], 3);
     }
 
+    [Fact]
+    public void BindLayers_FastSpeedAndRewind_MixesLayersInsteadOfSilence()
+    {
+        var docA = MakeDocument(400, 48000, 0.25f);
+        var docB = MakeDocument(400, 48000, 0.5f);
+        var mixer = new LayerMusicMixer();
+        mixer.Bind([docA, docB]);
+        mixer.SetFader(1, 1f);
+
+        var provider = new PlaybackSampleProvider();
+        provider.SetDeviceSampleRate(48000);
+        provider.BindLayers(mixer, startFrame: 0, loop: false);
+
+        var expected = 0.75f * PlaybackSampleProvider.ShuttleGainLinear;
+
+        provider.SetPlaybackSpeed(PlaybackSampleProvider.FastSpeed);
+        var fast = new float[20 * 2];
+        Assert.Equal(fast.Length, provider.Read(fast, 0, fast.Length));
+        Assert.Equal(60, provider.CursorFrame);
+        Assert.Equal(expected, fast[0], 3);
+        Assert.Equal(expected, fast[1], 3);
+
+        provider.SetPlaybackSpeed(-PlaybackSampleProvider.FastSpeed);
+        var rewind = new float[10 * 2];
+        Assert.Equal(rewind.Length, provider.Read(rewind, 0, rewind.Length));
+        Assert.Equal(30, provider.CursorFrame);
+        Assert.Equal(expected, rewind[0], 3);
+        Assert.Equal(expected, rewind[1], 3);
+    }
+
+    [Fact]
+    public void BindLayers_FastSpeed_WhenDeviceRateDiffers_MixesLayers()
+    {
+        var docA = MakeDocument(400, 44100, 0.3f);
+        var docB = MakeDocument(400, 44100, 0.2f);
+        var mixer = new LayerMusicMixer();
+        mixer.Bind([docA, docB]);
+        mixer.SetFader(1, 1f);
+
+        var provider = new PlaybackSampleProvider();
+        provider.SetDeviceSampleRate(48000);
+        provider.BindLayers(mixer, startFrame: 120, loop: false);
+
+        var expected = 0.5f * PlaybackSampleProvider.ShuttleGainLinear;
+
+        provider.SetPlaybackSpeed(PlaybackSampleProvider.FastSpeed);
+        var fast = new float[16 * 2];
+        Assert.Equal(fast.Length, provider.Read(fast, 0, fast.Length));
+        Assert.Equal(expected, fast[0], 3);
+
+        provider.SetPlaybackSpeed(-PlaybackSampleProvider.FastSpeed);
+        var rewind = new float[16 * 2];
+        Assert.Equal(rewind.Length, provider.Read(rewind, 0, rewind.Length));
+        Assert.Equal(expected, rewind[0], 3);
+    }
+
+    private static AudioDocument MakeDocument(int frames, int sampleRate, float fill)
+    {
+        var samples = new float[frames * 2];
+        Array.Fill(samples, fill);
+        return new AudioDocument(samples, sampleRate, 2, 16, AudioFileKind.Wave, null);
+    }
+
     private static PlaybackSampleProvider MakeProvider(int frames)
     {
         var samples = new float[frames * 2];
