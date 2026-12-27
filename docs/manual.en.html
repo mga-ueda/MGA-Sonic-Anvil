@@ -1558,6 +1558,7 @@
           <li>A * registered directly under a drive covers only one level below it.</li>
           <li>A registered root that cannot be found is shown in red in the tree.</li>
           <li>When a folder on Google Drive is registered as a library tree root, that root uses the Google Drive icon.</li>
+          <li>For folders and files on a Google Drive virtual drive, you can copy links with "Copy Google Drive Link" (name + newline + URL) or "Copy Google Drive Link with Full Path" (full path + newline + URL) from the right-click menu or toolbar buttons ("Other" in the tree / This PC, "File" in the playlist / waveform, or the tab menu; multiple selections are copied on consecutive lines with no blank lines).</li>
           <li>When a network shared folder (<code>\\server\share</code>) is registered as a library tree root, it is shown by its share name with the network computer icon.</li>
         </ul>
         <table>
@@ -1967,7 +1968,7 @@
           <thead><tr><th>Purpose</th><th>Menu items</th></tr></thead>
           <tbody>
             <tr><td>Close</td><td>"Close This Tab (S)", "Close Other Tabs (O)", "Close This and Tabs to the Right (R)", "Close This and Tabs to the Left (L)", "Close All Tabs (X)", "Reopen Closed Tab (T)"</td></tr>
-            <tr><td>File name</td><td>"Rename File (N)" (<kbd>F2</kbd>), "Copy File Name (E)", "Copy Full Path (P)"</td></tr>
+            <tr><td>File name</td><td>"Rename File (N)" (<kbd>F2</kbd>), "Copy File Name (E)", "Copy Full Path (P)", "Copy Google Drive Link (J)", "Copy Google Drive Link with Full Path (G)"</td></tr>
             <tr><td>File operations</td><td>"Duplicate File (U)" (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>), "Delete File (D)"</td></tr>
             <tr><td>Selection</td><td>"Select All Tabs (A)", "Select All Same Color (Y)" (<kbd>Shift</kbd>+<kbd>C</kbd>)</td></tr>
             <tr><td>Time display</td><td>"Show All File Times (I)", "Copy Selection Time (K)", "Copy Selection Time with Full Path (Q)"</td></tr>
@@ -4958,13 +4959,13 @@
       <details class="more">
         <summary>Details: Right-click menu of the tab bar / tile strip</summary>
         <ul>
-          <li>Close group: Close This Tab / Others / to the Right / to the Left / All. There are also Rename File, Copy File Name / Full Path, Duplicate, Delete File, Select All, Select All Same Color, and Reopen Closed Tab.</li>
+          <li>Close group: Close This Tab / Others / to the Right / to the Left / All. There are also Rename File, Copy File Name / Full Path / Google Drive Link, Duplicate, Delete File, Select All, Select All Same Color, and Reopen Closed Tab.</li>
           <li><span class="ui">Color</span>: Assigns a manual file-name color. See <a href="#layout-filename-color">File name colors</a>.</li>
           <li>Time: Shows the time of all files. You can also copy the table, copy a range, and export to CSV/PDF. With a multiple selection, only the selected files are covered. Copying the time of the selected range can include the full path.</li>
           <li>There are also tile view (Keep Tabs / Side by Side / Stacked / Grid), Find Tabs, Clear Tab Search, Wave/MP3 export, separate by markers/regions, and by channel.</li>
           <li>While tabs are selected, the "Others / Right / Left" close items remain. The menu becomes Close Selected Tabs, Mixdown, Duplicate and Delete, Paste History, Time table, and Export. With all selected, the wording is "… Selected Files". Mixdown asks for a save location and opens the layered Wave to the right.</li>
           <li>Right-click on the waveform → Tabs has the same wording and keys for the close group, Select All, Reopen, Time, and tiles. In addition, it has Next / Previous Tab, Find Tabs, and Clear Tab Search. Mixdown and export are under Waveform → Export, and rename, duplicate, and delete are under Waveform → File.</li>
-          <li>Access keys in the menu: <kbd>S</kbd>/<kbd>O</kbd>/<kbd>R</kbd>/<kbd>L</kbd>/<kbd>X</kbd>/<kbd>F</kbd>/<kbd>E</kbd>/<kbd>P</kbd>/<kbd>U</kbd>/<kbd>D</kbd>/<kbd>A</kbd>/<kbd>T</kbd>/<kbd>I</kbd>/<kbd>K</kbd>/<kbd>Q</kbd>/<kbd>V</kbd>/<kbd>B</kbd>/<kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd>/<kbd>Z</kbd>/<kbd>W</kbd>/<kbd>M</kbd>/<kbd>H</kbd>/<kbd>G</kbd>/<kbd>C</kbd>. <kbd>V</kbd> is Paste History when tabs are selected, and one of the <kbd>F</kbd> keys is Find Tabs.</li>
+          <li>Access keys in the menu: <kbd>S</kbd>/<kbd>O</kbd>/<kbd>R</kbd>/<kbd>L</kbd>/<kbd>X</kbd>/<kbd>F</kbd>/<kbd>E</kbd>/<kbd>P</kbd>/<kbd>J</kbd>/<kbd>G</kbd>/<kbd>U</kbd>/<kbd>D</kbd>/<kbd>A</kbd>/<kbd>T</kbd>/<kbd>I</kbd>/<kbd>K</kbd>/<kbd>Q</kbd>/<kbd>V</kbd>/<kbd>B</kbd>/<kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd>/<kbd>Z</kbd>/<kbd>W</kbd>/<kbd>M</kbd>/<kbd>H</kbd>/<kbd>C</kbd>. <kbd>V</kbd> is Paste History when tabs are selected, and one of the <kbd>F</kbd> keys is Find Tabs.</li>
         </ul>
       </details>
       <h3 id="shortcuts-context">By context</h3>
