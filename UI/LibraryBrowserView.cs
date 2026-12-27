@@ -760,6 +760,7 @@ internal sealed partial class LibraryBrowserView : UserControl
         };
         Unloaded += (_, _) =>
         {
+            CancelThisPcNetworkLoads();
             StopContextMenuDismissLeftUpWatcher();
             StopGlowDrift();
             StopWashTurns();
@@ -3114,7 +3115,7 @@ internal sealed partial class LibraryBrowserView : UserControl
         _thisPcExpanded.Clear();
         foreach (var path in thisPcExpanded)
         {
-            if (LibraryThisPcPaths.IsGroupTag(path))
+            if (LibraryThisPcPaths.IsNonFolderNode(path))
             {
                 _thisPcExpanded.Add(path);
                 continue;

@@ -43,15 +43,79 @@ internal static class LibraryThisPcPaths
             _ => false,
         };
 
-    public static IEnumerable<DriveInfo> FixedAndRemovable(IEnumerable<DriveInfo> drives) =>
-        drives.Where(drive => drive.DriveType is DriveType.Fixed
-            or DriveType.Removable
-            or DriveType.CDRom);
+    /// <summary>
+    /// マップ済みネットワークドライブの表示名（エクスプローラー形式）。
+    /// 例: <c>R:</c> + <c>\\fileserver\Share</c> → <c>Share (\\fileserver) (R:)</c>。
+    /// リモート先が取れない場合はドライブレターのみ返す。
+    /// </summary>
+    public static string FormatNetworkDriveHeader(string driveLetter, string? remotePath)
+    {
+        var letter = driveLetter.Trim().TrimEnd('\\', '/');
+        if (string.IsNullOrWhiteSpace(remotePath))
+        {
+            return letter;
+        }
 
-    public static IEnumerable<DriveInfo> NetworkDrives(IEnumerable<DriveInfo> drives) =>
-        drives.Where(drive => drive.DriveType == DriveType.Network);
+        var trimmed = remotePath.Trim().TrimEnd('\\', '/');
+        if (!trimmed.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return letter;
+        }
 
-    /// <summary>展開していたフォルダ。無いパス・グループタグ以外は落とす。</summary>
+        var parts = trimmed[2..].Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2)
+        {
+            return letter;
+        }
+
+        var leaf = parts[^1];
+        var parent = @"\\" + string.Join('\\', parts[..^1]);
+        return $"{leaf} ({parent}) ({letter})";
+    }
+
+    /// <summary><c>\\server</c> ちょうど（共有名なしの UNC ホスト）なら正規化形を返す。</summary>
+    public static bool TryNormalizeUncHostRoot(string? path, out string hostPath)
+    {
+        hostPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        var trimmed = path.Trim().TrimEnd('\\', '/');
+        if (!trimmed.StartsWith(@"\\", StringComparison.Ordinal) || trimmed.Length <= 2)
+        {
+            return false;
+        }
+
+        var host = trimmed[2..];
+        if (host.IndexOfAny(['\\', '/', ':']) >= 0)
+        {
+            return false;
+        }
+
+        // \\? や \\. はデバイスパス接頭辞なのでホスト扱いしない。
+        if (host is "?" or ".")
+        {
+            return false;
+        }
+
+        hostPath = @"\\" + host;
+        return true;
+    }
+
+    public static bool IsUncHostRoot(string? path) => TryNormalizeUncHostRoot(path, out _);
+
+    public static string UncHostDisplayName(string hostPath) =>
+        TryNormalizeUncHostRoot(hostPath, out var normalized)
+            ? normalized[2..]
+            : hostPath.Trim().TrimStart('\\', '/');
+
+    /// <summary>実フォルダではないナビノード（ネットワーク見出し・UNC ホスト）。</summary>
+    public static bool IsNonFolderNode(string? path) =>
+        IsGroupTag(path) || IsUncHostRoot(path);
+
+    /// <summary>展開していたフォルダ。無いローカルパス・グループ／UNC 以外は落とす。</summary>
     public static string[] ResolveExpanded(IEnumerable<string>? saved)
     {
         var result = new List<string>();
@@ -78,10 +142,26 @@ internal static class LibraryThisPcPaths
                 continue;
             }
 
+            if (TryNormalizeUncHostRoot(raw, out var host))
+            {
+                if (seen.Add(host))
+                {
+                    result.Add(host);
+                }
+
+                continue;
+            }
+
             if (!PathUtil.TryGetFullPathTrimmedSeparators(raw, out var full)
-                || !Directory.Exists(full)
                 || !seen.Add(full))
             {
+                continue;
+            }
+
+            // UNC パスは起動時の同期 Directory.Exists でオフライン時に十数秒固まるため、形式のみ検証する。
+            if (!full.StartsWith(@"\\", StringComparison.Ordinal) && !Directory.Exists(full))
+            {
+                seen.Remove(full);
                 continue;
             }
 
@@ -94,7 +174,7 @@ internal static class LibraryThisPcPaths
     public static string[] SerializeExpanded(IEnumerable<string> paths) => ResolveExpanded(paths);
 
     /// <summary>
-    /// ドライブルート／UNC ルート／ネットワーク見出しは * の再帰対象外（直下1段のみ）。
+    /// ドライブルート／UNC ホスト／UNC 共有ルート／ネットワーク見出しは * の再帰対象外（直下1段のみ）。
     /// </summary>
     public static bool IsRestrictedExpandRoot(string? path)
     {
@@ -103,7 +183,7 @@ internal static class LibraryThisPcPaths
             return true;
         }
 
-        if (string.Equals(path, NetworkGroupTag, StringComparison.Ordinal))
+        if (IsNonFolderNode(path))
         {
             return true;
         }
@@ -193,16 +273,16 @@ internal static class LibraryThisPcPaths
         drive.DriveType is not DriveType.Network && IsReady(drive);
 
     /// <summary>
-    /// リネーム／削除の対象外（ドライブ根・UNC 共有根・ネットワーク見出し）。
+    /// リネーム／削除の対象外（ドライブ根・UNC ホスト・UNC 共有根・ネットワーク見出し）。
     /// ライブラリツリーの「ルート自体は消さない／改名しない」に相当。
     /// </summary>
     public static bool IsProtectedMutationRoot(string? path) =>
-        IsGroupTag(path) || IsRestrictedExpandRoot(path);
+        IsNonFolderNode(path) || IsRestrictedExpandRoot(path);
 
-    /// <summary>直下に新しいフォルダを作れるか（見出しタグ以外の実在ディレクトリ）。</summary>
+    /// <summary>直下に新しいフォルダを作れるか（非フォルダノード以外の実在ディレクトリ）。</summary>
     public static bool CanCreateFolderUnder(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path) || IsGroupTag(path))
+        if (string.IsNullOrWhiteSpace(path) || IsNonFolderNode(path))
         {
             return false;
         }
@@ -246,15 +326,30 @@ internal static class LibraryThisPcPaths
         };
 
     /// <summary>\\server\share ちょうど（それより深い UNC は通常フォルダ扱い）。</summary>
-    private static bool IsUncShareRoot(string full)
+    public static bool IsUncShareRoot(string? path) => TryGetUncShareName(path, out _);
+
+    /// <summary><c>\\server\share</c> ちょうどなら共有名（<c>share</c>）を返す。</summary>
+    public static bool TryGetUncShareName(string? path, out string shareName)
     {
-        if (!full.StartsWith(@"\\", StringComparison.Ordinal))
+        shareName = string.Empty;
+        if (string.IsNullOrWhiteSpace(path))
         {
             return false;
         }
 
-        var trim = full.TrimEnd('\\');
-        var parts = trim.Split('\\', StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length == 2;
+        var trim = path.Trim().TrimEnd('\\', '/');
+        if (!trim.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var parts = trim[2..].Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 2)
+        {
+            return false;
+        }
+
+        shareName = parts[1];
+        return true;
     }
 }

@@ -13,8 +13,11 @@ namespace MgaSonicAnvil.UI;
 
 internal sealed partial class LibraryBrowserView
 {
+    private static readonly object ThisPcLoadingTag = new();
+
     private readonly HashSet<string> _thisPcExpanded = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<TreeViewItem> _thisPcMultiSelected = [];
+    private readonly Dictionary<TreeViewItem, (CancellationTokenSource Cts, int Ticket)> _thisPcHostShareLoads = [];
     private TreeViewItem? _thisPcSelectionAnchor;
     private Point? _thisPcDragStart;
     private bool _thisPcSyncing;
@@ -26,10 +29,24 @@ internal sealed partial class LibraryBrowserView
     private DispatcherTimer? _thisPcDeviceChangeDebounce;
     private int _thisPcDeviceChangeTicket;
     private int _thisPcPaneAnimTicket;
+    private CancellationTokenSource? _thisPcNetworkHostsCts;
+    private int _thisPcNetworkHostsTicket;
+    private bool _thisPcNetworkHostsLoading;
+    private List<ThisPcNetworkEnumerator.NetworkHostEntry>? _thisPcCachedNetworkHosts;
+    private int _thisPcHostShareTicket;
     private readonly ThisPcPaneHeightHost _thisPcPaneHeightHost = new();
 
     /// <summary>テストでアニメを切るとき false。</summary>
     internal bool ThisPcPaneAnimate { get; set; } = true;
+
+    /// <summary>テスト用のネットワークコンピューター列挙フック。</summary>
+    internal Action<Action<ThisPcNetworkEnumerator.NetworkHostEntry>, CancellationToken>? ThisPcNetworkHostEnumerator { get; set; }
+
+    /// <summary>テスト用のホスト共有フォルダ列挙フック。</summary>
+    internal Func<string, CancellationToken, IReadOnlyList<ThisPcNetworkEnumerator.NetworkShareEntry>>? ThisPcHostShareEnumerator { get; set; }
+
+    /// <summary>テスト検証用のこのPCツリー参照。</summary>
+    internal TreeView ThisPcTreeForTest => _thisPcTree;
 
     public string[] ThisPcExpandedPaths =>
         LibraryThisPcPaths.SerializeExpanded(_thisPcExpanded);
@@ -41,7 +58,7 @@ internal sealed partial class LibraryBrowserView
             if (_thisPcMultiSelected.Count > 0)
             {
                 return _thisPcMultiSelected
-                    .Where(item => item.Tag is string path && !LibraryThisPcPaths.IsGroupTag(path))
+                    .Where(item => item.Tag is string path && !LibraryThisPcPaths.IsNonFolderNode(path))
                     .Select(item => (string)item.Tag!)
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToArray();
@@ -65,8 +82,7 @@ internal sealed partial class LibraryBrowserView
         _thisPcExpanded.Clear();
         foreach (var path in LibraryThisPcPaths.ResolveExpanded(paths))
         {
-            _thisPcExpanded.Add(
-                LibraryThisPcPaths.IsGroupTag(path) ? path : NormalizeFolderPath(path));
+            _thisPcExpanded.Add(NormalizeThisPcExpandedKey(path));
         }
 
         RestoreThisPcExpansion();
@@ -77,7 +93,7 @@ internal sealed partial class LibraryBrowserView
     {
         if (_thisPcTree.SelectedItem is TreeViewItem { Tag: string folder }
             && folder.Length > 0
-            && !LibraryThisPcPaths.IsGroupTag(folder))
+            && !LibraryThisPcPaths.IsNonFolderNode(folder))
         {
             path = folder;
             return true;
@@ -143,7 +159,7 @@ internal sealed partial class LibraryBrowserView
     public void RefreshThisPc()
     {
         var selected = SelectedThisPcFolders;
-        BuildThisPcRoots();
+        BuildThisPcRoots(clearNetworkCache: true);
         if (selected.Length > 0)
         {
             SelectThisPcPaths(selected);
@@ -167,7 +183,7 @@ internal sealed partial class LibraryBrowserView
         }
 
         var visible = VisibleThisPcItems()
-            .Where(item => item.Tag is string path && !LibraryThisPcPaths.IsGroupTag(path))
+            .Where(item => item.Tag is string path && !LibraryThisPcPaths.IsNonFolderNode(path))
             .Select(item => NormalizeFolderPath((string)item.Tag!))
             .ToList();
         var top = -1;
@@ -456,11 +472,23 @@ internal sealed partial class LibraryBrowserView
             return;
         }
 
-        RefreshThisPc();
+        // ドライブ挿抜ではネットワークホスト探索キャッシュを残したまま再構築する。
+        var selected = SelectedThisPcFolders;
+        BuildThisPcRoots(clearNetworkCache: false);
+        if (selected.Length > 0)
+        {
+            SelectThisPcPaths(selected);
+        }
     }
 
-    private void BuildThisPcRoots()
+    private void BuildThisPcRoots(bool clearNetworkCache = false)
     {
+        CancelThisPcNetworkLoads();
+        if (clearNetworkCache)
+        {
+            _thisPcCachedNetworkHosts = null;
+        }
+
         _thisPcMultiSelected.Clear();
         _thisPcSelectionAnchor = null;
         _thisPcSyncing = true;
@@ -471,17 +499,13 @@ internal sealed partial class LibraryBrowserView
             var drives = LibraryThisPcPaths.EnumerateDrives();
             _thisPcDriveFingerprint = LibraryThisPcPaths.DriveFingerprint(drives);
 
-            foreach (var drive in LibraryThisPcPaths.FixedAndRemovable(drives))
+            // エクスプローラーに合わせてマップ済みネットワークドライブも「このPC」直下へ並べる。
+            foreach (var drive in drives)
             {
                 AddThisPcDriveItem(_thisPcTree.Items, drive);
             }
 
-            var network = LibraryThisPcPaths.NetworkDrives(drives).ToArray();
-            var group = AddThisPcGroupItem(_thisPcTree.Items);
-            foreach (var drive in network)
-            {
-                AddThisPcDriveItem(group.Items, drive);
-            }
+            AddThisPcGroupItem(_thisPcTree.Items);
         }
         finally
         {
@@ -499,9 +523,133 @@ internal sealed partial class LibraryBrowserView
         ApplyThisPcItemStyle(item);
         item.Expanded += ThisPcItem_Expanded;
         item.Collapsed += ThisPcItem_Collapsed;
+        // 展開時に LAN 上のネットワークコンピューターを非同期列挙するためダミーを付ける。
+        item.Items.Add(CreateThisPcDummy());
         items.Add(item);
         SyncTreeIndentDepth(item);
         return item;
+    }
+
+    private TreeViewItem AddThisPcNetworkHostItem(
+        TreeViewItem groupItem,
+        ThisPcNetworkEnumerator.NetworkHostEntry entry)
+    {
+        var item = new TreeViewItem { Tag = entry.Path };
+        ApplyFolderHeader(item, entry.DisplayName, missing: false);
+        ApplyThisPcItemStyle(item);
+        item.Expanded += ThisPcItem_Expanded;
+        item.Collapsed += ThisPcItem_Collapsed;
+        // 共有一覧は展開時に非同期取得するため楽観でダミーを付ける。
+        item.Items.Add(CreateThisPcDummy());
+
+        var insertIndex = groupItem.Items.Count;
+        for (var i = 0; i < groupItem.Items.Count; i++)
+        {
+            if (groupItem.Items[i] is not TreeViewItem existing)
+            {
+                continue;
+            }
+
+            if (IsThisPcLoadingItem(existing))
+            {
+                insertIndex = i;
+                break;
+            }
+
+            if (existing.Tag is string
+                && StringComparer.OrdinalIgnoreCase.Compare(FolderHeaderText(existing), entry.DisplayName) > 0)
+            {
+                insertIndex = i;
+                break;
+            }
+        }
+
+        groupItem.Items.Insert(insertIndex, item);
+        SyncTreeIndentDepth(item);
+        return item;
+    }
+
+    private TreeViewItem AddThisPcUncShareItem(ItemCollection items, string path, string displayName)
+    {
+        var item = new TreeViewItem { Tag = path };
+        ApplyFolderHeader(item, displayName, missing: false);
+        ApplyThisPcItemStyle(item);
+        item.Expanded += ThisPcItem_Expanded;
+        item.Collapsed += ThisPcItem_Collapsed;
+        // 共有ルートごとに同期で HasAnySubdir を叩くと固まり得るため楽観でダミーを付ける。
+        item.Items.Add(CreateThisPcDummy());
+        items.Add(item);
+        SyncTreeIndentDepth(item);
+        return item;
+    }
+
+    private TreeViewItem CreateThisPcLoadingItem()
+    {
+        var label = new TextBlock
+        {
+            Text = UiStrings.LibraryThisPcNetworkSearching,
+            Margin = new Thickness(ShellFileIconCache.SlotWidth, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        label.SetResourceReference(TextBlock.ForegroundProperty, "MutedForeBrush");
+        var item = new TreeViewItem
+        {
+            Tag = ThisPcLoadingTag,
+            Header = label,
+            Focusable = false,
+            IsHitTestVisible = false,
+        };
+        ApplyThisPcItemStyle(item);
+        return item;
+    }
+
+    private static bool IsThisPcLoadingItem(TreeViewItem item) =>
+        ReferenceEquals(item.Tag, ThisPcLoadingTag);
+
+    private static void RemoveThisPcLoadingItems(TreeViewItem parent)
+    {
+        for (var i = parent.Items.Count - 1; i >= 0; i--)
+        {
+            if (parent.Items[i] is TreeViewItem child && IsThisPcLoadingItem(child))
+            {
+                parent.Items.RemoveAt(i);
+            }
+        }
+    }
+
+    private void CancelThisPcNetworkLoads()
+    {
+        _thisPcNetworkHostsTicket++;
+        _thisPcNetworkHostsLoading = false;
+        if (_thisPcNetworkHostsCts is not null)
+        {
+            try
+            {
+                _thisPcNetworkHostsCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            _thisPcNetworkHostsCts.Dispose();
+            _thisPcNetworkHostsCts = null;
+        }
+
+        _thisPcHostShareTicket++;
+        foreach (var (_, state) in _thisPcHostShareLoads)
+        {
+            try
+            {
+                state.Cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            state.Cts.Dispose();
+        }
+
+        _thisPcHostShareLoads.Clear();
     }
 
     private TreeViewItem? AddThisPcDriveItem(ItemCollection items, DriveInfo drive)
@@ -600,16 +748,48 @@ internal sealed partial class LibraryBrowserView
 
         RememberThisPcExpanded(item, expanded: false);
         RefreshFolderHeaderIcon(item);
+        RestoreThisPcNetworkRetryDummyIfEmpty(item);
         if (!_thisPcExpansionBusy)
         {
             ApplyThisPcMultiSelectChrome();
         }
     }
 
+    private void RestoreThisPcNetworkRetryDummyIfEmpty(TreeViewItem item)
+    {
+        if (item.Tag is not string path || !LibraryThisPcPaths.IsNonFolderNode(path))
+        {
+            return;
+        }
+
+        var loading = LibraryThisPcPaths.IsGroupTag(path)
+            ? _thisPcNetworkHostsLoading
+            : _thisPcHostShareLoads.ContainsKey(item);
+        if (loading || item.Items.OfType<TreeViewItem>().Any(child => child.Tag is string))
+        {
+            return;
+        }
+
+        item.Items.Clear();
+        item.Items.Add(CreateThisPcDummy());
+    }
+
     private void LoadThisPcChildren(TreeViewItem item)
     {
-        if (item.Tag is not string path || LibraryThisPcPaths.IsGroupTag(path))
+        if (item.Tag is not string path)
         {
+            return;
+        }
+
+        if (LibraryThisPcPaths.IsGroupTag(path))
+        {
+            LoadThisPcNetworkHosts(item);
+            return;
+        }
+
+        if (LibraryThisPcPaths.IsUncHostRoot(path))
+        {
+            LoadThisPcHostShares(item, path);
             return;
         }
 
@@ -639,6 +819,212 @@ internal sealed partial class LibraryBrowserView
                 child.IsExpanded = true;
             }
         }
+    }
+
+    private void LoadThisPcNetworkHosts(TreeViewItem groupItem)
+    {
+        if (_thisPcNetworkHostsLoading
+            || groupItem.Items.OfType<TreeViewItem>().Any(child => child.Tag is string))
+        {
+            return;
+        }
+
+        if (_thisPcCachedNetworkHosts is { Count: > 0 } cached)
+        {
+            groupItem.Items.Clear();
+            foreach (var entry in cached)
+            {
+                var child = AddThisPcNetworkHostItem(groupItem, entry);
+                if (_thisPcExpanded.Contains(NormalizeThisPcExpandedKey(entry.Path)))
+                {
+                    child.IsExpanded = true;
+                }
+            }
+
+            return;
+        }
+
+        groupItem.Items.Clear();
+        var loadingItem = CreateThisPcLoadingItem();
+        groupItem.Items.Add(loadingItem);
+        SyncTreeIndentDepth(loadingItem);
+
+        _thisPcNetworkHostsLoading = true;
+        var cts = new CancellationTokenSource();
+        _thisPcNetworkHostsCts = cts;
+        var ticket = ++_thisPcNetworkHostsTicket;
+        var enumerate = ThisPcNetworkHostEnumerator ?? ThisPcNetworkEnumerator.EnumerateNetworkHosts;
+        var discovered = new List<ThisPcNetworkEnumerator.NetworkHostEntry>();
+
+        StartStaBackgroundThread(
+            "ThisPcNetworkHosts",
+            () =>
+            {
+                try
+                {
+                    enumerate(
+                        entry =>
+                        {
+                            if (cts.IsCancellationRequested)
+                            {
+                                return;
+                            }
+
+                            lock (discovered)
+                            {
+                                discovered.Add(entry);
+                            }
+
+                            _ = Dispatcher.BeginInvoke(() =>
+                            {
+                                if (ticket != _thisPcNetworkHostsTicket
+                                    || cts.IsCancellationRequested
+                                    || !BelongsToThisPcTree(groupItem))
+                                {
+                                    return;
+                                }
+
+                                var alreadyExists = groupItem.Items.OfType<TreeViewItem>()
+                                    .Any(existing =>
+                                        existing.Tag is string tag
+                                        && PathsEqual(tag, entry.Path));
+                                if (alreadyExists)
+                                {
+                                    return;
+                                }
+
+                                var child = AddThisPcNetworkHostItem(groupItem, entry);
+                                if (_thisPcExpanded.Contains(NormalizeThisPcExpandedKey(entry.Path)))
+                                {
+                                    child.IsExpanded = true;
+                                }
+                            });
+                        },
+                        cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (Exception)
+                {
+                }
+                finally
+                {
+                    _ = Dispatcher.BeginInvoke(() =>
+                    {
+                        if (ticket != _thisPcNetworkHostsTicket)
+                        {
+                            return;
+                        }
+
+                        _thisPcNetworkHostsLoading = false;
+                        if (ReferenceEquals(_thisPcNetworkHostsCts, cts))
+                        {
+                            _thisPcNetworkHostsCts = null;
+                        }
+
+                        cts.Dispose();
+                        if (!BelongsToThisPcTree(groupItem))
+                        {
+                            return;
+                        }
+
+                        RemoveThisPcLoadingItems(groupItem);
+                        lock (discovered)
+                        {
+                            discovered.Sort((a, b) =>
+                                StringComparer.OrdinalIgnoreCase.Compare(a.DisplayName, b.DisplayName));
+                            _thisPcCachedNetworkHosts = [.. discovered];
+                        }
+
+                        if (!groupItem.IsExpanded)
+                        {
+                            RestoreThisPcNetworkRetryDummyIfEmpty(groupItem);
+                        }
+                    });
+                }
+            });
+    }
+
+    private void LoadThisPcHostShares(TreeViewItem hostItem, string hostPath)
+    {
+        if (_thisPcHostShareLoads.ContainsKey(hostItem)
+            || hostItem.Items.OfType<TreeViewItem>().Any(child => child.Tag is string))
+        {
+            return;
+        }
+
+        hostItem.Items.Clear();
+        var loadingItem = CreateThisPcLoadingItem();
+        hostItem.Items.Add(loadingItem);
+        SyncTreeIndentDepth(loadingItem);
+
+        var cts = new CancellationTokenSource();
+        var ticket = ++_thisPcHostShareTicket;
+        _thisPcHostShareLoads[hostItem] = (cts, ticket);
+        var enumerateShares = ThisPcHostShareEnumerator ?? ThisPcNetworkEnumerator.EnumerateHostShares;
+
+        StartStaBackgroundThread(
+            "ThisPcHostShares",
+            () =>
+            {
+                IReadOnlyList<ThisPcNetworkEnumerator.NetworkShareEntry> shares = [];
+                try
+                {
+                    shares = enumerateShares(hostPath, cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (Exception)
+                {
+                }
+                finally
+                {
+                    _ = Dispatcher.BeginInvoke(() =>
+                    {
+                        if (!_thisPcHostShareLoads.TryGetValue(hostItem, out var state)
+                            || state.Ticket != ticket)
+                        {
+                            return;
+                        }
+
+                        _thisPcHostShareLoads.Remove(hostItem);
+                        state.Cts.Dispose();
+                        if (!BelongsToThisPcTree(hostItem))
+                        {
+                            return;
+                        }
+
+                        RemoveThisPcLoadingItems(hostItem);
+                        foreach (var share in shares)
+                        {
+                            var child = AddThisPcUncShareItem(hostItem.Items, share.Path, share.DisplayName);
+                            if (_thisPcExpanded.Contains(NormalizeThisPcExpandedKey(share.Path)))
+                            {
+                                child.IsExpanded = true;
+                            }
+                        }
+
+                        if (!hostItem.IsExpanded)
+                        {
+                            RestoreThisPcNetworkRetryDummyIfEmpty(hostItem);
+                        }
+                    });
+                }
+            });
+    }
+
+    private static void StartStaBackgroundThread(string name, ThreadStart start)
+    {
+        // Shell COM（IShellFolder）は STA の方がプロバイダの互換性が高いため専用 STA スレッドで回す。
+        var thread = new Thread(start)
+        {
+            IsBackground = true,
+            Name = name,
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
     }
 
     internal bool ExpandSelectedThisPcSubtree()
@@ -779,6 +1165,21 @@ internal sealed partial class LibraryBrowserView
         }
     }
 
+    private static string NormalizeThisPcExpandedKey(string path)
+    {
+        if (LibraryThisPcPaths.IsGroupTag(path))
+        {
+            return path;
+        }
+
+        if (LibraryThisPcPaths.TryNormalizeUncHostRoot(path, out var host))
+        {
+            return host;
+        }
+
+        return NormalizeFolderPath(path);
+    }
+
     private void RestoreThisPcItem(TreeViewItem item)
     {
         if (item.Tag is not string path)
@@ -786,7 +1187,7 @@ internal sealed partial class LibraryBrowserView
             return;
         }
 
-        var key = LibraryThisPcPaths.IsGroupTag(path) ? path : NormalizeFolderPath(path);
+        var key = NormalizeThisPcExpandedKey(path);
         if (!_thisPcExpanded.Contains(key))
         {
             return;
@@ -807,7 +1208,7 @@ internal sealed partial class LibraryBrowserView
             return;
         }
 
-        var key = LibraryThisPcPaths.IsGroupTag(path) ? path : NormalizeFolderPath(path);
+        var key = NormalizeThisPcExpandedKey(path);
         if (expanded)
         {
             _thisPcExpanded.Add(key);
@@ -879,7 +1280,7 @@ internal sealed partial class LibraryBrowserView
         foreach (var item in items.OfType<TreeViewItem>())
         {
             if (item.Tag is string tag
-                && !LibraryThisPcPaths.IsGroupTag(tag)
+                && !LibraryThisPcPaths.IsNonFolderNode(tag)
                 && PathsEqual(NormalizeFolderPath(tag), full))
             {
                 return item;
@@ -953,7 +1354,7 @@ internal sealed partial class LibraryBrowserView
             }
         }
 
-        if (!LibraryThisPcPaths.IsGroupTag(path) && Directory.Exists(path))
+        if (!LibraryThisPcPaths.IsNonFolderNode(path) && Directory.Exists(path))
         {
             ExplorerFolderChanged?.Invoke(this, path);
         }

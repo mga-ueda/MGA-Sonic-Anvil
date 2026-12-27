@@ -229,14 +229,14 @@ internal sealed partial class LibraryBrowserView
         menu.Opened += (_, _) =>
         {
             var paths = LibraryShellFiles.ExistingPaths(SelectedThisPcFolders);
-            var selected = SelectedThisPcFolders.Length > 0;
+            var selectedAny = SelectedThisPcTreeItems().Count > 0;
             var canCreate = paths.Any(LibraryThisPcPaths.CanCreateFolderUnder);
             var canMutate = paths.Any(LibraryThisPcPaths.CanRenameOrDelete);
             replace.IsEnabled = paths.Length > 0;
             replaceRecursive.IsEnabled = paths.Length > 0;
             addRoot.IsEnabled = paths.Length > 0;
-            expand.IsEnabled = selected;
-            collapse.IsEnabled = selected;
+            expand.IsEnabled = selectedAny;
+            collapse.IsEnabled = selectedAny;
             copy.IsEnabled = false;
             cut.IsEnabled = false;
             paste.IsEnabled = false;

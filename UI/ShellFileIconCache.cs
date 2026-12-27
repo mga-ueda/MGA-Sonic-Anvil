@@ -39,6 +39,7 @@ internal static class ShellFileIconCache
     private const int SiidFolder = 3;
     private const int SiidFolderOpen = 4;
     private const int SiidWorld = 13;
+    private const int SiidServer = 15;
     private const int SiidDriveNet = 9;
     private const int SiidMyNetwork = 17;
     private const int SiidDesktopPc = 47;
@@ -83,9 +84,10 @@ internal static class ShellFileIconCache
 
     /// <summary>
     /// ツリー用。ドライブルート／UNC／特殊フォルダ／ネットワーク見出しは実体アイコン、
-    /// ライブラリツリーのルートが Google Drive 由来なら Google Drive アイコン、
+    /// ライブラリツリーのルートが UNC 共有ルートならネットワークコンピューターアイコン、
+    /// Google Drive 由来なら Google Drive アイコン、
     /// それ以外のフォルダは展開状態に応じた開閉フォルダ（モノクロ）。欠損は閉じたフォルダ
-    /// （Google Drive 由来ルートは取得できれば Google Drive アイコンを維持）。
+    /// （UNC 共有ルート／Google Drive 由来ルートは取得できれば各アイコンを維持）。
     /// </summary>
     public static ImageSource ForTreeFolder(
         string? path,
@@ -98,6 +100,11 @@ internal static class ShellFileIconCache
             return Network();
         }
 
+        if (LibraryThisPcPaths.IsUncHostRoot(path))
+        {
+            return NetworkHost();
+        }
+
         if (string.IsNullOrWhiteSpace(path))
         {
             return Folder(open: false);
@@ -105,6 +112,11 @@ internal static class ShellFileIconCache
 
         if (missing)
         {
+            if (isLibraryRoot && LibraryThisPcPaths.IsUncShareRoot(path))
+            {
+                return NetworkHost();
+            }
+
             if (isLibraryRoot && TryResolveGoogleDriveIcon(path, missing: true, out var missingGoogleDriveIcon))
             {
                 return missingGoogleDriveIcon;
@@ -131,12 +143,17 @@ internal static class ShellFileIconCache
             return DriveIcon(driveRoot);
         }
 
+        if (isLibraryRoot && LibraryThisPcPaths.IsUncShareRoot(full))
+        {
+            return NetworkHost();
+        }
+
         if (isLibraryRoot && TryResolveGoogleDriveIcon(full, missing: false, out var googleDriveIcon))
         {
             return googleDriveIcon;
         }
 
-        if (IsUncShareRoot(full) || IsKnownSpecialFolder(full))
+        if (LibraryThisPcPaths.IsUncShareRoot(full) || IsKnownSpecialFolder(full))
         {
             return PathIcon(full);
         }
@@ -360,17 +377,16 @@ internal static class ShellFileIconCache
                 ?? ExtractFromPath(@"\\", monochrome: true)
                 ?? Folder());
 
-    private static bool IsUncShareRoot(string full)
-    {
-        if (!full.StartsWith(@"\\", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        var trim = full.TrimEnd('\\');
-        var parts = trim.Split('\\', StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length == 2;
-    }
+    /// <summary>
+    /// ネットワーク上のコンピューター（<c>\\host</c>）用。
+    /// SHGetFileInfo はネットワーク往復で固まり得るため、ストックアイコンを優先する。
+    /// </summary>
+    public static ImageSource NetworkHost() =>
+        Cache.GetOrAdd(
+            ":network-host-stock",
+            static _ =>
+                ExtractStockIcon(SiidServer, monochrome: true)
+                ?? Computer());
 
     private static bool IsKnownSpecialFolder(string full)
     {

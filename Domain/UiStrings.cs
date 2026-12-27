@@ -2080,6 +2080,8 @@ internal static partial class UiStrings
 
     public static string LibraryThisPcNetwork => Get("ネットワーク", "Network");
 
+    public static string LibraryThisPcNetworkSearching => Get("検索中...", "Searching...");
+
     public static string LibraryMenuCollapseThisPcPane => Get("このPCを畳む", "Collapse This PC");
 
     public static string LibraryMenuExpandThisPcPane => Get("このPCを展開", "Expand This PC");

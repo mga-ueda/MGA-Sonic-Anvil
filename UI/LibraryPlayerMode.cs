@@ -2719,6 +2719,11 @@ internal static class LibraryPlayerMode
             return string.Empty;
         }
 
+        if (LibraryThisPcPaths.TryGetUncShareName(folderPath, out var shareName))
+        {
+            return shareName;
+        }
+
         try
         {
             var trimmed = folderPath.TrimEnd(

@@ -204,7 +204,7 @@ internal sealed partial class LibraryBrowserView
 
         var missing = item.Tag is string path
             && (IsThisPcFocused
-                ? !Directory.Exists(path) && !LibraryThisPcPaths.IsGroupTag(path)
+                ? ResolveTreeFolderMissing(item, path)
                 : LibraryExplorerPaths.IsMissing(path));
         EnsureFolderHeader(item, out _, out var block);
         var iconPath = item.Tag as string;
@@ -245,7 +245,7 @@ internal sealed partial class LibraryBrowserView
         }
 
         var missing = IsThisPcFocused
-            ? !Directory.Exists(path) && !LibraryThisPcPaths.IsGroupTag(path)
+            ? ResolveTreeFolderMissing(item, path)
             : LibraryExplorerPaths.IsMissing(path);
         ApplyFolderHeader(item, FolderHeaderText(item), missing);
     }
@@ -1428,7 +1428,7 @@ internal sealed partial class LibraryBrowserView
 
     private bool ResolveTreeFolderMissing(TreeViewItem item, string path)
     {
-        if (LibraryThisPcPaths.IsGroupTag(path))
+        if (LibraryThisPcPaths.IsNonFolderNode(path))
         {
             return false;
         }
@@ -1445,6 +1445,11 @@ internal sealed partial class LibraryBrowserView
                 {
                     return true;
                 }
+            }
+
+            if (LibraryThisPcPaths.IsUncShareRoot(path))
+            {
+                return false;
             }
 
             return !Directory.Exists(PathUtil.ForDirectoryApi(path));
@@ -1582,6 +1587,12 @@ internal sealed partial class LibraryBrowserView
     private static string DriveHeader(DriveInfo drive)
     {
         var letter = drive.Name.TrimEnd('\\', '/');
+        if (drive.DriveType == DriveType.Network)
+        {
+            var remote = ThisPcNetworkEnumerator.TryGetMappedDriveRemoteName(letter);
+            return LibraryThisPcPaths.FormatNetworkDriveHeader(letter, remote);
+        }
+
         // ネットワークの VolumeLabel は切断時に長くブロックし得るので触らない。
         if (!LibraryThisPcPaths.CanReadVolumeLabel(drive))
         {
