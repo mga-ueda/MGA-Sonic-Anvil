@@ -461,6 +461,25 @@ internal static partial class AudioCodec
     public static WaveStream OpenPlaybackStream(string path)
     {
         EnsureMediaFoundation();
+        var video = LibraryPlaylistDocuments.IsVideo(path) && !VideoProxy.IsProxyPath(path);
+        // 動画はプロキシ AVI／抽出 WAV があればそちらを先に使う（TryActivateStreamPlayback や波形ピークと同じ）。
+        // 原ファイルの MF は ulaw 等で例外なく開けたうえで極短 EOF になることがある。
+        if (video && TryOpenCachedVideoAudio(path, out var cached))
+        {
+            return cached;
+        }
+
+        var triedDecodedAudio = false;
+        if (video && VideoCodecProbe.NeedsDecodedAudioFallback(path))
+        {
+            triedDecodedAudio = true;
+            if (VideoProxy.TryEnsureDecodedAudio(path, out var wav)
+                && TryOpenStream(wav, out var extracted))
+            {
+                return extracted;
+            }
+        }
+
         try
         {
             return OpenReader(path);
@@ -469,21 +488,51 @@ internal static partial class AudioCodec
                                        or FormatException
                                        or System.Runtime.InteropServices.COMException)
         {
-            if (LibraryPlaylistDocuments.IsVideo(path)
-                && VideoProxy.TryGetCached(path, out var proxy)
-                && !string.Equals(proxy, path, StringComparison.OrdinalIgnoreCase))
-            {
-                return OpenReader(proxy);
-            }
-
             // ipcm など MediaFoundation が拾えない音声。映像プロキシは作らず WAV だけ抜く。
-            if (LibraryPlaylistDocuments.IsVideo(path)
+            if (video
+                && !triedDecodedAudio
                 && VideoProxy.TryEnsureDecodedAudio(path, out var wav))
             {
                 return OpenReader(wav);
             }
 
             throw;
+        }
+    }
+
+    private static bool TryOpenCachedVideoAudio(string path, out WaveStream stream)
+    {
+        if (VideoProxy.TryGetCached(path, out var proxy)
+            && !string.Equals(proxy, path, StringComparison.OrdinalIgnoreCase)
+            && TryOpenStream(proxy, out stream))
+        {
+            return true;
+        }
+
+        if (VideoProxy.TryGetCachedAudio(path, out var wav)
+            && !string.Equals(wav, path, StringComparison.OrdinalIgnoreCase)
+            && TryOpenStream(wav, out stream))
+        {
+            return true;
+        }
+
+        stream = null!;
+        return false;
+    }
+
+    private static bool TryOpenStream(string path, out WaveStream stream)
+    {
+        try
+        {
+            stream = OpenReader(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException
+                                       or FormatException
+                                       or System.Runtime.InteropServices.COMException)
+        {
+            stream = null!;
+            return false;
         }
     }
 

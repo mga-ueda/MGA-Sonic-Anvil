@@ -771,6 +771,34 @@ internal static class VideoCodecProbe
         }
     }
 
+    /// <summary>
+    /// Media Foundation が例外なく開けるものの正しく読めない音声トラック（MP4/MOV の ulaw / alaw など）か。
+    /// 該当するときはプロキシ AVI または ffmpeg 抽出 WAV を優先する。
+    /// </summary>
+    public static bool NeedsDecodedAudioFallback(string path) =>
+        TryRead(path, out _, out _, out _, out _, out _, out _, out _, out _, out var audioCodec)
+        && IsMediaFoundationBrokenAudioFourcc(audioCodec);
+
+    /// <summary>
+    /// Windows Media Foundation の MP4/MOV パーサが 1 パケット＝1 サンプル扱いして極短で EOF になる音声 fourcc。
+    /// </summary>
+    internal static bool IsMediaFoundationBrokenAudioFourcc(string? fourcc)
+    {
+        if (string.IsNullOrWhiteSpace(fourcc))
+        {
+            return false;
+        }
+
+        var tag = fourcc.Trim();
+        if (tag.Length >= 4)
+        {
+            tag = tag[..4];
+        }
+
+        return tag.Equals("ulaw", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("alaw", StringComparison.OrdinalIgnoreCase);
+    }
+
     internal static bool IsAudioSample(string fourcc) =>
         fourcc.Equals("mp4a", StringComparison.OrdinalIgnoreCase)
         || IsUncompressedAudio(fourcc)
