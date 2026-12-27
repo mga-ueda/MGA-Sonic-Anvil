@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using MgaSonicAnvil.Audio;
 using MgaSonicAnvil.Config;
@@ -28,6 +29,14 @@ internal partial class LayerMusicCheckerView : UserControl
     private LayerMusicTimeLane? _timeLane;
     private Grid? _seekHost;
     private LayerMusicSpanOverlay? _spanOverlay;
+    private const double MouseGuideMoveEpsilonPx = 0.5;
+    private readonly Rectangle _mouseGuideBar = new();
+    private readonly TranslateTransform _mouseGuideTransform = new();
+    private double? _pointerX;
+    private double _appliedGuideX = double.NaN;
+    private bool _guideOverSelection;
+    private Brush? _mouseGuideBrush;
+    private Brush? _mouseGuideOnSelectionBrush;
     private Grid? _laneHost;
     private Panel? _laneControlsHost;
     private LayerMusicMixer? _mixer;
@@ -515,6 +524,8 @@ internal partial class LayerMusicCheckerView : UserControl
             _slots[i].Wave.SetAmpZoom(_ampZoom);
             _slots[i].DbScale.SetAmpZoom(_ampZoom);
         }
+
+        ApplyMouseGuideOverlay();
     }
 
     private void RaiseViewChanged() => ViewChanged?.Invoke(this, EventArgs.Empty);
@@ -960,6 +971,8 @@ internal partial class LayerMusicCheckerView : UserControl
                 _slots[i].Wave.SetSelection(selection);
             }
         }
+
+        ApplyMouseGuideOverlay();
     }
 
     private void PublishCues()
@@ -1159,8 +1172,11 @@ internal partial class LayerMusicCheckerView : UserControl
 
     public void RefreshAppearance()
     {
+        _mouseGuideBrush = WpfControlHelpers.FrozenBrush(Theme.Get("MouseGuideBrush"));
+        _mouseGuideOnSelectionBrush = WpfControlHelpers.FrozenBrush(Theme.Get("MouseGuideOnSelectionBrush"));
         _timeLane?.RefreshAppearance();
         _spanOverlay?.RefreshAppearance();
+        ApplyMouseGuideOverlay();
 
         for (var i = 0; i < LayerMusicMixer.MaxSlots; i++)
         {
@@ -1352,15 +1368,38 @@ internal partial class LayerMusicCheckerView : UserControl
         shell.Children.Add(lanes);
         contentRoot.Children.Add(shell);
 
+        _mouseGuideBrush = WpfControlHelpers.FrozenBrush(Theme.Get("MouseGuideBrush"));
+        _mouseGuideOnSelectionBrush = WpfControlHelpers.FrozenBrush(Theme.Get("MouseGuideOnSelectionBrush"));
+        _mouseGuideBar.Width = 1;
+        _mouseGuideBar.HorizontalAlignment = HorizontalAlignment.Left;
+        _mouseGuideBar.VerticalAlignment = VerticalAlignment.Stretch;
+        _mouseGuideBar.IsHitTestVisible = false;
+        _mouseGuideBar.Fill = _mouseGuideBrush;
+        _mouseGuideBar.StrokeThickness = 0;
+        _mouseGuideBar.SnapsToDevicePixels = true;
+        _mouseGuideBar.UseLayoutRounding = true;
+        _mouseGuideBar.Visibility = Visibility.Collapsed;
+        _mouseGuideBar.RenderTransform = _mouseGuideTransform;
+        RenderOptions.SetEdgeMode(_mouseGuideBar, EdgeMode.Aliased);
+        RenderOptions.SetBitmapScalingMode(_mouseGuideBar, BitmapScalingMode.NearestNeighbor);
+
         var overlayGrid = new Grid { IsHitTestVisible = false };
         AddLaneColumns(overlayGrid);
-        _spanOverlay = new LayerMusicSpanOverlay
+        var overlayHost = new Grid
         {
             Margin = new Thickness(0, 0, 8, 0),
+            IsHitTestVisible = false,
+            ClipToBounds = true,
+        };
+        _spanOverlay = new LayerMusicSpanOverlay
+        {
             HeaderHeight = DesignMetrics.MarkerLaneRowHeight,
         };
-        Grid.SetColumn(_spanOverlay, 2);
-        overlayGrid.Children.Add(_spanOverlay);
+        _spanOverlay.SizeChanged += (_, _) => ApplyMouseGuideOverlay();
+        overlayHost.Children.Add(_spanOverlay);
+        overlayHost.Children.Add(_mouseGuideBar);
+        Grid.SetColumn(overlayHost, 2);
+        overlayGrid.Children.Add(overlayHost);
         contentRoot.Children.Add(overlayGrid);
         SlotGrid.Children.Add(contentRoot);
 
@@ -2029,6 +2068,7 @@ internal partial class LayerMusicCheckerView : UserControl
         if (_scrubbing)
         {
             FinishScrub(commit: true, ClampScrubFrame(FrameAt(host, e.GetPosition(host).X)));
+            UpdateMouseGuideFromEvent(e);
             e.Handled = true;
             return;
         }
@@ -2041,6 +2081,7 @@ internal partial class LayerMusicCheckerView : UserControl
                 host.ReleaseMouseCapture();
             }
 
+            UpdateMouseGuideFromEvent(e);
             e.Handled = true;
             return;
         }
@@ -2066,6 +2107,7 @@ internal partial class LayerMusicCheckerView : UserControl
             host.ReleaseMouseCapture();
         }
 
+        UpdateMouseGuideFromEvent(e);
         e.Handled = true;
     }
 
@@ -2074,12 +2116,14 @@ internal partial class LayerMusicCheckerView : UserControl
         if (_scrubbing)
         {
             FinishScrub(commit: true, _scrubPointerFrame);
+            SyncMouseGuideAfterCaptureLost();
             return;
         }
 
         if (_markerDragging)
         {
             FinishMarkerDrag(commit: false);
+            SyncMouseGuideAfterCaptureLost();
             return;
         }
 
@@ -2100,6 +2144,8 @@ internal partial class LayerMusicCheckerView : UserControl
         {
             SelectionChanged?.Invoke(this, EventArgs.Empty);
         }
+
+        SyncMouseGuideAfterCaptureLost();
     }
 
     private void BeginScrubInteraction(Grid host, double x)
@@ -3140,6 +3186,144 @@ internal partial class LayerMusicCheckerView : UserControl
     }
 
     private static Brush Brush(string key) => WpfControlHelpers.FrozenBrush(Theme.Get(key));
+
+    private bool IsPointerDragging => _laneSeeking || _scrubbing || _markerDragging;
+
+    protected override void OnPreviewMouseMove(MouseEventArgs e)
+    {
+        base.OnPreviewMouseMove(e);
+        UpdateMouseGuideFromEvent(e);
+    }
+
+    protected override void OnMouseEnter(MouseEventArgs e)
+    {
+        base.OnMouseEnter(e);
+        UpdateMouseGuideFromEvent(e);
+    }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (!IsPointerDragging)
+        {
+            ClearMouseGuide();
+            ApplyMouseGuideOverlay();
+        }
+    }
+
+    private void SyncMouseGuideAfterCaptureLost()
+    {
+        if (!IsMouseOver)
+        {
+            ClearMouseGuide();
+            ApplyMouseGuideOverlay();
+        }
+    }
+
+    private void UpdateMouseGuideFromEvent(MouseEventArgs e)
+    {
+        if (_spanOverlay is null || _spanOverlay.ActualWidth <= 1 || _spanOverlay.ActualHeight <= 1)
+        {
+            ClearMouseGuide();
+            ApplyMouseGuideOverlay();
+            return;
+        }
+
+        var pos = e.GetPosition(_spanOverlay);
+        var width = _spanOverlay.ActualWidth;
+        var height = _spanOverlay.ActualHeight;
+        if (IsPointerDragging)
+        {
+            _pointerX = Math.Clamp(pos.X, 0, width);
+        }
+        else if (pos.X >= 0 && pos.X <= width && pos.Y >= 0 && pos.Y <= height)
+        {
+            _pointerX = pos.X;
+        }
+        else
+        {
+            ClearMouseGuide();
+        }
+
+        ApplyMouseGuideOverlay();
+    }
+
+    private void ClearMouseGuide() => _pointerX = null;
+
+    private bool IsGuideOverSelection(double x)
+    {
+        var selection = _scratch.Selection;
+        var span = ViewSpanFrames;
+        if (_spanOverlay is null
+            || _scratch.TimelineFrames <= 0
+            || selection.IsEmpty
+            || span <= 0
+            || _spanOverlay.ActualWidth <= 1)
+        {
+            return false;
+        }
+
+        var width = _spanOverlay.ActualWidth;
+        var x0 = (selection.StartFrame - _viewStart) / span * width;
+        var x1 = (selection.EndFrame - _viewStart) / span * width;
+        return x >= x0 && x < x1;
+    }
+
+    private void ApplyMouseGuideOverlay()
+    {
+        if (_pointerX is not double mx
+            || _spanOverlay is null
+            || _scratch.TimelineFrames <= 0
+            || _spanOverlay.ActualWidth <= 1
+            || mx < 0
+            || mx > _spanOverlay.ActualWidth)
+        {
+            if (_mouseGuideBar.Visibility != Visibility.Collapsed)
+            {
+                _mouseGuideBar.Visibility = Visibility.Collapsed;
+            }
+
+            _appliedGuideX = double.NaN;
+            _guideOverSelection = false;
+            _mouseGuideBar.Fill = _mouseGuideBrush;
+            return;
+        }
+
+        var over = IsGuideOverSelection(mx);
+        var brush = over
+            ? (_mouseGuideOnSelectionBrush ?? _mouseGuideBrush)
+            : _mouseGuideBrush;
+        var moved = double.IsNaN(_appliedGuideX) || Math.Abs(_appliedGuideX - mx) >= MouseGuideMoveEpsilonPx;
+        if (!moved
+            && over == _guideOverSelection
+            && ReferenceEquals(_mouseGuideBar.Fill, brush)
+            && _mouseGuideBar.Visibility == Visibility.Visible)
+        {
+            return;
+        }
+
+        _appliedGuideX = mx;
+        _mouseGuideTransform.X = mx;
+        _mouseGuideBar.Visibility = Visibility.Visible;
+        if (!ReferenceEquals(_mouseGuideBar.Fill, brush))
+        {
+            _mouseGuideBar.Fill = brush;
+        }
+
+        _guideOverSelection = over;
+    }
+
+    internal void SetPointerXForTest(double? x)
+    {
+        _pointerX = x;
+        ApplyMouseGuideOverlay();
+    }
+
+    internal Visibility MouseGuideVisibilityForTest => _mouseGuideBar.Visibility;
+
+    internal Brush? MouseGuideFillForTest => _mouseGuideBar.Fill;
+
+    internal double MouseGuideXForTest => _mouseGuideTransform.X;
 
     private static string SlotLabel(AudioDocument? doc, int index)
     {
