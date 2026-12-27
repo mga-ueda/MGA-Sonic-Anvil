@@ -2043,6 +2043,18 @@ public sealed class LibraryPlayerModeTests
             PlaybackSampleProvider.QuarterSpeed,
             LibraryPlayerMode.SlowPlaybackShuttleSpeed(ModifierKeys.Control | ModifierKeys.Alt));
         Assert.Equal(0, LibraryPlayerMode.SlowPlaybackShuttleSpeed(ModifierKeys.Control | ModifierKeys.Shift));
+        Assert.Equal(
+            PlaybackSampleProvider.FastSpeed,
+            LibraryPlayerMode.ResolveNumpadShuttleSpeed(ctrlDown: false, altDown: false));
+        Assert.Equal(
+            PlaybackSampleProvider.FastSpeed,
+            LibraryPlayerMode.ResolveNumpadShuttleSpeed(ctrlDown: false, altDown: true));
+        Assert.Equal(
+            PlaybackSampleProvider.HalfSpeed,
+            LibraryPlayerMode.ResolveNumpadShuttleSpeed(ctrlDown: true, altDown: false));
+        Assert.Equal(
+            PlaybackSampleProvider.QuarterSpeed,
+            LibraryPlayerMode.ResolveNumpadShuttleSpeed(ctrlDown: true, altDown: true));
         Assert.False(LibraryPlayerMode.IsNumpadMarkerDigitJump(Key.NumPad1, ModifierKeys.Control));
         Assert.False(LibraryPlayerMode.IsNumpadMarkerDigitJump(Key.NumPad3, ModifierKeys.Control));
         Assert.True(LibraryPlayerMode.IsNumpadMarkerDigitJump(Key.NumPad5, ModifierKeys.Control));

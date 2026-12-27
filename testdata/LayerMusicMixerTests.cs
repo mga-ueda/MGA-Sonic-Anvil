@@ -223,6 +223,120 @@ public sealed class LayerMusicMixerTests
         Assert.True(provider.Ended);
     }
 
+    [Fact]
+    public void MixFrameInterpolated_LinearlyInterpolatesBetweenAdjacentFrames()
+    {
+        var a = MakeRampDoc(frames: 10);
+        var b = MakeRampDoc(frames: 10);
+        var mixer = new LayerMusicMixer();
+        mixer.Bind([a, b]);
+        mixer.SetFader(1, 1f);
+        mixer.SetBalance(1, 0.5f);
+
+        Span<float> dest = stackalloc float[2];
+        // スロット 0 は 1.0 倍、スロット 1 は 0.5 倍なので合算 1.5 倍。
+        // frame 2 = 0.2 * 1.5 = 0.30, frame 3 = 0.3 * 1.5 = 0.45 → 2.25 では 0.3375。
+        mixer.MixFrameInterpolated(2.25, dest);
+        Assert.Equal(0.3375f, dest[0], 4);
+        Assert.Equal(0.3375f, dest[1], 4);
+
+        // ミュートを反映しつつ、最終フレームの端数はクランプして次フレームを読まない。
+        mixer.SetMute(1, true);
+        mixer.MixFrameInterpolated(9.5, dest);
+        Assert.Equal(0.9f, dest[0], 4);
+    }
+
+    [Fact]
+    public void LayerTapeScrub_MixesMultipleLanesAndTracksForwardAndReverse()
+    {
+        const int frames = 48_000;
+        var docs = new AudioDocument[6];
+        for (var i = 0; i < docs.Length; i++)
+        {
+            docs[i] = MakeSineDoc(frames, frequencyHz: 220 + i * 55, amplitude: 0.1f);
+        }
+
+        var mixer = new LayerMusicMixer();
+        mixer.Bind(docs);
+        for (var i = 0; i < docs.Length; i++)
+        {
+            mixer.SetFader(i, 1f);
+        }
+
+        var provider = new PlaybackSampleProvider();
+        provider.SetDeviceSampleRate(48_000);
+        provider.BindLayers(mixer, startFrame: 0, loop: false);
+        Assert.True(provider.UsesTapeScrub);
+
+        provider.SetScrubViewSpan(frames);
+        provider.SetScrubbing(true);
+        provider.CaptureLayerScrub(10_000);
+        Assert.Equal(10_000, provider.CursorFrame);
+
+        // 前方へドラッグした目標へ向かって追従し、ミックス音が出る。
+        provider.CaptureLayerScrub(22_000);
+        var forwardBuf = new float[2048 * 2];
+        var forwardRead = provider.Read(forwardBuf, 0, forwardBuf.Length);
+        Assert.Equal(forwardBuf.Length, forwardRead);
+        var forwardPeak = PeakAbs(forwardBuf);
+        Assert.True(forwardPeak > 0.05f, $"前方スクラブのピークが小さい: {forwardPeak}");
+        var afterForward = provider.CursorFrame;
+        Assert.True(afterForward > 10_000 && afterForward <= 22_000);
+
+        // 逆方向へ折り返して追従する。
+        provider.CaptureLayerScrub(4_000);
+        var reverseBuf = new float[4096 * 2];
+        _ = provider.Read(reverseBuf, 0, reverseBuf.Length);
+        Assert.True(PeakAbs(reverseBuf) > 0.05f);
+        Assert.True(provider.CursorFrame < afterForward);
+
+        // 全レーンミュートすると、デクリック収束後のスクラブ出力は無音になる。
+        for (var i = 0; i < docs.Length; i++)
+        {
+            mixer.SetMute(i, true);
+        }
+
+        provider.CaptureLayerScrub(16_000);
+        var mutedBuf = new float[1024 * 2];
+        _ = provider.Read(mutedBuf, 0, mutedBuf.Length);
+        var mutedTailPeak = PeakAbs(mutedBuf.AsSpan(64 * 2));
+        Assert.True(mutedTailPeak < 1e-4f, $"全ミュート後の出力が残っている: {mutedTailPeak}");
+
+        // スクラブ終了後もレイヤーバインドが維持される。
+        provider.SetScrubbing(false);
+        Assert.True(provider.HasLayerMixer);
+    }
+
+    [Fact]
+    public void OfflineMixFingerprint_IgnoresFaderMuteSolo_AndTracksBalance()
+    {
+        var a = MakeDoc(frames: 16, fill: 0.25f);
+        var b = MakeDoc(frames: 16, fill: 0.5f);
+        var mixer = new LayerMusicMixer();
+        mixer.Bind([a, b]);
+
+        var baseline = mixer.OfflineMixFingerprint();
+        mixer.SetFader(1, 0.7f);
+        mixer.SetMute(0, true);
+        mixer.SetSolo(1, true);
+        Assert.Equal(baseline, mixer.OfflineMixFingerprint());
+
+        mixer.SetBalance(1, 0.5f);
+        Assert.NotEqual(baseline, mixer.OfflineMixFingerprint());
+    }
+
+    [Fact]
+    public void MixRangeInterleaved_ReturnsNullWhenCancelled()
+    {
+        var a = MakeDoc(frames: 16, fill: 0.25f);
+        var mixer = new LayerMusicMixer();
+        mixer.Bind([a]);
+
+        using var cts = new System.Threading.CancellationTokenSource();
+        cts.Cancel();
+        Assert.Null(mixer.MixRangeInterleaved(new WaveSelection(0, 16), cts.Token));
+    }
+
     private static AudioDocument MakeDoc(int frames, float fill)
     {
         var interleaved = new float[frames * 2];
@@ -241,5 +355,33 @@ public sealed class LayerMusicMixerTests
         }
 
         return new AudioDocument(interleaved, 48_000, 2, 16, AudioFileKind.Wave, sourcePath: null);
+    }
+
+    private static AudioDocument MakeSineDoc(int frames, double frequencyHz, float amplitude)
+    {
+        var interleaved = new float[frames * 2];
+        for (var i = 0; i < frames; i++)
+        {
+            var v = amplitude * MathF.Sin((float)(2.0 * Math.PI * frequencyHz * i / 48_000.0));
+            interleaved[i * 2] = v;
+            interleaved[i * 2 + 1] = v;
+        }
+
+        return new AudioDocument(interleaved, 48_000, 2, 16, AudioFileKind.Wave, sourcePath: null);
+    }
+
+    private static float PeakAbs(ReadOnlySpan<float> buffer)
+    {
+        var peak = 0f;
+        for (var i = 0; i < buffer.Length; i++)
+        {
+            var a = Math.Abs(buffer[i]);
+            if (a > peak)
+            {
+                peak = a;
+            }
+        }
+
+        return peak;
     }
 }
