@@ -179,6 +179,8 @@ public sealed class TransportIconThemeTests
                 TransportIcon.BitDepth,
                 TransportIcon.Channels,
                 TransportIcon.Waapi,
+                TransportIcon.CopyGoogleDriveLink,
+                TransportIcon.CopyGoogleDriveLinkPath,
             })
             {
                 var pixels = Render(icon, UiTheme.Dark, 34, 36);
@@ -200,6 +202,8 @@ public sealed class TransportIconThemeTests
                 TransportIcon.Reverse,
                 TransportIcon.Volume,
                 TransportIcon.Pitch,
+                TransportIcon.CopyGoogleDriveLink,
+                TransportIcon.CopyGoogleDriveLinkPath,
             })
             {
                 AssertIconCentered(icon, UiTheme.Dark, 20, 20);

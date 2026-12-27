@@ -65,6 +65,8 @@ public sealed class WaveformContextMenuTests
             Assert.Equal(UiStrings.WaveMenuSaveAs, Find(single, WaveMenuCommand.SaveAs)?.Header);
             Assert.Equal(UiStrings.WaveMenuCopyFileName, Find(single, WaveMenuCommand.CopyFileName)?.Header);
             Assert.Equal(UiStrings.WaveMenuCopyFilePath, Find(single, WaveMenuCommand.CopyFilePath)?.Header);
+            Assert.Equal(UiStrings.WaveMenuCopyGoogleDriveLink, Find(single, WaveMenuCommand.CopyGoogleDriveLink)?.Header);
+            Assert.Equal(UiStrings.WaveMenuCopyGoogleDriveLinkPath, Find(single, WaveMenuCommand.CopyGoogleDriveLinkPath)?.Header);
             Assert.Equal(UiStrings.WaveMenuCopySelectionTime, Find(single, WaveMenuCommand.CopySelectionTime)?.Header);
             Assert.Equal(UiStrings.WaveMenuCopySelectionTimePath, Find(single, WaveMenuCommand.CopySelectionTimePath)?.Header);
             var selected = WaveformContextMenuBuilder.Build(WaveformContextMenuModel.AllEnabledForTests(hasSelectedTabs: true));
@@ -72,6 +74,8 @@ public sealed class WaveformContextMenuTests
             Assert.Equal(UiStrings.WaveMenuSaveAsSelected, Find(selected, WaveMenuCommand.SaveAs)?.Header);
             Assert.Equal(UiStrings.WaveMenuCopyFileNameSelected, Find(selected, WaveMenuCommand.CopyFileName)?.Header);
             Assert.Equal(UiStrings.WaveMenuCopyFilePathSelected, Find(selected, WaveMenuCommand.CopyFilePath)?.Header);
+            Assert.Equal(UiStrings.WaveMenuCopyGoogleDriveLinkSelected, Find(selected, WaveMenuCommand.CopyGoogleDriveLink)?.Header);
+            Assert.Equal(UiStrings.WaveMenuCopyGoogleDriveLinkPathSelected, Find(selected, WaveMenuCommand.CopyGoogleDriveLinkPath)?.Header);
             Assert.Equal(UiStrings.WaveMenuCopySelectionTimeSelected, Find(selected, WaveMenuCommand.CopySelectionTime)?.Header);
             Assert.Equal(UiStrings.WaveMenuCopySelectionTimePathSelected, Find(selected, WaveMenuCommand.CopySelectionTimePath)?.Header);
         }
@@ -549,6 +553,26 @@ public sealed class WaveformContextMenuTests
         Assert.True(Find(ready, WaveMenuCommand.RenameFile)?.Enabled);
         Assert.True(Find(ready, WaveMenuCommand.CopyFileName)?.Enabled);
         Assert.True(Find(ready, WaveMenuCommand.CopyFilePath)?.Enabled);
+        Assert.False(Find(ready, WaveMenuCommand.CopyGoogleDriveLink)?.Enabled);
+        Assert.False(Find(ready, WaveMenuCommand.CopyGoogleDriveLinkPath)?.Enabled);
+        var withDriveLink = WaveformContextMenuBuilder.Build(new WaveformContextMenuModel
+        {
+            HasDocument = true,
+            CanCopyGoogleDriveLink = true,
+        });
+        Assert.True(Find(withDriveLink, WaveMenuCommand.CopyGoogleDriveLink)?.Enabled);
+        Assert.True(Find(withDriveLink, WaveMenuCommand.CopyGoogleDriveLinkPath)?.Enabled);
+        var browsePreviewCopy = WaveformContextMenuBuilder.Build(new WaveformContextMenuModel
+        {
+            LibraryMaximized = true,
+            HasDocument = false,
+            CanCopyFilePaths = true,
+            CanCopyGoogleDriveLink = true,
+        });
+        Assert.True(Find(browsePreviewCopy, WaveMenuCommand.CopyFileName)?.Enabled);
+        Assert.True(Find(browsePreviewCopy, WaveMenuCommand.CopyFilePath)?.Enabled);
+        Assert.True(Find(browsePreviewCopy, WaveMenuCommand.CopyGoogleDriveLink)?.Enabled);
+        Assert.True(Find(browsePreviewCopy, WaveMenuCommand.CopyGoogleDriveLinkPath)?.Enabled);
         Assert.True(Find(ready, WaveMenuCommand.DuplicateFile)?.Enabled);
         Assert.False(Find(ready, WaveMenuCommand.MergeTabs)?.Enabled);
         Assert.False(Find(ready, WaveMenuCommand.Bounce)?.Enabled);

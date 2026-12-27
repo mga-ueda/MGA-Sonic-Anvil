@@ -324,6 +324,9 @@ public sealed class TransportToolbarSettingsTests
         Assert.Contains(TransportCommand.CenterLock, TransportToolbarCatalog.AllCommands);
         Assert.Contains(TransportCommand.ExportByMarkers, TransportToolbarCatalog.AllCommands);
         Assert.Contains(TransportCommand.CopyFileName, TransportToolbarCatalog.AllCommands);
+        Assert.Contains(TransportCommand.CopyFilePath, TransportToolbarCatalog.AllCommands);
+        Assert.Contains(TransportCommand.CopyGoogleDriveLink, TransportToolbarCatalog.AllCommands);
+        Assert.Contains(TransportCommand.CopyGoogleDriveLinkPath, TransportToolbarCatalog.AllCommands);
         Assert.Contains(TransportCommand.SaveVideoProxy, TransportToolbarCatalog.AllCommands);
         Assert.Contains(TransportCommand.ForceVideoProxy, TransportToolbarCatalog.AllCommands);
         Assert.Contains(TransportCommand.MergeTabs, TransportToolbarCatalog.AllCommands);
@@ -357,6 +360,8 @@ public sealed class TransportToolbarSettingsTests
         Assert.Equal(UiStrings.LabelLayoutPresetF12, UiStrings.LabelToolbarAnalyzerMaximize);
         Assert.Equal(UiStrings.LabelLayoutPresetF3, UiStrings.LabelToolbarLayerMusic);
         Assert.Equal(UiStrings.WithoutAccessKey(UiStrings.TabMenuCloseThis), UiStrings.LabelToolbarCloseTab);
+        Assert.Equal(UiStrings.WithoutAccessKey(UiStrings.WaveMenuCopyGoogleDriveLink), UiStrings.LabelToolbarCopyGoogleDriveLink);
+        Assert.Equal(UiStrings.WithoutAccessKey(UiStrings.WaveMenuCopyGoogleDriveLinkPath), UiStrings.LabelToolbarCopyGoogleDriveLinkPath);
     }
 
     [Fact]

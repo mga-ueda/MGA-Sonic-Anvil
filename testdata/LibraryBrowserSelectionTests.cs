@@ -2282,6 +2282,7 @@ public sealed class LibraryBrowserSelectionTests
                 UiStrings.WaveMenuCatOther,
             ],
             view.OpenContextMenuItems.Select(item => (string)item.Header).ToArray());
+            var listFile = view.OpenContextMenuItems[0];
             var listEdit = view.OpenContextMenuItems[3];
             var listFormat = view.OpenContextMenuItems[4];
             var listExport = view.OpenContextMenuItems[5];
@@ -2335,12 +2336,15 @@ public sealed class LibraryBrowserSelectionTests
             Assert.Equal("Ctrl+Shift+N", ((MenuItem)listExport.Items[0]).InputGestureText);
             Assert.Equal("Ctrl+Shift+M", ((MenuItem)listExport.Items[1]).InputGestureText);
             Assert.Equal("Ctrl+Shift+X", ((MenuItem)listExport.Items[2]).InputGestureText);
-            // コピー／エクスプローラーは例外でその他の先頭。
-            Assert.Equal(UiStrings.LibraryMenuCopyFileName, (string)((MenuItem)listOther.Items[0]).Header);
-            Assert.Equal(UiStrings.LibraryMenuCopyFilePath, (string)((MenuItem)listOther.Items[1]).Header);
-            Assert.Equal(UiStrings.LibraryMenuOpenInExplorer, (string)((MenuItem)listOther.Items[2]).Header);
-            Assert.IsType<Separator>(listOther.Items[3]);
-            Assert.Equal(UiStrings.WaveMenuSettings, (string)((MenuItem)listOther.Items[4]).Header);
+            // コピー系は「ファイル」カテゴリへ一本化し、その他にはエクスプローラーで開くだけ置く。
+            var fileHeaders = listFile.Items.OfType<MenuItem>().Select(item => (string)item.Header).ToArray();
+            Assert.Contains(UiStrings.WaveMenuCopyFileName, fileHeaders);
+            Assert.Contains(UiStrings.WaveMenuCopyFilePath, fileHeaders);
+            Assert.Contains(UiStrings.WaveMenuCopyGoogleDriveLink, fileHeaders);
+            Assert.Contains(UiStrings.WaveMenuCopyGoogleDriveLinkPath, fileHeaders);
+            Assert.Equal(UiStrings.LibraryMenuOpenInExplorer, (string)((MenuItem)listOther.Items[0]).Header);
+            Assert.IsType<Separator>(listOther.Items[1]);
+            Assert.Equal(UiStrings.WaveMenuSettings, (string)((MenuItem)listOther.Items[2]).Header);
             // Wwise はプレイヤーでは実行不可でもカテゴリ自体は残してグレーアウト。
             Assert.False(view.OpenContextMenuItems[13].IsEnabled);
             Assert.Equal(UiStrings.WaveMenuCatWwise, (string)view.OpenContextMenuItems[13].Header);

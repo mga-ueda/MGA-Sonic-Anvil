@@ -112,6 +112,10 @@ public sealed class LibraryPlayerModeTests
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.ColorPanel));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.CopyFileName));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.CopyFilePath));
+        Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.CopyGoogleDriveLink));
+        Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.CopyGoogleDriveLinkPath));
+        Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.CopyGoogleDriveLink));
+        Assert.False(LibraryPlayerMode.BlocksTransport(TransportCommand.CopyGoogleDriveLinkPath));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.CopySelectionTime));
         Assert.False(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.CopySelectionTimePath));
         Assert.True(LibraryPlayerMode.BlocksWaveMenu(WaveMenuCommand.RangeClick));
