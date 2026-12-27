@@ -27,15 +27,20 @@ public partial class MainWindow
     private async Task RegisterLibraryPathsAsync(
         IReadOnlyList<string> paths,
         bool play,
-        string? preferredPlayPath)
+        string? preferredPlayPath,
+        bool awaitPlaybackStart = false)
     {
         // 進行中のフォルダ追加を止めて、起動・ドロップを優先する。
         CancelLibraryFolderShow();
+        // 空リスト突入直後の遅延ツリーフォーカス予約が await 中に発火して
+        // SideNavFocusGained → CancelLibraryFolderShow でこの登録を潰すのを防ぐ。
+        LibraryBrowser.CancelPendingExplorerFocus();
         RestorePlaylistFromBrowsePreviewIfNeeded();
         var playFirst = play && (_libraryPlayFirstPending || _sessions.Count == 0);
         DocumentSession? opened = null;
         DocumentSession? existingFirst = null;
         DocumentSession? preferred = null;
+        Task? playTask = null;
         var showProgress = paths.Count > 1;
         // フォルダ再帰追加と同じく、追加完了まで背景色替えを遅延する。
         var batchGeneration = _libraryFolderShowGeneration;
@@ -169,7 +174,7 @@ public partial class MainWindow
                     : null;
                 if (playFirst && launchPreferred is null && preferred is null)
                 {
-                    SelectAndPlayFirstLibraryTrack(deferAmbientWash: deferWash);
+                    playTask = SelectAndPlayFirstLibraryTrack(deferAmbientWash: deferWash);
                     _libraryPlayFirstPending = false;
                     active = LibraryBrowser.SelectedSession ?? LibraryPlayerMode.FirstSession(_sessions);
                     SyncPlayerMeterFade();
@@ -180,6 +185,10 @@ public partial class MainWindow
                     if (IsLibraryMaximized && active is not null)
                     {
                         LibraryBrowser.SetSessions(_sessions, active, [active]);
+                        if (!_libraryMinimalChrome)
+                        {
+                            LibraryBrowser.RequestListFocus();
+                        }
                     }
 
                     if (active is not null)
@@ -188,11 +197,11 @@ public partial class MainWindow
                         if (deferWash)
                         {
                             QueuePendingLibraryWash(active);
-                            _ = PlayLibrarySessionAsync(active, keepAmbientGlow: true);
+                            playTask = PlayLibrarySessionAsync(active, keepAmbientGlow: true);
                         }
                         else
                         {
-                            _ = PlayLibrarySessionAsync(active);
+                            playTask = PlayLibrarySessionAsync(active);
                         }
                     }
 
@@ -232,6 +241,11 @@ public partial class MainWindow
                     await FlushPendingLibraryWashAsync().ConfigureAwait(true);
                 }
             }
+        }
+
+        if (awaitPlaybackStart && playTask is not null)
+        {
+            await playTask.ConfigureAwait(true);
         }
     }
 

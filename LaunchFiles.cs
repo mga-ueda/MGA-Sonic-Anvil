@@ -64,6 +64,24 @@ internal static class LaunchFiles
 
     public static bool StartupHasVideo() => ContainsVideo(_startup);
 
+    /// <summary>
+    /// 起動復元が終わる前に他インスタンス通知で <c>WindowPaintReveal.Reveal</c> すると、
+    /// <c>IsLoaded == false</c> のまま再生処理へ進んで失敗したりクロークが崩れたりする。
+    /// </summary>
+    public static bool ShouldRevealOnExternalActivation(bool startupRestoreCompleted) =>
+        startupRestoreCompleted;
+
+    /// <summary>
+    /// 連続到着する起動バーストの各バッチで本再生を開始するか。
+    /// 初回バッチ、または動画ミニ未突入のところへ動画バッチが来たときだけ再生開始し、
+    /// 同一バーストの後続は先行の再生を途切れさせず追加のみにする。
+    /// </summary>
+    public static bool ShouldPlayLaunchBatch(
+        bool burstStartedPlayback,
+        bool batchHasVideo,
+        bool videoMiniActive) =>
+        !burstStartedPlayback || (batchHasVideo && !videoMiniActive);
+
     public static string[] Collect(IEnumerable<string> args)
     {
         var result = new List<string>();

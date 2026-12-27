@@ -101,6 +101,22 @@ public partial class MainWindow
         RestoreDefaultContentFocusAfterOverlay();
     }
 
+    private readonly List<string> _pendingLaunchPaths = [];
+    private bool _launchDrainInProgress;
+    private bool _suppressEmptyLibraryBrowsePreview;
+
+    private void AppendPendingLaunchPaths(IReadOnlyList<string> paths)
+    {
+        foreach (var path in paths)
+        {
+            if (!string.IsNullOrWhiteSpace(path)
+                && !_pendingLaunchPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
+            {
+                _pendingLaunchPaths.Add(path);
+            }
+        }
+    }
+
     private void OpenLaunchPaths(IReadOnlyList<string> paths)
     {
         if (paths.Count == 0)
@@ -108,36 +124,133 @@ public partial class MainWindow
             return;
         }
 
-        if (LaunchFiles.ContainsVideo(paths))
+        AppendPendingLaunchPaths(paths);
+        if (_launchDrainInProgress)
         {
-            BeginVideoLaunchSession();
+            return;
         }
 
-        EnterLibraryPlayerIfLaunchHasMp3(paths);
-        _ = OpenLaunchPathsAsync(paths);
+        _ = DrainLaunchPathsAsync(initialBurstStartedPlayback: false);
     }
 
-    private Task OpenLaunchPathsAsync(IReadOnlyList<string> paths) =>
-        OpenPathsAsync(paths, launchDocuments: true);
+    private Task DrainPendingLaunchPathsDuringStartupAsync(bool startedPlayback)
+    {
+        var extra = SingleInstance.TakePendingPaths();
+        if (extra.Length > 0)
+        {
+            AppendPendingLaunchPaths(extra);
+        }
+
+        if (_pendingLaunchPaths.Count == 0 || _launchDrainInProgress)
+        {
+            return Task.CompletedTask;
+        }
+
+        return DrainLaunchPathsAsync(startedPlayback);
+    }
+
+    /// <summary>
+    /// 他インスタンスから連続到着する起動パスを直列に開く。
+    /// 並列に <c>RegisterLibraryPathsAsync</c> すると <c>CancelLibraryFolderShow</c> で先行バッチが破棄される。
+    /// </summary>
+    private async Task DrainLaunchPathsAsync(bool initialBurstStartedPlayback)
+    {
+        if (_launchDrainInProgress)
+        {
+            return;
+        }
+
+        _launchDrainInProgress = true;
+        var burstStartedPlayback = initialBurstStartedPlayback;
+        try
+        {
+            while (true)
+            {
+                var queuedFromIpc = SingleInstance.TakePendingPaths();
+                if (queuedFromIpc.Length > 0)
+                {
+                    AppendPendingLaunchPaths(queuedFromIpc);
+                }
+
+                if (_pendingLaunchPaths.Count == 0)
+                {
+                    break;
+                }
+
+                var batch = _pendingLaunchPaths.ToArray();
+                _pendingLaunchPaths.Clear();
+                var hasVideo = LaunchFiles.ContainsVideo(batch);
+                var play = LaunchFiles.ShouldPlayLaunchBatch(
+                    burstStartedPlayback,
+                    hasVideo,
+                    IsVideoMiniPlayerActive());
+                if (hasVideo)
+                {
+                    BeginVideoLaunchSession();
+                }
+
+                EnterLibraryPlayerIfLaunchHasMp3(batch);
+                var keepVideoMini = burstStartedPlayback && !hasVideo;
+                await OpenLaunchPathsAsync(
+                    batch,
+                    libraryPlay: play,
+                    keepVideoMini: keepVideoMini,
+                    awaitPlaybackStart: play).ConfigureAwait(true);
+                if (play && IsLibraryMaximized)
+                {
+                    burstStartedPlayback = true;
+                }
+            }
+        }
+        finally
+        {
+            _launchDrainInProgress = false;
+        }
+    }
+
+    private Task OpenLaunchPathsAsync(
+        IReadOnlyList<string> paths,
+        bool libraryPlay = true,
+        bool keepVideoMini = false,
+        bool awaitPlaybackStart = false) =>
+        OpenPathsAsync(
+            paths,
+            launchDocuments: true,
+            libraryPlay: libraryPlay,
+            keepVideoMini: keepVideoMini,
+            awaitPlaybackStart: awaitPlaybackStart);
 
     private void EnterLibraryPlayerIfLaunchHasMp3(IReadOnlyList<string> paths)
     {
-        if (LaunchFiles.ContainsVideo(paths))
+        // 直後の OpenLaunchPathsAsync がプレイリストへ載せるため、空リスト時の
+        // ツリーフォーカス／簡易プレビュー予約を抑止する（遅延発火の SideNavFocusGained で
+        // RegisterLibraryPathsAsync がキャンセルされるのを防ぐ）。
+        var previousSuppress = _suppressEmptyLibraryBrowsePreview;
+        _suppressEmptyLibraryBrowsePreview = true;
+        try
         {
-            // 拡張子連動はプロキシ抑止つきの動画ミニ（F8 相当）で起動する。
-            // 再生開始は続く OpenLaunchPathsAsync に任せ、退避プレイリスト先頭の誤再生を防ぐ。
-            EnterVideoMiniPlayer(playFirstOnLibrary: false);
-            return;
-        }
+            if (LaunchFiles.ContainsVideo(paths))
+            {
+                // 拡張子連動はプロキシ抑止つきの動画ミニ（F8 相当）で起動する。
+                // 再生開始は続く OpenLaunchPathsAsync に任せ、退避プレイリスト先頭の誤再生を防ぐ。
+                EnterVideoMiniPlayer(playFirstOnLibrary: false);
+                return;
+            }
 
-        if (IsLibraryMaximized || !LaunchFiles.ContainsMp3(paths))
+            if (IsLibraryMaximized || !LaunchFiles.ContainsMp3(paths))
+            {
+                return;
+            }
+
+            _activeLayoutSlot = WindowLayoutSlot.F10;
+            _layoutFullscreenOn = false;
+            // 再生開始は続く OpenLaunchPathsAsync に任せる（ScheduleLibraryEnterPlayback との競合を防ぐ）。
+            SetWaveformMaximizeMode(WaveformMaximizeMode.Library, playFirstOnLibrary: false);
+        }
+        finally
         {
-            return;
+            _suppressEmptyLibraryBrowsePreview = previousSuppress;
         }
-
-        _activeLayoutSlot = WindowLayoutSlot.F10;
-        _layoutFullscreenOn = false;
-        SetWaveformMaximizeMode(WaveformMaximizeMode.Library);
     }
 
     /// <summary>
@@ -338,11 +451,15 @@ public partial class MainWindow
         IReadOnlyList<string> paths,
         bool launchDocuments = false,
         bool folderRecursive = true,
-        bool libraryPlay = true)
+        bool libraryPlay = true,
+        bool keepVideoMini = false,
+        bool awaitPlaybackStart = false)
     {
         // 動画ミニ（引数／F8）中に音声だけを開くときは、ミニ窓 HUD のまま再生せず、
         // アプリ起動時の規定モード（F9–F12）で波形を開く。
-        if (LibraryPlayerMode.ShouldLeaveVideoMiniForStartupModeOpen(
+        // 同一の複数起動バーストで動画の直後に届いた音声は、1 バッチ混在と同様にミニを維持する。
+        if (!keepVideoMini
+            && LibraryPlayerMode.ShouldLeaveVideoMiniForStartupModeOpen(
                 IsVideoMiniPlayerActive(),
                 hasAudioOpenable: HasNonVisualPlayerOpenable(paths, folderRecursive),
                 openIncludesVideo: LaunchFiles.ContainsVideo(paths)))
@@ -369,13 +486,21 @@ public partial class MainWindow
 
         if (IsLibraryMaximized)
         {
-            await RegisterLibraryPathsAsync(targets, play: libraryPlay).ConfigureAwait(true);
+            await RegisterLibraryPathsAsync(
+                targets,
+                play: libraryPlay,
+                preferredPlayPath: null,
+                awaitPlaybackStart: awaitPlaybackStart).ConfigureAwait(true);
             ReleaseHeldLibraryJacket();
             if (_queuedOpenPaths.Count > 0)
             {
                 var queued = _queuedOpenPaths.ToArray();
                 _queuedOpenPaths.Clear();
-                await OpenPathsAsync(queued, libraryPlay: false).ConfigureAwait(true);
+                await OpenPathsAsync(
+                    queued,
+                    launchDocuments: launchDocuments,
+                    libraryPlay: false,
+                    keepVideoMini: keepVideoMini).ConfigureAwait(true);
             }
 
             return;

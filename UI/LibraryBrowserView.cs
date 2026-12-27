@@ -2317,6 +2317,9 @@ internal sealed partial class LibraryBrowserView : UserControl
         }
     }
 
+    /// <summary>予約済みのツリーフォーカス（Loaded／Input）を無効化する。</summary>
+    internal void CancelPendingExplorerFocus() => _explorerFocusTicket++;
+
     internal void RequestExplorerFocus()
     {
         ReleasePlaylistFocusHold();

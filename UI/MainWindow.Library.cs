@@ -3129,7 +3129,7 @@ public partial class MainWindow
         return done.Task;
     }
 
-    private void SelectAndPlayFirstLibraryTrack(bool deferAmbientWash = false)
+    private Task SelectAndPlayFirstLibraryTrack(bool deferAmbientWash = false)
     {
         // 追加順ではなく、現行ソート／グループ後の表示冒頭を再生する。
         LibraryBrowser.SetSessions(_sessions, null, []);
@@ -3148,16 +3148,10 @@ public partial class MainWindow
             {
                 QueuePendingLibraryWash(first);
                 LibraryBrowser.RequestListFocus();
-                // 動画ミニ（拡張子／引数）は直後に本再生するので、暗いプレビュー＋格子を挟まない。
-                if (!_videoLaunchPlacement)
-                {
-                    PreviewLibrarySession(first);
-                }
-
-                _ = PlayLibrarySessionAsync(first, keepAmbientGlow: true);
+                return PlayLibrarySessionAsync(first, keepAmbientGlow: true);
             }
 
-            return;
+            return Task.CompletedTask;
         }
 
         LibraryBrowser.SetArtwork(first?.Document, keepCurrentIfEmpty: first is null && _libraryHoldJacketWash);
@@ -3165,13 +3159,9 @@ public partial class MainWindow
         {
             _libraryHoldJacketWash = false;
             LibraryBrowser.RequestListFocus();
-            if (!_videoLaunchPlacement)
-            {
-                PreviewLibrarySession(first);
-            }
         }
 
-        _ = PlayLibrarySessionAsync(first);
+        return PlayLibrarySessionAsync(first);
     }
 
     private void ShowLibraryArtworkOrClear(DocumentSession? session)
@@ -3560,7 +3550,7 @@ public partial class MainWindow
     /// <summary>動的背景は呼び出し側で済ませたあとの、停止中プレビュー（波形など）。</summary>
     private void PreviewIdleLibrarySessionWithoutArtwork(DocumentSession session)
     {
-        if (ContinuesLibraryPlaylistPlayback() || !IsLibraryMaximized)
+        if (ContinuesLibraryPlaylistPlayback() || IsPdfBrightDisplay() || !IsLibraryMaximized)
         {
             return;
         }
@@ -4352,7 +4342,10 @@ public partial class MainWindow
     /// </summary>
     private void ActivateLibraryExplorerIfPlaylistEmpty()
     {
-        if (!IsLibraryMaximized || _sessions.Count != 0 || _libraryHoldJacketWash)
+        if (!IsLibraryMaximized
+            || _sessions.Count != 0
+            || _libraryHoldJacketWash
+            || _suppressEmptyLibraryBrowsePreview)
         {
             return;
         }
@@ -4367,7 +4360,10 @@ public partial class MainWindow
     /// </summary>
     private void EnsureBrowsePreviewIfPlaylistEmpty()
     {
-        if (!IsLibraryMaximized || _sessions.Count != 0 || _libraryHoldJacketWash)
+        if (!IsLibraryMaximized
+            || _sessions.Count != 0
+            || _libraryHoldJacketWash
+            || _suppressEmptyLibraryBrowsePreview)
         {
             return;
         }

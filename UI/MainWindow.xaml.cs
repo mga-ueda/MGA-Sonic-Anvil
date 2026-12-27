@@ -118,6 +118,7 @@ public partial class MainWindow : Window
     private int _playbackGeneration;
     private int _editorPlayAfterPcmTicket;
     private bool _didRestoreLastDocument;
+    private bool _startupRestoreCompleted;
     private TransportIconButton? _waapiToggle;
     private System.Windows.Controls.ContextMenu? _fadeMenu;
     private System.Windows.Controls.ContextMenu? _formatMenu;
@@ -641,12 +642,17 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (Opacity < 1 || WindowPaintReveal.IsPending(this))
+        var canReveal = LaunchFiles.ShouldRevealOnExternalActivation(_startupRestoreCompleted);
+        if (canReveal)
         {
-            WindowPaintReveal.Reveal(this);
+            if (Opacity < 1 || WindowPaintReveal.IsPending(this))
+            {
+                WindowPaintReveal.Reveal(this);
+            }
+
+            ForegroundActivation.BringToFront(this);
         }
 
-        ForegroundActivation.BringToFront(this);
         SingleInstance.NotifyActivated();
         var pending = SingleInstance.TakePendingPaths();
         if (pending.Length == 0)
@@ -657,6 +663,12 @@ public partial class MainWindow : Window
         if (!_didRestoreLastDocument)
         {
             LaunchFiles.SetStartup(MergeLaunchPaths(LaunchFiles.TakeStartup(), pending));
+            return;
+        }
+
+        if (!_startupRestoreCompleted)
+        {
+            AppendPendingLaunchPaths(pending);
             return;
         }
 
@@ -702,161 +714,185 @@ public partial class MainWindow : Window
 
     private async void RestoreLastDocumentAfterReveal()
     {
-        var launch = MergeLaunchPaths(LaunchFiles.TakeStartup(), SingleInstance.TakePendingPaths());
-        var videoLaunch = LaunchFiles.ContainsVideo(launch);
-        if (videoLaunch)
-        {
-            BeginVideoLaunchSession();
-            _videoLaunchShowReady = new TaskCompletionSource<bool>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-            EnterLibraryPlayerIfLaunchHasMp3(launch);
-            UpdateLayout();
-            // 前回ドキュメントを戻すとエディタが一瞬見えるので、関連付け動画起動ではスキップする。
-            _didRestoreLastDocument = true;
-            // DWM クローク中は Opacity を戻して MediaElement を描けるようにする（画面には出ない）。
-            if (Opacity < 1)
-            {
-                Opacity = 1;
-            }
-
-            if (launch.Length > 0)
-            {
-                await OpenLaunchPathsAsync(launch).ConfigureAwait(true);
-                var ready = _videoLaunchShowReady.Task;
-                var finished = await Task.WhenAny(ready, Task.Delay(3_000)).ConfigureAwait(true);
-                if (finished == ready)
-                {
-                    await Dispatcher.InvokeAsync(static () => { }, DispatcherPriority.Render);
-                }
-            }
-
-            _videoLaunchShowReady = null;
-            NotifySettingsRecreatedIfNeeded();
-            UpdateLayout();
-            if (WindowPaintReveal.IsPending(this))
-            {
-                WindowPaintReveal.Reveal(this);
-                ForegroundActivation.BringToFront(this);
-            }
-
-            return;
-        }
-
-        var launchSlot = AppStorage.Settings.ResolvedLaunchMode();
-        var arglessStartup = launch.Length == 0;
-        var playerLaunch = arglessStartup && WindowLayoutPreset.IsPlayerLayoutSlot(launchSlot);
-        var editorLaunch = arglessStartup && !WindowLayoutPreset.IsPlayerLayoutSlot(launchSlot);
-
-        // プレイヤー起動: 復元中はプラグイン実体を作らない（モード適用は復元のあと）。
-        // 未保存が無いタブは遅延スタブで戻し、フル PCM は再生／エディタ進入まで読まない。
-        // 未保存があるときはエディタ起動と同じフル復元（波形を出す）。
-        // ※モードを先に入れるとプレイリスト未同期のまま復元され、タブが欠ける。
-        var restoredDocs = DocumentSessionStore.ResolveOpenDocuments(AppStorage.Settings);
-        var deferPlayerRestore = DocumentSessionStore.ShouldDeferStartupRestoreForPlayer(
-            playerLaunch,
-            restoredDocs);
-        if (deferPlayerRestore)
-        {
-            _startupPlayerVstBypass = true;
-            _startupPlayerDeferredRestore = true;
-        }
-        else if (playerLaunch)
-        {
-            _startupDeferVstSync = true;
-        }
-
-        // エディタ起動: 復元中の自動 Sync を抑え、表示後にすりガラスで載せる。
-        if (editorLaunch)
-        {
-            _startupDeferVstSync = true;
-        }
-
+        var startedLaunchPlayback = false;
         try
         {
-            await TryRestoreLastDocumentAsync().ConfigureAwait(true);
-        }
-        finally
-        {
-            _startupPlayerDeferredRestore = false;
-        }
-        EnterLibraryPlayerIfLaunchHasMp3(launch);
-        var enteredStartupMode = false;
-        if (launch.Length > 0)
-        {
-            _startupPlayerVstBypass = false;
-            _startupDeferVstSync = false;
-            await OpenLaunchPathsAsync(launch).ConfigureAwait(true);
-        }
-        else
-        {
-            // 引数なし: クローク中に起動モードを載せてから出す。
-            // 未保存タブがあるとき F9/F10 へ入れると保存確認が必要。クローク中の
-            // ShowDialog は操作不能になるので、プレイヤー起動モードは後回しにする。
-            var dirtyRestored = false;
-            foreach (var session in _sessions)
+            var launch = MergeLaunchPaths(LaunchFiles.TakeStartup(), SingleInstance.TakePendingPaths());
+            var videoLaunch = LaunchFiles.ContainsVideo(launch);
+            if (videoLaunch)
             {
-                if (session.Document.IsDirty)
+                BeginVideoLaunchSession();
+                _videoLaunchShowReady = new TaskCompletionSource<bool>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                EnterLibraryPlayerIfLaunchHasMp3(launch);
+                UpdateLayout();
+                // 前回ドキュメントを戻すとエディタが一瞬見えるので、関連付け動画起動ではスキップする。
+                _didRestoreLastDocument = true;
+                // DWM クローク中は Opacity を戻して MediaElement を描けるようにする（画面には出ない）。
+                if (Opacity < 1)
                 {
-                    dirtyRestored = true;
-                    break;
+                    Opacity = 1;
                 }
+
+                if (launch.Length > 0)
+                {
+                    await OpenLaunchPathsAsync(launch, awaitPlaybackStart: true).ConfigureAwait(true);
+                    startedLaunchPlayback = IsLibraryMaximized;
+                    await DrainPendingLaunchPathsDuringStartupAsync(startedLaunchPlayback)
+                        .ConfigureAwait(true);
+                    var ready = _videoLaunchShowReady.Task;
+                    var finished = await Task.WhenAny(ready, Task.Delay(3_000)).ConfigureAwait(true);
+                    if (finished == ready)
+                    {
+                        await Dispatcher.InvokeAsync(static () => { }, DispatcherPriority.Render);
+                    }
+                }
+
+                _videoLaunchShowReady = null;
+                NotifySettingsRecreatedIfNeeded();
+                UpdateLayout();
+                if (WindowPaintReveal.IsPending(this))
+                {
+                    WindowPaintReveal.Reveal(this);
+                    ForegroundActivation.BringToFront(this);
+                }
+
+                return;
             }
 
-            if (playerLaunch && dirtyRestored)
+            var launchSlot = AppStorage.Settings.ResolvedLaunchMode();
+            var arglessStartup = launch.Length == 0;
+            var playerLaunch = arglessStartup && WindowLayoutPreset.IsPlayerLayoutSlot(launchSlot);
+            var editorLaunch = arglessStartup && !WindowLayoutPreset.IsPlayerLayoutSlot(launchSlot);
+
+            // プレイヤー起動: 復元中はプラグイン実体を作らない（モード適用は復元のあと）。
+            // 未保存が無いタブは遅延スタブで戻し、フル PCM は再生／エディタ進入まで読まない。
+            // 未保存があるときはエディタ起動と同じフル復元（波形を出す）。
+            // ※モードを先に入れるとプレイリスト未同期のまま復元され、タブが欠ける。
+            var restoredDocs = DocumentSessionStore.ResolveOpenDocuments(AppStorage.Settings);
+            var deferPlayerRestore = DocumentSessionStore.ShouldDeferStartupRestoreForPlayer(
+                playerLaunch,
+                restoredDocs);
+            if (deferPlayerRestore)
             {
-                // クローク中の保存確認を避けるため F9／F10 は入らず、エディタと同じ波形付きで出す。
-                ApplyLayoutPreset(WindowLayoutSlot.F12, forceReapply: true);
+                _startupPlayerVstBypass = true;
+                _startupPlayerDeferredRestore = true;
+            }
+            else if (playerLaunch)
+            {
+                _startupDeferVstSync = true;
+            }
+
+            // エディタ起動: 復元中の自動 Sync を抑え、表示後にすりガラスで載せる。
+            if (editorLaunch)
+            {
+                _startupDeferVstSync = true;
+            }
+
+            try
+            {
+                await TryRestoreLastDocumentAsync().ConfigureAwait(true);
+            }
+            finally
+            {
+                _startupPlayerDeferredRestore = false;
+            }
+            EnterLibraryPlayerIfLaunchHasMp3(launch);
+            var enteredStartupMode = false;
+            if (launch.Length > 0)
+            {
                 _startupPlayerVstBypass = false;
-                enteredStartupMode = true;
-                launchSlot = WindowLayoutSlot.F12;
+                _startupDeferVstSync = false;
+                await OpenLaunchPathsAsync(launch, awaitPlaybackStart: true).ConfigureAwait(true);
+                startedLaunchPlayback = IsLibraryMaximized;
+                await DrainPendingLaunchPathsDuringStartupAsync(startedLaunchPlayback)
+                    .ConfigureAwait(true);
             }
             else
             {
-                EnterStartupMode();
-                _startupPlayerVstBypass = false;
-                enteredStartupMode = true;
-            }
-        }
-
-        NotifySettingsRecreatedIfNeeded();
-        UpdateLayout();
-        Waveform.Refresh();
-        Overview.InvalidateVisual();
-        // プラグイン読み込みより先にメイン窓を出す。
-        if (WindowPaintReveal.IsPending(this))
-        {
-            if (IsWaveformMaximized)
-            {
-                RefreshWaveformFullscreenFrame();
-            }
-
-            WindowPaintReveal.Reveal(this);
-            ForegroundActivation.BringToFront(this);
-            SyncShellFullscreen();
-        }
-
-        // F9–F12 ショートカットと同じく、起動モード名トーストを出す。
-        if (enteredStartupMode)
-        {
-            _editorEnterToastEpochBaseline = _layoutModeToastEpoch;
-            ShowLayoutModeToast(launchSlot);
-            var dirtyForVst = false;
-            if (playerLaunch)
-            {
+                // 引数なし: クローク中に起動モードを載せてから出す。
+                // 未保存タブがあるとき F9/F10 へ入れると保存確認が必要。クローク中の
+                // ShowDialog は操作不能になるので、プレイヤー起動モードは後回しにする。
+                var dirtyRestored = false;
                 foreach (var session in _sessions)
                 {
                     if (session.Document.IsDirty)
                     {
-                        dirtyForVst = true;
+                        dirtyRestored = true;
                         break;
                     }
                 }
+
+                if (playerLaunch && dirtyRestored)
+                {
+                    // クローク中の保存確認を避けるため F9／F10 は入らず、エディタと同じ波形付きで出す。
+                    ApplyLayoutPreset(WindowLayoutSlot.F12, forceReapply: true);
+                    _startupPlayerVstBypass = false;
+                    enteredStartupMode = true;
+                    launchSlot = WindowLayoutSlot.F12;
+                }
+                else
+                {
+                    EnterStartupMode();
+                    _startupPlayerVstBypass = false;
+                    enteredStartupMode = true;
+                }
             }
 
-            if (editorLaunch || dirtyForVst)
+            NotifySettingsRecreatedIfNeeded();
+            UpdateLayout();
+            Waveform.Refresh();
+            Overview.InvalidateVisual();
+            // プラグイン読み込みより先にメイン窓を出す。
+            if (WindowPaintReveal.IsPending(this))
             {
-                await WaitForLayoutModeToastToSettleAsync().ConfigureAwait(true);
-                await LoadStartupVstInsertsWithBusyGlassAsync().ConfigureAwait(true);
+                if (IsWaveformMaximized)
+                {
+                    RefreshWaveformFullscreenFrame();
+                }
+
+                WindowPaintReveal.Reveal(this);
+                ForegroundActivation.BringToFront(this);
+                SyncShellFullscreen();
+            }
+
+            // F9–F12 ショートカットと同じく、起動モード名トーストを出す。
+            if (enteredStartupMode)
+            {
+                _editorEnterToastEpochBaseline = _layoutModeToastEpoch;
+                ShowLayoutModeToast(launchSlot);
+                var dirtyForVst = false;
+                if (playerLaunch)
+                {
+                    foreach (var session in _sessions)
+                    {
+                        if (session.Document.IsDirty)
+                        {
+                            dirtyForVst = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (editorLaunch || dirtyForVst)
+                {
+                    await WaitForLayoutModeToastToSettleAsync().ConfigureAwait(true);
+                    await LoadStartupVstInsertsWithBusyGlassAsync().ConfigureAwait(true);
+                }
+            }
+        }
+        finally
+        {
+            _startupRestoreCompleted = true;
+            var tail = SingleInstance.TakePendingPaths();
+            if (tail.Length > 0)
+            {
+                AppendPendingLaunchPaths(tail);
+            }
+
+            if (_pendingLaunchPaths.Count > 0 && !_launchDrainInProgress)
+            {
+                _ = DrainLaunchPathsAsync(startedLaunchPlayback);
             }
         }
     }
