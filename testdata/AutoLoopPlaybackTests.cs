@@ -173,4 +173,83 @@ public sealed class AutoLoopPlaybackTests
         Assert.False(loop);
         Assert.False(allowBefore);
     }
+
+    [Fact]
+    public void ResolveLayerMusicWindow_SelectionLoopsWhilePlaying_AndOneShotsWhenStartedWithSelection()
+    {
+        var selection = new WaveSelection(100, 300);
+        var sample = new WaveSelection(200, 600);
+
+        // 再生中の範囲選択（selectionOneShot: false）はループする。
+        AutoLoopPlayback.ResolveLayerMusicWindow(
+            autoLoopEnabled: false,
+            selection,
+            sample,
+            timelineFrames: 1000,
+            selectionOneShot: false,
+            loopConfirm: false,
+            out var range,
+            out var loop,
+            out var allowBefore);
+        Assert.Equal(selection, range);
+        Assert.True(loop);
+        Assert.False(allowBefore);
+
+        // 停止中に選んでから再生開始（selectionOneShot: true）は一通。
+        AutoLoopPlayback.ResolveLayerMusicWindow(
+            autoLoopEnabled: true,
+            selection,
+            sample,
+            timelineFrames: 1000,
+            selectionOneShot: true,
+            loopConfirm: false,
+            out range,
+            out loop,
+            out allowBefore);
+        Assert.Equal(selection, range);
+        Assert.False(loop);
+        Assert.False(allowBefore);
+
+        // L／ダブルクリック確認（loopConfirm: true）は一通指定より優先してループ。
+        AutoLoopPlayback.ResolveLayerMusicWindow(
+            autoLoopEnabled: false,
+            selection,
+            sample,
+            timelineFrames: 1000,
+            selectionOneShot: true,
+            loopConfirm: true,
+            out range,
+            out loop,
+            out allowBefore);
+        Assert.Equal(selection, range);
+        Assert.True(loop);
+        Assert.False(allowBefore);
+
+        // 選択なしの L 確認は Single Loop オフでもサンプルループを使う。
+        AutoLoopPlayback.ResolveLayerMusicWindow(
+            autoLoopEnabled: false,
+            WaveSelection.Empty,
+            sample,
+            timelineFrames: 1000,
+            selectionOneShot: false,
+            loopConfirm: true,
+            out range,
+            out loop,
+            out allowBefore);
+        Assert.Equal(sample, range);
+        Assert.True(loop);
+        Assert.True(allowBefore);
+    }
+
+    [Fact]
+    public void IsCursorInsideSelection_DetectsBeforeInsideAndAfter()
+    {
+        var selection = new WaveSelection(100, 300);
+        Assert.False(AutoLoopPlayback.IsCursorInsideSelection(99, selection));
+        Assert.True(AutoLoopPlayback.IsCursorInsideSelection(100, selection));
+        Assert.True(AutoLoopPlayback.IsCursorInsideSelection(200, selection));
+        Assert.True(AutoLoopPlayback.IsCursorInsideSelection(300, selection));
+        Assert.False(AutoLoopPlayback.IsCursorInsideSelection(301, selection));
+        Assert.False(AutoLoopPlayback.IsCursorInsideSelection(200, WaveSelection.Empty));
+    }
 }

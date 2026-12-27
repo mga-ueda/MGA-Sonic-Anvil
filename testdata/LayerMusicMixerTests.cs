@@ -161,10 +161,85 @@ public sealed class LayerMusicMixerTests
         Assert.Equal(LayerMusicMixer.BalanceMax, LayerMusicMixer.BalanceFromDb(6.0206f), 3);
     }
 
+    [Fact]
+    public void SetPlayWindowAndSeek_EarlierRangeWhilePlaying_ContinuesLoopingWithoutEnding()
+    {
+        var a = MakeRampDoc(frames: 40);
+        var b = MakeDoc(frames: 40, fill: 0f);
+        var mixer = new LayerMusicMixer();
+        mixer.Bind([a, b]);
+
+        var provider = new PlaybackSampleProvider();
+        provider.SetDeviceSampleRate(48_000);
+        provider.BindLayers(mixer, startFrame: 0, loop: false);
+
+        // 現在位置を 20 フレーム目まで進める。
+        var advance = new float[20 * 2];
+        Assert.Equal(advance.Length, provider.Read(advance, 0, advance.Length));
+        Assert.Equal(20, provider.CursorFrame);
+        Assert.False(provider.Ended);
+
+        // シークバー（20）より手前の [4, 10) へ窓とシークを同時に切り替える。
+        var earlier = new WaveSelection(4, 10);
+        provider.SetPlayWindowAndSeek(earlier, loop: true, frame: earlier.StartFrame);
+        Assert.False(provider.Ended);
+        Assert.Equal(4, provider.CursorFrame);
+
+        // 複数周分（16 フレーム）読んでも止まらず [4, 10) をループ再生し続ける。
+        var looped = new float[16 * 2];
+        Assert.Equal(looped.Length, provider.Read(looped, 0, looped.Length));
+        Assert.False(provider.Ended);
+        Assert.Equal(4f / 40f, looped[0], 4);
+        Assert.Equal(9f / 40f, looped[5 * 2], 4);
+        Assert.Equal(4f / 40f, looped[6 * 2], 4);
+        Assert.InRange(provider.CursorFrame, earlier.StartFrame, earlier.EndFrame);
+    }
+
+    [Fact]
+    public void SetPlayWindowAndSeek_EarlierRangeOneShot_PlaysRangeBeforeEnding()
+    {
+        var a = MakeRampDoc(frames: 40);
+        var b = MakeDoc(frames: 40, fill: 0f);
+        var mixer = new LayerMusicMixer();
+        mixer.Bind([a, b]);
+
+        var provider = new PlaybackSampleProvider();
+        provider.SetDeviceSampleRate(48_000);
+        provider.BindLayers(mixer, startFrame: 0, loop: false);
+
+        var advance = new float[20 * 2];
+        Assert.Equal(advance.Length, provider.Read(advance, 0, advance.Length));
+
+        // 一通でも手前範囲へ切り替えれば即停止せず [4, 10) を再生しきってから終端する。
+        var earlier = new WaveSelection(4, 10);
+        provider.SetPlayWindowAndSeek(earlier, loop: false, frame: earlier.StartFrame);
+        Assert.False(provider.Ended);
+
+        var buf = new float[10 * 2];
+        var read = provider.Read(buf, 0, buf.Length);
+        Assert.Equal(6 * 2, read);
+        Assert.Equal(4f / 40f, buf[0], 4);
+        Assert.Equal(9f / 40f, buf[5 * 2], 4);
+        Assert.True(provider.Ended);
+    }
+
     private static AudioDocument MakeDoc(int frames, float fill)
     {
         var interleaved = new float[frames * 2];
         Array.Fill(interleaved, fill);
+        return new AudioDocument(interleaved, 48_000, 2, 16, AudioFileKind.Wave, sourcePath: null);
+    }
+
+    private static AudioDocument MakeRampDoc(int frames)
+    {
+        var interleaved = new float[frames * 2];
+        for (var i = 0; i < frames; i++)
+        {
+            var v = i / (float)frames;
+            interleaved[i * 2] = v;
+            interleaved[i * 2 + 1] = v;
+        }
+
         return new AudioDocument(interleaved, 48_000, 2, 16, AudioFileKind.Wave, sourcePath: null);
     }
 }
