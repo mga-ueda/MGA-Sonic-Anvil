@@ -21,6 +21,8 @@ internal sealed class LayerMusicSpanOverlay : FrameworkElement
     private CrossfadeEditState? _crossfadeDraft;
     private double _playRatio;
     private double _headerHeight;
+    private double _waveTop;
+    private int _sampleRate;
 
     public LayerMusicSpanOverlay()
     {
@@ -48,9 +50,23 @@ internal sealed class LayerMusicSpanOverlay : FrameworkElement
         }
     }
 
-    public void SetTimeline(long frames)
+    /// <summary>レーン波形の上端。軌跡はエディタと同じく波形帯だけに描く。</summary>
+    public double WaveTop
+    {
+        get => _waveTop;
+        set
+        {
+            _waveTop = Math.Max(0, value);
+            InvalidateVisual();
+        }
+    }
+
+    public SeekPlaybackTrail? SeekTrail { get; set; }
+
+    public void SetTimeline(long frames, int sampleRate)
     {
         _timelineFrames = Math.Max(0, frames);
+        _sampleRate = Math.Max(0, sampleRate);
         if (_viewSpan <= 0)
         {
             _viewStart = 0;
@@ -230,6 +246,7 @@ internal sealed class LayerMusicSpanOverlay : FrameworkElement
         {
             var playFrame = _playRatio * _timelineFrames;
             var playX = (playFrame - _viewStart) / viewSpan * width;
+            DrawSeekTrail(dc, width, height, viewSpan, playX);
             if (playX >= -2 && playX <= width + 2)
             {
                 var playXs = WpfControlHelpers.SnapDeviceCenter(playX, pixelsPerDip);
@@ -244,6 +261,23 @@ internal sealed class LayerMusicSpanOverlay : FrameworkElement
         }
 
         _ = _selection;
+    }
+
+    private void DrawSeekTrail(DrawingContext dc, double width, double height, double viewSpan, double playX)
+    {
+        if (SeekTrail is not { IsActive: true } trail || height - _waveTop <= 1)
+        {
+            return;
+        }
+
+        trail.PruneAll();
+        var band = new Rect(0, _waveTop, width, height - _waveTop);
+        var fadeMs = SeekPlaybackTrailPaint.FadeMs(width, _sampleRate <= 0 ? 0 : viewSpan / _sampleRate);
+        var color = Theme.Get("PlayheadBrush");
+        var viewStart = _viewStart;
+        double FrameToX(long frame) => (frame - viewStart) / viewSpan * width;
+        SeekPlaybackTrailPaint.Draw(dc, band, playX, band.Left, trail.Samples, FrameToX, fadeMs, color);
+        SeekPlaybackTrailPaint.DrawReverse(dc, band, playX, band.Right, trail.ReverseSamples, FrameToX, fadeMs, color);
     }
 
     private void DrawVerticalCrossfadeStem(

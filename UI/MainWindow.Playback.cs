@@ -1227,6 +1227,7 @@ public partial class MainWindow
         StopMeterRendering();
         Waveform.ExitPlayheadFrame = -1;
         Waveform.SetTrailRecording(false);
+        ClearLayerMusicSeekTrail();
         Transport.SetPlaying(false);
         BeginMeterRelease();
         // 再生中 Tick は止まっているので、停止時に波形全体のオフライン計測へ戻す。

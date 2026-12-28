@@ -780,8 +780,9 @@ public partial class MainWindow
     private void BindLayerMusicOverview()
     {
         var doc = ResolveLayerMusicOverviewDocument();
-        // エディタ波形の残光／exit ヘッドが乗らないよう切る。
+        // エディタ波形の残光／exit ヘッドが乗らないよう、F3 側の軌跡へ差し替える。
         Overview.SeekTrailSource = null;
+        Overview.SeekTrailOverride = LayerMusicChecker.SeekTrail;
         Overview.Document = doc;
         SyncLayerMusicOverviewView();
         SyncLayerMusicOverviewSelection();
@@ -792,6 +793,8 @@ public partial class MainWindow
     {
         Overview.ClearPlayheadOverride();
         Overview.SetSelectionOverride(null);
+        LayerMusicChecker.SetTrailRecording(false, 0);
+        Overview.SeekTrailOverride = null;
         Overview.SeekTrailSource = Waveform;
         if (!IsLayerMusicCheckerActive)
         {
@@ -858,8 +861,27 @@ public partial class MainWindow
             return;
         }
 
+        // 再生開始の入口が多いので、エンジンの再生状態から軌跡の記録を決める。スクラブ中はエディタ同様に出さない。
+        var recording = _player.IsPlaying && !_player.IsScrubbing;
+        // 呼び出し元によって frame が 1 周期古いことがあるため、記録はエンジン位置に統一して向きの誤判定を防ぐ。
+        var trailFrame = recording
+            ? ClampLayerMusicDisplayFrame(_player.CursorFrame, Math.Max(0, _layerMixer.TimelineFrames))
+            : 0;
+        if (LayerMusicChecker.SetTrailRecording(recording, trailFrame))
+        {
+            Overview.InvalidateVisual();
+        }
+
         // SyncPlayhead(frame) は exit ヘッド（SeekExitBrush）扱いになるので使わない。
         Overview.SetPlayheadFrame(frame);
+    }
+
+    private void ClearLayerMusicSeekTrail()
+    {
+        if (LayerMusicChecker.SetTrailRecording(false, 0))
+        {
+            Overview.InvalidateVisual();
+        }
     }
 
     /// <summary>破壊編集／フォーマット変換後にミックス尺・レート・レーン波形／全体ビューを取り直す。</summary>
@@ -2485,6 +2507,7 @@ public partial class MainWindow
         CancelLayerMusicStoppedLoudness(clearCache: false);
         _resumeAfterScrub = _player.IsPlaying && !_player.IsScrubbing;
         _playTimer.Stop();
+        ClearLayerMusicSeekTrail();
         LayerMusicChecker.ScrubPlayheadFollowsAudio = _player.UsesTapeScrub;
         _tapeScrubUiFrame = long.MinValue;
         _tapeScrubMetersIdle = false;

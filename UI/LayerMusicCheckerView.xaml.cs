@@ -30,6 +30,8 @@ internal partial class LayerMusicCheckerView : UserControl
     private LayerMusicTimeLane? _timeLane;
     private Grid? _seekHost;
     private LayerMusicSpanOverlay? _spanOverlay;
+    private readonly SeekPlaybackTrail _seekTrail;
+    private long _seekTrailFrame = -1;
     private const double MouseGuideMoveEpsilonPx = 0.5;
     private readonly Rectangle _mouseGuideBar = new();
     private readonly TranslateTransform _mouseGuideTransform = new();
@@ -89,6 +91,12 @@ internal partial class LayerMusicCheckerView : UserControl
     public LayerMusicCheckerView()
     {
         InitializeComponent();
+        _seekTrail = new SeekPlaybackTrail(
+            () => _mixer?.SampleRate ?? 0,
+            () => TimelineFrames,
+            () => SeekPlaybackTrailPaint.FadeMs(
+                _spanOverlay?.ActualWidth ?? 0,
+                _mixer is { SampleRate: > 0 } mixer ? ViewSpanFrames / mixer.SampleRate : 0));
         Focusable = true;
         FocusVisualStyle = null;
         BuildSlots();
@@ -613,6 +621,7 @@ internal partial class LayerMusicCheckerView : UserControl
     public void BindMixer(LayerMusicMixer mixer, IReadOnlyList<string> names, bool preserveView = false)
     {
         AbandonScrub();
+        SetTrailRecording(false, 0);
         _mixer = mixer;
         var timeline = mixer.TimelineFrames;
         var keepSelection = preserveView ? _scratch.Selection : WaveSelection.Empty;
@@ -659,7 +668,7 @@ internal partial class LayerMusicCheckerView : UserControl
         var sampleLoop = _scratch.SampleLoop;
         var regions = _scratch.Regions;
         _timeLane?.SetCues(markers, sampleLoop, regions);
-        _spanOverlay?.SetTimeline(timeline);
+        _spanOverlay?.SetTimeline(timeline, mixer.SampleRate);
         _spanOverlay?.SetMarkers(markers);
         _spanOverlay?.SetRegions(regions);
         PaintSelectionVisual(_scratch.Selection);
@@ -1250,6 +1259,36 @@ internal partial class LayerMusicCheckerView : UserControl
         }
     }
 
+    internal SeekPlaybackTrail SeekTrail => _seekTrail;
+
+    /// <summary>軌跡の記録状態を切り替え、記録中なら <paramref name="frame"/> を積む。</summary>
+    /// <returns>記録状態が変わったら true。</returns>
+    public bool SetTrailRecording(bool active, long frame)
+    {
+        if (_seekTrail.IsActive != active)
+        {
+            _seekTrail.SetActive(active);
+            _seekTrailFrame = -1;
+            if (active)
+            {
+                _seekTrailFrame = frame;
+                _seekTrail.Record(frame);
+            }
+
+            _spanOverlay?.InvalidateVisual();
+            return true;
+        }
+
+        if (active && !_laneSeeking && frame != _seekTrailFrame)
+        {
+            _seekTrailFrame = frame;
+            _seekTrail.Record(frame);
+            _spanOverlay?.InvalidateVisual();
+        }
+
+        return false;
+    }
+
     /// <summary>テープスクラブ等、音声ヘッド位置からシークバーを直接追従させる。</summary>
     public void SetPlayheadFromPlayback(long frame)
     {
@@ -1661,6 +1700,8 @@ internal partial class LayerMusicCheckerView : UserControl
         _spanOverlay = new LayerMusicSpanOverlay
         {
             HeaderHeight = DesignMetrics.MarkerLaneRowHeight,
+            WaveTop = _timeLane.Height + header.Margin.Bottom,
+            SeekTrail = _seekTrail,
         };
         _spanOverlay.SizeChanged += (_, _) => ApplyMouseGuideOverlay();
         overlayHost.Children.Add(_spanOverlay);
@@ -3337,7 +3378,9 @@ internal partial class LayerMusicCheckerView : UserControl
     private void PreviewSeekAt(FrameworkElement host, double x)
     {
         var timeline = Math.Max(0, _scratch.TimelineFrames);
-        var ratio = timeline <= 0 ? 0 : FrameAt(host, x) / (double)timeline;
+        var frame = FrameAt(host, x);
+        var ratio = timeline <= 0 ? 0 : frame / (double)timeline;
+        _seekTrail.ClearOppositeIfDirectionChanged(frame);
         ApplyPlayRatio(ratio);
     }
 

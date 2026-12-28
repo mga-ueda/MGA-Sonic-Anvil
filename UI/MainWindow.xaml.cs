@@ -1144,6 +1144,7 @@ public partial class MainWindow : Window
             view.ExitPlayheadFrame = -1;
             view.SetTrailRecording(false);
         });
+        LayerMusicChecker.SetTrailRecording(false, 0);
         Overview.InvalidateVisual();
     }
 
