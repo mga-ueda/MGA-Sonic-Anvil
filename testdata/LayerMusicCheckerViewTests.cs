@@ -241,6 +241,29 @@ public sealed class LayerMusicCheckerViewTests
     }
 
     [Fact]
+    public void BindMixer_PreserveView_KeepsPreviewSelection()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var docA = new AudioDocument(new float[48000], 48000, 1, 16, AudioFileKind.Wave, sourcePath: null);
+            var docB = new AudioDocument(new float[48000], 48000, 1, 16, AudioFileKind.Wave, sourcePath: null);
+            var mixer = new LayerMusicMixer();
+            mixer.Bind([docA, docB]);
+
+            var view = new LayerMusicCheckerView();
+            view.BindMixer(mixer, ["a.wav", "b.wav"]);
+            view.SetPreviewSelection(new WaveSelection(1000, 4000));
+            Assert.Equal(new WaveSelection(1000, 4000), view.PreviewSelection);
+
+            view.BindMixer(mixer, ["a.wav", "b.wav"], preserveView: true);
+            Assert.Equal(new WaveSelection(1000, 4000), view.PreviewSelection);
+
+            view.SetPreviewSelection(WaveSelection.Empty);
+            Assert.True(view.PreviewSelection.IsEmpty);
+        });
+    }
+
+    [Fact]
     public void WaveStrip_CompactMono_DrawsSingleCenteredLaneForStereoDocument()
     {
         StaTestRunner.Run(() =>
