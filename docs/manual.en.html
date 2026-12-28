@@ -1423,12 +1423,12 @@
         <p><strong>File operations (rename, new folder, duplicate, delete)</strong></p>
         <p>You can rename, create folders, duplicate and delete directly inside the library. What is available differs by pane.</p>
         <table>
-          <thead><tr><th>Operation</th><th>Key</th><th>Tree</th><th>Playlist</th><th>This PC</th></tr></thead>
+          <thead><tr><th>Operation</th><th>Key</th><th>Tree</th><th>Playlist</th><th>Browse Preview</th><th>This PC</th></tr></thead>
           <tbody>
-            <tr><td>Rename</td><td><kbd>F2</kbd></td><td>The selected folder</td><td>The selected file</td><td>The selected folder</td></tr>
-            <tr><td>New Folder</td><td><kbd>F7</kbd></td><td>Created directly under the selected folder</td><td>Does nothing</td><td>Created directly under the selected folder</td></tr>
-            <tr><td>Duplicate</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd></td><td>A folder other than a root, at the same level</td><td>All selected files</td><td>Not available</td></tr>
-            <tr><td>Delete from disk</td><td><kbd>Ctrl</kbd>+<kbd>Delete</kbd></td><td>Files and folders below a root</td><td>The selected files (their list and index rows are removed too)</td><td>Folders below a drive root</td></tr>
+            <tr><td>Rename</td><td><kbd>F2</kbd></td><td>The selected folder</td><td>The selected file</td><td>Not available</td><td>The selected folder</td></tr>
+            <tr><td>New Folder</td><td><kbd>F7</kbd></td><td>Created directly under the selected folder</td><td>Does nothing</td><td>Does nothing</td><td>Created directly under the selected folder</td></tr>
+            <tr><td>Duplicate</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd></td><td>A folder other than a root, at the same level</td><td>All selected files</td><td>Not available</td><td>Not available</td></tr>
+            <tr><td>Delete from disk</td><td><kbd>Ctrl</kbd>+<kbd>Delete</kbd></td><td>Files and folders below a root</td><td>The selected files (their list and index rows are removed too)</td><td>The selected files and folders (except roots and <code>..</code>)</td><td>Folders below a drive root</td></tr>
           </tbody>
         </table>
         <ul>
@@ -1445,12 +1445,12 @@
             <li>In the tree, you cannot duplicate or delete a root itself. Removing a root (unregistering it) is a separate operation.</li>
             <li>In This PC, you cannot delete drive roots, the network heading, network computers, or share roots. Duplicating and unregistering (removing a root) are not available either.</li>
             <li><kbd>Ctrl</kbd>+<kbd>Delete</kbd> for clearing temporary waveform markers works only while the waveform has focus.</li>
-            <li>In a Browse Preview list, disk operations such as rename, new folder, duplicate and delete are not available (they work as usual on the tree side).</li>
+            <li>In a Browse Preview list, rename, new folder and duplicate are not available (they work as usual on the tree side). Copy, cut, paste and delete from disk are available.</li>
           </ul>
         </details>
 
         <p><strong>Copy, cut and paste</strong></p>
-        <p>Use <kbd>Ctrl</kbd>+<kbd>C</kbd> to copy, <kbd>Ctrl</kbd>+<kbd>X</kbd> to cut and <kbd>Ctrl</kbd>+<kbd>V</kbd> to paste. They work only in the tree and the playlist; none of them work in This PC.</p>
+        <p>Use <kbd>Ctrl</kbd>+<kbd>C</kbd> to copy, <kbd>Ctrl</kbd>+<kbd>X</kbd> to cut and <kbd>Ctrl</kbd>+<kbd>V</kbd> to paste. They work in the tree, the playlist, and a Browse Preview list. None of them work in This PC.</p>
         <table>
           <thead><tr><th>Paste target and source</th><th>Result</th></tr></thead>
           <tbody>
@@ -1461,10 +1461,11 @@
             <tr><td>Items copied outside the app (such as in Explorer), pasted into the tree</td><td>The files are duplicated.</td></tr>
             <tr><td>Cut items pasted into the tree</td><td>They are moved.</td></tr>
             <tr><td>A folder, or items copied outside the app, pasted into the playlist</td><td>The files inside are added without confirmation (the same scope as adding directly under with <kbd>Enter</kbd>). The playlist is not cleared.</td></tr>
+            <tr><td>Pasting into a Browse Preview list</td><td>Duplicates into the folder being shown, the same way as pasting into the tree. Cut items are moved.</td></tr>
           </tbody>
         </table>
         <ul>
-          <li>You cannot paste or cut to the same place in the playlist. The app shows "This is the same location, so it cannot be done."</li>
+          <li>You cannot paste or cut to the same place in the playlist. The app shows "This is the same location, so it cannot be done." Cut in Browse Preview moves files on disk, the same as in the tree.</li>
           <li>When paste, move, delete, rename, or creating or duplicating a folder changes the disk, the full paths in the index are rewritten on the spot. When files are only added to the list, the index is not touched.</li>
           <li>These operations cannot be undone or redone.</li>
         </ul>
@@ -1604,7 +1605,7 @@
         <table>
           <thead><tr><th>Action</th><th>Result</th></tr></thead>
           <tbody>
-            <tr><td><kbd>Enter</kbd> on a folder row</td><td>Go into that folder. The first row becomes active.</td></tr>
+            <tr><td><kbd>Enter</kbd> on a folder row</td><td>Go into that folder. The first row other than <code>..</code> becomes active.</td></tr>
             <tr><td><kbd>Enter</kbd> on a file row</td><td>Fully load every openable file in the list and play from the one active file (caret/selection).</td></tr>
             <tr><td><kbd>Space</kbd>/double-click</td><td>Fully load and play (on a file row).</td></tr>
             <tr><td><kbd>Backspace</kbd>, the <code>..</code> row at the top (folder icon)</td><td>Go up one level. It does not go above the library tree root.</td></tr>
@@ -1615,11 +1616,13 @@
           <summary>Details (when Browse Preview appears, and its limits)</summary>
           <ul>
             <li>When you move focus to the tree or This PC, the lightweight list for the folder selected in that pane also appears right away.</li>
-            <li>When you move focus to that list with a shortcut or similar, the first row is selected.</li>
+            <li>When you move focus to that list with a shortcut or similar, the first row other than <code>..</code> is selected.</li>
+            <li>Right-clicking an unselected row selects that row before opening the menu. On a selected row, the multiple selection is kept.</li>
             <li>If the playlist is empty when the player starts, the lightweight list for the currently selected folder appears.</li>
             <li>When you press <kbd>Enter</kbd> on a folder row, only the selection in the tree or This PC that had the focus is updated. The other selection does not move. The lightweight list is updated too.</li>
             <li>The toolbar play button is not used in Browse Preview.</li>
-            <li>Disk operations such as rename, new folder, copy/cut/paste and delete are not available (they work as before on the tree side).</li>
+            <li>Copy, cut, paste and delete from disk are available. Rename, new folder and duplicate are not available (they work as before on the tree side).</li>
+            <li>Pasting into a Browse Preview list puts the items in the folder being shown. When several folders are combined in the list, they go into the folder selected in the navigation pane.</li>
             <li>The check-selection toggle and playlist search cannot be used while Browse Preview is showing.</li>
             <li><kbd>Enter</kbd> on the tree side still adds the folder, as before.</li>
           </ul>
@@ -5324,7 +5327,7 @@
       </details>
 
       <h4 id="shortcuts-ctx-file-ops">File operations (rename, duplicate, delete, copy)</h4>
-      <p>These keys operate on files and folders in the tree, This PC, and the playlist. Most of them are disabled in This PC.</p>
+      <p>These keys operate on files and folders in the tree, This PC, the playlist, and Browse Preview. Most of them are disabled in This PC.</p>
       <table>
         <thead><tr><th>Key</th><th>Action</th></tr></thead>
         <tbody>
@@ -5335,9 +5338,10 @@
           <tr><td><kbd>Delete</kbd></td><td>Remove the selected rows from the list (files are not deleted)</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Delete</kbd> (tree)</td><td>Delete files and folders below the root from disk</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Delete</kbd> (playlist)</td><td>Delete the selected files from disk</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Delete</kbd> (Browse Preview)</td><td>Delete the selected files and folders from disk (except roots and <code>..</code>)</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> (tree)</td><td>Duplicate a non-root folder at the same level</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> (playlist)</td><td>Duplicate the selected files</td></tr>
-          <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>X</kbd>/<kbd>V</kbd> (tree/playlist)</td><td>Copy/cut/paste</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>X</kbd>/<kbd>V</kbd> (tree/playlist/Browse Preview)</td><td>Copy/cut/paste</td></tr>
           <tr><td>Copy/cut/paste/duplicate/<kbd>Ctrl</kbd>+<kbd>Delete</kbd> in This PC</td><td>All disabled (to remove an entry, use <kbd>Delete</kbd>)</td></tr>
         </tbody>
       </table>
@@ -5348,8 +5352,8 @@
           <li><kbd>F7</kbd> also works directly under a drive root or share root in This PC. It does not work on the network heading or a network computer. It does nothing in the playlist (including the simple view).</li>
           <li><kbd>F5</kbd> reflects additions and deletions on disk in the tree, and rebuilds the display of the open tracks in the playlist. Expansion and selection are kept as far as possible. If the tree is active, it stays on the tree; if the playlist is active, it stays on the playlist. When pressed from This PC or the waveform, This PC stays active if it was active; otherwise focus moves to the tree.</li>
           <li><kbd>Ctrl</kbd>+<kbd>F5</kbd> caches tags, cover art, and waveforms under the registered roots in advance. It does not add anything to the playlist. If playback is running, it stops first, and you can interrupt with <kbd>Esc</kbd>. It is not needed normally; use it when you want tag searches on unread files or the first display to be faster. From the second time on, only changed files are slow. For details, see <a href="#layout-library">Player mode → Library</a>.</li>
-          <li><kbd>Delete</kbd> works when the list has focus. It does not close with <kbd>Ctrl</kbd>+<kbd>W</kbd>. It is disabled while the front UI is hidden (during full video playback, bright PDF display, and so on). When This PC has focus, it does not remove from the list, because those are system items.</li>
-          <li>Deleting from disk always asks for confirmation and does not delete unless you click OK. Deleting in the tree also removes entries from the catalog. Deleting in the playlist also removes the rows from the list and the catalog, so <kbd>Ctrl</kbd>+<kbd>F5</kbd> is not needed. It is separate from the editor's silence detection, and from deleting a temporary marker while the waveform has focus.</li>
+          <li><kbd>Delete</kbd> works when the list has focus. It does not close with <kbd>Ctrl</kbd>+<kbd>W</kbd>. It is disabled while the front UI is hidden (during full video playback, bright PDF display, and so on). When This PC has focus, it does not remove from the list, because those are system items. In Browse Preview there is nothing to remove from the list, so it does nothing.</li>
+          <li>Deleting from disk always asks for confirmation and does not delete unless you click OK. Deleting in the tree and in Browse Preview also removes entries from the catalog. Deleting in the playlist also removes the rows from the list and the catalog, so <kbd>Ctrl</kbd>+<kbd>F5</kbd> is not needed. It is separate from the editor's silence detection, and from deleting a temporary marker while the waveform has focus.</li>
           <li>Duplicates are named by adding <code>_copy</code> to the end (example: name_copy; on a conflict, name_copy (2)). <kbd>Ctrl</kbd>+<kbd>D</kbd> is not used in the tree. The playlist duplicates all selected files, one or many, and the name suffix is the same as for folder duplication.</li>
           <li>Pasting into a different folder level keeps the name as is; at the same level, it creates a renamed copy. If the same name already exists, it asks whether to overwrite, use another name, or cancel before proceeding (a multi-item paste also offers overwrite all / use another name for all). From the playlist to the tree, it pastes into the selected folder. Pasting in the same place in the playlist shows "This is the same location, so it cannot be done."</li>
           <li>When you paste a folder or something from outside, the playlist registers the files inside without asking for confirmation, and the tree duplicates them (cut is a move). Catalogs affected by disk changes are rewritten automatically. There is no undo/redo. NAS (SMB / NFS) uses the same file operations as local disks.</li>
