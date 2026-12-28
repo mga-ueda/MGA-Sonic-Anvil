@@ -47,8 +47,11 @@ internal static class LibraryNameWindow
             {
                 Text = initial,
                 MinWidth = 320,
+                Height = DesignMetrics.AudioInputHeight,
+                Padding = new Thickness(6, 1, 6, 1),
                 Margin = new Thickness(0, 0, 0, 16),
             };
+            _box.SetResourceReference(StyleProperty, "DarkTextBoxStyle");
             var row = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
