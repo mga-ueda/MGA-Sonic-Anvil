@@ -500,6 +500,73 @@ public sealed class LibraryBrowserSelectionTests
     }
 
     [Fact]
+    public void SelectAllRows_BrowsePreview_SkipsParentRow()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var root = Path.Combine(Path.GetTempPath(), "mga-browse-select-all-" + Guid.NewGuid().ToString("N"));
+            var child = Path.Combine(root, "child");
+            Directory.CreateDirectory(child);
+            File.WriteAllText(Path.Combine(child, "a.wav"), "x");
+            File.WriteAllText(Path.Combine(child, "b.wav"), "y");
+            Window? window = null;
+            try
+            {
+                var view = new LibraryBrowserView();
+                window = new Window
+                {
+                    Content = view,
+                    Width = 900,
+                    Height = 480,
+                    ShowInTaskbar = false,
+                    WindowStyle = WindowStyle.ToolWindow,
+                };
+                window.Show();
+                view.SetExplorerRoots([root]);
+                view.ShowFolderBrowsePreview(child);
+                WaitBrowsePreview(view);
+                Flush();
+
+                var rows = view.BrowsePreviewRowsForTests;
+                Assert.Equal(["..", "a.wav", "b.wav"], rows.Select(row => row.Name).ToArray());
+                var parent = rows[0];
+                Assert.True(parent.IsBrowseParent);
+                view.SelectOnlyPlaylistRow(parent);
+                Flush();
+
+                view.SelectAllRows();
+                Flush();
+                Assert.False(parent.IsPlaylistSelected);
+                Assert.True(rows[1].IsPlaylistSelected);
+                Assert.True(rows[2].IsPlaylistSelected);
+                Assert.Equal(2, view.PlaylistSelectedCount);
+                Assert.Equal(
+                    [Path.GetFullPath(Path.Combine(child, "a.wav")), Path.GetFullPath(Path.Combine(child, "b.wav"))],
+                    view.SelectedCopyPaths());
+
+                view.InvertPlaylistSelection();
+                Flush();
+                Assert.False(parent.IsPlaylistSelected);
+                Assert.False(rows[1].IsPlaylistSelected);
+                Assert.False(rows[2].IsPlaylistSelected);
+                Assert.Equal(0, view.PlaylistSelectedCount);
+            }
+            finally
+            {
+                window?.Close();
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+    }
+
+    [Fact]
     public void SelectBrowsePreviewDiskPathsAfterRefresh_SelectsRenamedOrNearby()
     {
         RunSta(() =>
@@ -2653,6 +2720,8 @@ public sealed class LibraryBrowserSelectionTests
                 Assert.Equal([Path.GetFullPath(second)], view.SelectedCopyPaths());
 
                 view.SelectAllRows();
+                Assert.False(view.BrowsePreviewRowsForTests[0].IsPlaylistSelected);
+                Assert.Equal(2, view.PlaylistSelectedCount);
                 view.PrepareBrowsePreviewContextMenu(secondRow);
                 Assert.Equal(2, view.SelectedCopyPaths().Length);
 
