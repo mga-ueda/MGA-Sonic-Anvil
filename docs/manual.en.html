@@ -1230,11 +1230,12 @@
           </ul>
           <p><strong>Playback without a proxy</strong></p>
           <ul>
-            <li>When there is no proxy (launch by file association / argument, <kbd>F8</kbd> mini player, etc.), the original file is read as is.</li>
+            <li>When there is no proxy (launch by file association / argument, <kbd>F8</kbd> mini player, etc.), the original file is read. If a proxy AVI or extracted WAV is already in the cache, that file is preferred over the original.</li>
             <li>It is first read with Windows (Media Foundation) GPU decoding.</li>
             <li>Videos such as 4K are downscaled on the GPU to fit within 1920×1080. Vertically shot iPhone videos stay vertical.</li>
             <li>Formats Windows cannot read (such as ProRes) and large videos the GPU cannot read are read with ffmpeg if ffmpeg.exe is set in Settings.</li>
-            <li>When reading with ffmpeg, no file is created. Seeking is somewhat slower.</li>
+            <li>For MP4/MOV whose audio is ulaw/alaw, if ffmpeg is available the audio is extracted to WAV and played from that file.</li>
+            <li>When reading with ffmpeg, no file is created except that extracted WAV. Seeking is somewhat slower.</li>
             <li>If it still cannot be read, a dialog tells you the reason (only once for the same file).</li>
             <li>The reason includes the video format, the required Microsoft Store extension, and ffmpeg settings or errors.</li>
           </ul>
@@ -3917,8 +3918,8 @@
       <table>
         <thead><tr><th>Type</th><th>Available values</th></tr></thead>
         <tbody>
-          <tr><td>Sample rate</td><td>4 / 8 / 11.025 / 12 / 16 / 22.05 / 24 / 32 / 44.1 / 48 / 96 / 192 kHz</td></tr>
-          <tr><td>Bit depth</td><td>4 / 8 / 16 / 24 bit</td></tr>
+          <tr><td>Sample rate</td><td>192 / 96 / 48 / 44.1 / 32 / 24 / 22.05 / 16 / 12 / 11.025 / 8 / 4 kHz</td></tr>
+          <tr><td>Bit depth</td><td>24 / 16 / 8 / 4 bit</td></tr>
         </tbody>
       </table>
       <p>The bit-depth menu opens clear of the cursor. Use the number keys to jump to an item.</p>
@@ -3966,7 +3967,7 @@
       <h3>Bit depth (<kbd>B</kbd>)</h3>
       <ol class="steps">
         <li>Press <kbd>B</kbd> to open the menu.</li>
-        <li>Choose from 4 / 8 / 16 / 24 bit.</li>
+        <li>Choose from 24 / 16 / 8 / 4 bit.</li>
         <li>Selecting an item confirms it.</li>
       </ol>
       <p>Before you select an item, you can listen with <kbd>Space</kbd>.</p>
