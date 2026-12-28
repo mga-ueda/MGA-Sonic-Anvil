@@ -84,6 +84,24 @@ public partial class MainWindow
         return list.ToArray();
     }
 
+    /// <summary>
+    /// F3 表示選択と再生位置を持ち込み文書へ写す。
+    /// 破壊編集コマンドが selectionBefore / cursorBefore を拾い、Undo で戻せるようにする。
+    /// </summary>
+    private void StampLayerMusicPreviewSelectionOntoEditTargets()
+    {
+        var selection = LayerMusicChecker.PreviewSelection;
+        var playhead = Math.Max(0, _player.CursorFrame);
+        foreach (var session in ResolveLayerMusicEditTargets())
+        {
+            var document = session.Document;
+            document.Selection = selection.IsEmpty
+                ? WaveSelection.Empty
+                : selection.Clamp(document.FrameCount);
+            document.CursorFrame = Math.Clamp(playhead, 0, Math.Max(0, document.FrameCount));
+        }
+    }
+
     /// <summary>F3 破壊編集範囲。選択があればそれ、無ければ持ち込み尺（最短）を各ドキュメントへクランプ。</summary>
     private WaveSelection ResolveLayerMusicEditRange(AudioDocument document)
     {
@@ -295,6 +313,12 @@ public partial class MainWindow
 
             if (buildIndices.Count > 0)
             {
+                // F3 の表示選択／再生位置はスクラッチとプレイヤー側にある。コマンドへ残して Undo で戻す。
+                if (IsLayerMusicCheckerActive)
+                {
+                    StampLayerMusicPreviewSelectionOntoEditTargets();
+                }
+
                 var parallelism = AudioExport.WorkerCount(
                     buildIndices.Count,
                     AppStorage.Settings.ExportParallelism);

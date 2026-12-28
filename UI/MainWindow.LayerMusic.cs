@@ -912,6 +912,18 @@ public partial class MainWindow
             _layerMixer,
             _layerEnterSessions.Select(s => s.DisplayName).ToArray(),
             preserveView: true);
+        // 削除など尺が変わる編集は、コマンドが文書へ書いた選択（削除後は空）と再生位置へ合わせる。
+        // リサンプルは秒数位置へ写した選択を残す。フェードなど尺が同じ加工は表示選択を維持する。
+        if (!rateChanged && newTimeline != oldTimeline)
+        {
+            var document = ResolveLayerMusicHistorySession()?.Document;
+            LayerMusicChecker.SetPreviewSelection(document?.Selection ?? WaveSelection.Empty);
+            if (document is not null)
+            {
+                frame = document.CursorFrame;
+            }
+        }
+
         BindLayerMusicOverview();
         var clamped = Math.Clamp(frame, 0, Math.Max(0, _layerMixer.TimelineFrames - 1));
         if (rateChanged)
