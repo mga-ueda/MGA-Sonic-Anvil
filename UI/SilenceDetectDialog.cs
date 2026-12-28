@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -1125,11 +1124,7 @@ internal sealed class SilenceDetectDialog : Window
             VerticalContentAlignment = VerticalAlignment.Center,
             GroupName = group,
         };
-        // 下線付き文字は AccessText になる。TextBlock 用の明るい色が当たらず黒のままになる。
-        radio.SetResourceReference(ForegroundProperty, "PrimaryForeBrush");
-        var access = new Style(typeof(AccessText));
-        access.Setters.Add(new Setter(TextElement.ForegroundProperty, new DynamicResourceExtension("PrimaryForeBrush")));
-        radio.Resources.Add(typeof(AccessText), access);
+        radio.SetResourceReference(StyleProperty, "DarkRadioButtonStyle");
         return radio;
     }
 

@@ -1284,7 +1284,7 @@ internal sealed class NormalizeTargetWindow : Window
             Focusable = true,
             IsTabStop = true,
         };
-        radio.SetResourceReference(ForegroundProperty, "PrimaryForeBrush");
+        radio.SetResourceReference(StyleProperty, "DarkRadioButtonStyle");
         return radio;
     }
 

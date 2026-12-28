@@ -1349,12 +1349,7 @@ internal sealed class VstInsertPluginPickerWindow : Window
             VerticalContentAlignment = VerticalAlignment.Center,
             GroupName = "VstInsertPickerGroupBy",
         };
-        radio.SetResourceReference(ForegroundProperty, "PrimaryForeBrush");
-        var access = new Style(typeof(AccessText));
-        access.Setters.Add(new Setter(
-            TextElement.ForegroundProperty,
-            new DynamicResourceExtension("PrimaryForeBrush")));
-        radio.Resources.Add(typeof(AccessText), access);
+        radio.SetResourceReference(StyleProperty, "DarkRadioButtonStyle");
         return radio;
     }
 
