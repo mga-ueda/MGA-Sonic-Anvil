@@ -2031,8 +2031,8 @@ internal static partial class UiStrings
 
     /// <summary>ツリー簡易表示中のプレイリスト見出し。</summary>
     public static string LibraryPlaylistBrowseLabel => Get(
-        "ファイルとフォルダ（表示のみ）",
-        "Files and Folders (View Only)");
+        "ファイルとフォルダ",
+        "Files and Folders");
     public static string LibrarySearchHint => Get("検索", "Find");
     /// <summary>プレイリスト上段チェック。UI 言語に関わらず英語。Alt+Shift+R。</summary>
     public static string LabelLibraryShuffle => "Random";

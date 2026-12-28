@@ -318,18 +318,11 @@ internal sealed partial class LibraryBrowserView
         var color = FileNameColorMarkerMenu.Create(
             SelectedColorPaths,
             chosen => SetManualFileNameColor(SelectedColorPaths(), chosen));
-        // 簡易表示は表示専用（色付け・ディスク操作なし）。
+        // 簡易表示では色付けしない。
         color.IsEnabled = !_browsePreviewActive && SelectedColorPaths().Length > 0;
 
-        // ファイルコピー用。簡易表示では空（名前／パス／エクスプローラーは別）。
-        var filePaths = SelectedPlaylistCopyPaths();
-        var browsePaths = _browsePreviewActive
-            ? LibraryShellFiles.ExistingPaths(SelectedBrowsePreviewDiskPaths())
-            : [];
-        var viewPaths = _browsePreviewActive ? browsePaths : filePaths;
-        var hasSelection = _browsePreviewActive
-            ? browsePaths.Length > 0
-            : SelectedSessions.Length > 0;
+        var viewPaths = CopyPathsFor(LibraryPane.List);
+        var hasSelection = !_browsePreviewActive && SelectedSessions.Length > 0;
         AddEditAndExplorerMenuItems(
             LibraryPane.List,
             out var copy,
@@ -338,11 +331,12 @@ internal sealed partial class LibraryBrowserView
             out var rename,
             out var delete,
             out var explorer);
-        copy.IsEnabled = !_browsePreviewActive && filePaths.Length > 0;
-        cut.IsEnabled = !_browsePreviewActive && filePaths.Length > 0;
-        paste.IsEnabled = !_browsePreviewActive;
-        rename.IsEnabled = !_browsePreviewActive && hasSelection;
-        delete.IsEnabled = !_browsePreviewActive && hasSelection;
+        copy.IsEnabled = viewPaths.Length > 0;
+        cut.IsEnabled = viewPaths.Length > 0;
+        rename.IsEnabled = hasSelection;
+        delete.IsEnabled = _browsePreviewActive
+            ? DeletableBrowsePreviewDiskPaths().Length > 0
+            : hasSelection;
         explorer.IsEnabled = viewPaths.Length > 0;
 
         var clear = new MenuItem
@@ -350,7 +344,7 @@ internal sealed partial class LibraryBrowserView
             Header = UiStrings.LibraryMenuClearFromPlaylist,
             InputGestureText = MenuGestures.Delete,
             // 簡易表示はリストから外す対象が無い。
-            IsEnabled = hasSelection && !_browsePreviewActive,
+            IsEnabled = hasSelection,
         };
         ArmMenuItemClick(clear, () => ClearPlaylistRequested?.Invoke(this, EventArgs.Empty));
 

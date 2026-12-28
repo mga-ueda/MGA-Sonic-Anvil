@@ -125,6 +125,7 @@ internal sealed partial class LibraryBrowserView
         _grid.ColumnReordered += Grid_ColumnReordered;
         _grid.SelectionChanged += Grid_SelectionChanged;
         _grid.PreviewMouseLeftButtonDown += Grid_PreviewMouseLeftButtonDown;
+        _grid.PreviewMouseRightButtonDown += Grid_PreviewMouseRightButtonDown;
         _grid.PreviewMouseWheel += Grid_PreviewMouseWheel;
         _grid.MouseDoubleClick += Grid_MouseDoubleClick;
         // Alt+↑／↓ 後に選択行の BringIntoView がレイアウトでビューポートを戻すのを止める。

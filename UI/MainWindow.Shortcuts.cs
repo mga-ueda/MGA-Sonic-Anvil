@@ -3134,7 +3134,7 @@ public partial class MainWindow
 
             // Enter はグローバル側（本再生中＝その場停止、停止中の動画／PDF＝Space と同じ）。
 
-            // 通常はリストから外すだけ（ディスクは消さない）。簡易表示は表示専用なので何もしない。
+            // 通常はリストから外すだけ（ディスクは消さない）。簡易表示にはリスト所属が無いので何もしない。
             // 選択中マーカーの Delete は上で処理済み。
             if (key == Key.Delete && modifiers == ModifierKeys.None)
             {

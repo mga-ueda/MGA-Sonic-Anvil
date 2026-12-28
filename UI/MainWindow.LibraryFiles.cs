@@ -17,7 +17,7 @@ public partial class MainWindow
         var thisPc = IsLibraryFavoritesFocused;
         var list = LibraryBrowser.IsListKeyboardFocused;
 
-        // 簡易表示のリストは表示専用（ディスク操作なし）。
+        // 簡易表示のリストはリネームと複製だけ止める。コピー／切り取り／貼り付け／削除はディスク操作として通す。
         var browseList = list && LibraryBrowser.IsBrowsePreviewActive;
 
         if (key == Key.F2 && modifiers == ModifierKeys.None)
@@ -59,12 +59,13 @@ public partial class MainWindow
 
         if (key == Key.C && modifiers == ModifierKeys.Control)
         {
-            return thisPc || browseList;
+            // 簡易表示でも選択中の実ファイル／フォルダはコピーできる。このPC本体だけ止める。
+            return thisPc;
         }
 
         if (key == Key.X && modifiers == ModifierKeys.Control)
         {
-            if (thisPc || browseList || IsUiBusy)
+            if (thisPc || IsUiBusy)
             {
                 return true;
             }
@@ -80,7 +81,7 @@ public partial class MainWindow
 
         if (key == Key.V && modifiers == ModifierKeys.Control)
         {
-            if (thisPc || browseList || IsUiBusy)
+            if (thisPc || IsUiBusy)
             {
                 return true;
             }
@@ -120,11 +121,6 @@ public partial class MainWindow
 
         if (key == Key.Delete && modifiers == ModifierKeys.Control)
         {
-            if (browseList)
-            {
-                return true;
-            }
-
             if (IsUiBusy && (tree || thisPc || list))
             {
                 return true;
@@ -139,6 +135,12 @@ public partial class MainWindow
             if (thisPc)
             {
                 DeleteThisPcSelection();
+                return true;
+            }
+
+            if (browseList)
+            {
+                DeleteBrowsePreviewSelection();
                 return true;
             }
 
@@ -171,7 +173,7 @@ public partial class MainWindow
             return;
         }
 
-        // 簡易表示は表示専用。
+        // 簡易表示ではリネームしない。
         if (pane == LibraryPane.List && LibraryBrowser.IsBrowsePreviewActive)
         {
             return;
@@ -200,6 +202,7 @@ public partial class MainWindow
 
         if (pane == LibraryPane.List && LibraryBrowser.IsBrowsePreviewActive)
         {
+            DeleteBrowsePreviewSelection();
             return;
         }
 
@@ -273,9 +276,9 @@ public partial class MainWindow
 
         if (!ontoTree)
         {
-            // 簡易表示は表示専用（貼り付け不可）。本読み込み後と同じ「同じ場所」扱いにはしない。
             if (LibraryBrowser.IsBrowsePreviewActive)
             {
+                PasteLibraryClipboardOntoBrowsePreview(paths, move);
                 return;
             }
 
@@ -296,6 +299,23 @@ public partial class MainWindow
             return;
         }
 
+        PasteLibraryClipboardOntoFolder(paths, folder, move);
+    }
+
+    /// <summary>簡易表示中のリストへ貼る。表示中フォルダへディスク上で複製／移動する。</summary>
+    private void PasteLibraryClipboardOntoBrowsePreview(IReadOnlyList<string> paths, bool move)
+    {
+        if (!LibraryBrowser.TryResolveBrowsePreviewPasteFolder(out var folder))
+        {
+            ShowLibraryFailure(new DirectoryNotFoundException());
+            return;
+        }
+
+        PasteLibraryClipboardOntoFolder(paths, folder, move);
+    }
+
+    private void PasteLibraryClipboardOntoFolder(IReadOnlyList<string> paths, string folder, bool move)
+    {
         if (PasteLibraryPathsOntoFolder(paths, folder, move) && move)
         {
             try
@@ -308,7 +328,8 @@ public partial class MainWindow
         }
 
         LibraryBrowser.RefreshExplorer();
-        // 空フォルダ簡易表示中にツリーへ貼ったときも一覧を更新する。
+        LibraryBrowser.RefreshThisPc();
+        // 空フォルダ簡易表示中に貼ったときも一覧を更新する。
         LibraryBrowser.TryRefreshBrowsePreview();
     }
 
@@ -1048,6 +1069,76 @@ public partial class MainWindow
         _sessions.Insert(Math.Clamp(index, 0, _sessions.Count), session);
     }
 
+    private void DeleteBrowsePreviewSelection()
+    {
+        var paths = LibraryBrowser.DeletableBrowsePreviewDiskPaths();
+        if (paths.Length == 0)
+        {
+            return;
+        }
+
+        foreach (var path in paths)
+        {
+            if (!Directory.Exists(path) && !File.Exists(path))
+            {
+                ShowLibraryFailure(new FileNotFoundException(null, path));
+                return;
+            }
+        }
+
+        if (!ConfirmLibraryDelete(paths))
+        {
+            return;
+        }
+
+        var fallback = LibraryBrowser.BrowsePreviewSelectionAnchorIndex();
+        ReleaseLibraryPaths(paths);
+        var deleted = new List<string>();
+        foreach (var path in paths)
+        {
+            var indexed = Directory.Exists(path)
+                ? LibraryCatalog.ListIndexedFiles(path)
+                : [path];
+            try
+            {
+                if (Directory.Exists(path))
+                {
+                    Directory.Delete(path, recursive: true);
+                }
+                else
+                {
+                    File.Delete(path);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                ShowLibraryFailure(ex);
+                ApplyFileNameColorEdit(FileNameColorAssignmentSync.Forget(deleted));
+                DropLibrarySessionsWithoutUndo(SessionsUnder(deleted));
+                LibraryBrowser.RefreshExplorer();
+                LibraryBrowser.RefreshThisPc();
+                LibraryBrowser.RefreshBrowsePreviewKeepingSelection(fallback);
+                return;
+            }
+
+            foreach (var file in indexed)
+            {
+                LibraryMediaCache.DeleteEntry(file);
+                LibraryPlaylistWaveform.Forget(file);
+            }
+
+            LibraryCatalog.RemovePrefix(path);
+            deleted.Add(path);
+        }
+
+        ApplyFileNameColorEdit(FileNameColorAssignmentSync.Forget(deleted));
+        DropLibrarySessionsWithoutUndo(SessionsUnder(paths));
+        LibraryBrowser.RefreshExplorer();
+        LibraryBrowser.RefreshThisPc();
+        LibraryBrowser.RefreshBrowsePreviewKeepingSelection(fallback);
+        LibraryBrowser.FocusList();
+    }
+
     private void DeletePlaylistFiles()
     {
         if (LibraryBrowser.IsBrowsePreviewActive)
@@ -1367,6 +1458,25 @@ public partial class MainWindow
 
         _sessions.RemoveAll(dropSet.Contains);
         DetachTabItems(dropSet);
+        // 簡易表示中に SetSessions するとプレビューが捨てられる。裏のセッションだけ落とす。
+        if (LibraryBrowser.IsBrowsePreviewActive)
+        {
+            if (_sessions.Count == 0)
+            {
+                BindWorkspace(null);
+                EndLibraryBackgroundPlayback();
+                LibraryBrowser.SetArtwork(null);
+            }
+            else if (_activeSession is null || dropSet.Contains(_activeSession))
+            {
+                BindWorkspace(next ?? _sessions[0]);
+            }
+
+            RefreshStatus();
+            SyncPlayerMeterFade();
+            return;
+        }
+
         if (_sessions.Count == 0)
         {
             BindWorkspace(null);

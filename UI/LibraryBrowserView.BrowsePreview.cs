@@ -1,8 +1,10 @@
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Threading;
 using MgaSonicAnvil.Audio;
 using MgaSonicAnvil.Domain;
@@ -32,6 +34,8 @@ internal sealed partial class LibraryBrowserView
     private Task? _browsePreviewLoadTask;
     private int _browsePreviewApplyPending;
     private bool _browsePreviewSelectFirstAfterLoad;
+    private bool _browsePreviewReselectAfterLoad;
+    private int _browsePreviewReselectFallback = -1;
 
     /// <summary>
     /// テスト用。Application メッセージループ無し STA では非同期 Apply 待ちが難しいため、
@@ -282,9 +286,44 @@ internal sealed partial class LibraryBrowserView
     }
 
     /// <summary>
+    /// 簡易表示でディスク削除できる選択。ルートと保護されたドライブ／共有根は除く。
+    /// </summary>
+    public string[] DeletableBrowsePreviewDiskPaths()
+    {
+        var selected = SelectedBrowsePreviewDiskPaths();
+        if (selected.Length == 0)
+        {
+            return [];
+        }
+
+        var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var root in _explorerRoots)
+        {
+            if (PathUtil.TryNormalizePrefix(root, out var full))
+            {
+                roots.Add(full);
+            }
+        }
+
+        var deletable = new List<string>(selected.Length);
+        foreach (var path in selected)
+        {
+            var normalized = LibraryFileTransfer.NormalizePrefix(path);
+            if (roots.Contains(normalized) || LibraryThisPcPaths.IsProtectedMutationRoot(path))
+            {
+                continue;
+            }
+
+            deletable.Add(path);
+        }
+
+        return [.. deletable];
+    }
+
+    /// <summary>
     /// 貼り付け先。プレビューが単一ルートのときだけそのフォルダ。複数合体表示は false。
     /// </summary>
-    public bool TryGetBrowsePreviewPasteFolder(out string folder)
+    private bool TryGetBrowsePreviewPasteFolder(out string folder)
     {
         folder = string.Empty;
         if (!_browsePreviewActive || _browsePreviewFolders.Length != 1)
@@ -294,6 +333,38 @@ internal sealed partial class LibraryBrowserView
 
         folder = _browsePreviewFolders[0];
         return Directory.Exists(folder);
+    }
+
+    /// <summary>
+    /// 簡易表示リストへの貼り付け先。単一フォルダならその場所。
+    /// 複数合体表示は、ナビで選んでいるフォルダ（ツリー貼り付けと同じ）。
+    /// </summary>
+    public bool TryResolveBrowsePreviewPasteFolder(out string folder)
+    {
+        if (TryGetBrowsePreviewPasteFolder(out folder))
+        {
+            return true;
+        }
+
+        folder = string.Empty;
+        if (!_browsePreviewActive)
+        {
+            return false;
+        }
+
+        if (_browsePreviewNavPane == LibraryPane.ThisPc)
+        {
+            var paths = LibraryShellFiles.ExistingPaths(SelectedThisPcFolders);
+            if (paths.Length != 1 || !Directory.Exists(paths[0]))
+            {
+                return false;
+            }
+
+            folder = paths[0];
+            return true;
+        }
+
+        return TryGetSelectedExplorerFolder(out folder) && Directory.Exists(folder);
     }
 
     /// <summary>
@@ -477,7 +548,10 @@ internal sealed partial class LibraryBrowserView
         return false;
     }
 
-    /// <summary>簡易表示の先頭行をアクティブにする。</summary>
+    /// <summary>
+    /// 簡易表示の先頭の実エントリをアクティブにする。
+    /// 「..」はコピーなどの対象外なので、他に行があれば飛ばす。
+    /// </summary>
     public void SelectFirstBrowsePreviewRow()
     {
         if (!_browsePreviewActive || _items.Count == 0)
@@ -485,8 +559,47 @@ internal sealed partial class LibraryBrowserView
             return;
         }
 
-        SelectOnlyBrowsePreviewRow(_items[0]);
-        EnsureRowVisible(_items[0]);
+        var row = _items[0];
+        if (row.IsBrowseParent && _items.Count > 1)
+        {
+            row = _items[1];
+        }
+
+        SelectOnlyBrowsePreviewRow(row);
+        EnsureRowVisible(row);
+    }
+
+    /// <summary>
+    /// 簡易表示の右クリック。未選択の行ならその行を選び、メニューのコピーなどを有効にする。
+    /// 選択済みの行なら複数選択を保つ。
+    /// </summary>
+    internal void PrepareBrowsePreviewContextMenu(LibraryFileRow? row)
+    {
+        if (!_browsePreviewActive)
+        {
+            return;
+        }
+
+        if (row is { IsBrowsePreview: true } && !row.IsPlaylistSelected)
+        {
+            SelectOnlyBrowsePreviewRow(row);
+        }
+
+        ClearExplorerTypeahead();
+        CancelPendingExplorerFocus();
+        EnsureListFocused();
+    }
+
+    private void Grid_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_browsePreviewActive
+            || e.OriginalSource is not DependencyObject origin
+            || IsPlaylistSelectionChrome(origin))
+        {
+            return;
+        }
+
+        PrepareBrowsePreviewContextMenu(FindPlaylistRow(origin));
     }
 
     /// <summary>
@@ -724,6 +837,19 @@ internal sealed partial class LibraryBrowserView
         return true;
     }
 
+    /// <summary>削除などのあと、一覧を読み直して近い行を選ぶ。</summary>
+    public bool RefreshBrowsePreviewKeepingSelection(int fallbackIndex)
+    {
+        if (!_browsePreviewActive)
+        {
+            return false;
+        }
+
+        _browsePreviewReselectAfterLoad = true;
+        _browsePreviewReselectFallback = fallbackIndex;
+        return TryRefreshBrowsePreview();
+    }
+
     /// <summary>表示中ルートが移動・改名されたとき、プレビュー対象パスを追従させる。</summary>
     private void RemapBrowsePreviewFolders(string oldPrefix, string newPrefix)
     {
@@ -760,6 +886,8 @@ internal sealed partial class LibraryBrowserView
     {
         CancelBrowsePreviewLoad();
         _browsePreviewSelectFirstAfterLoad = false;
+        _browsePreviewReselectAfterLoad = false;
+        _browsePreviewReselectFallback = -1;
         if (!_browsePreviewActive)
         {
             return;
@@ -869,10 +997,21 @@ internal sealed partial class LibraryBrowserView
             }
 
             RefreshEffectiveColumns();
+            RefreshCutChrome();
         }
         finally
         {
             EndColumnOrderCommitGate();
+        }
+
+        if (_browsePreviewReselectAfterLoad)
+        {
+            var fallback = _browsePreviewReselectFallback;
+            _browsePreviewReselectAfterLoad = false;
+            _browsePreviewReselectFallback = -1;
+            _browsePreviewSelectFirstAfterLoad = false;
+            SelectBrowsePreviewDiskPathsAfterRefresh([], fallback);
+            return;
         }
 
         if (!_browsePreviewSelectFirstAfterLoad)

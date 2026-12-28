@@ -1309,7 +1309,7 @@ internal sealed partial class LibraryBrowserView : UserControl
     /// <summary>チェック選択モードのトグル（Shift+Space／Check Box）。</summary>
     public void ToggleCheckSelectMode()
     {
-        // 簡易表示は表示専用。トグル不可（ラッチは見えるまま無効）。
+        // 簡易表示ではチェック選択を切り替えない（ラッチは見えるまま無効）。
         if (_browsePreviewActive)
         {
             return;
@@ -2945,7 +2945,7 @@ internal sealed partial class LibraryBrowserView : UserControl
         }
 
         ClearCutGhost();
-        var origin = ActivePane == LibraryPane.Explorer
+        var origin = ActivePane == LibraryPane.Explorer || _browsePreviewActive
             ? LibraryShellFiles.OriginTree
             : LibraryShellFiles.OriginPlaylist;
         SystemClipboard.TrySetLibraryTransfer(paths, move: false, origin, Window.GetWindow(this));
@@ -2966,7 +2966,7 @@ internal sealed partial class LibraryBrowserView : UserControl
         {
             return;
         }
-        var origin = pane == LibraryPane.Explorer
+        var origin = pane == LibraryPane.Explorer || _browsePreviewActive
             ? LibraryShellFiles.OriginTree
             : LibraryShellFiles.OriginPlaylist;
         MarkCutGhost(paths);
@@ -3201,7 +3201,9 @@ internal sealed partial class LibraryBrowserView : UserControl
         {
             LibraryPane.Explorer => SelectedExplorerTransferPaths(),
             LibraryPane.ThisPc => LibraryShellFiles.ExistingPaths(SelectedThisPcFolders),
-            _ => SelectedPlaylistCopyPaths(),
+            _ => _browsePreviewActive
+                ? LibraryShellFiles.ExistingPaths(SelectedBrowsePreviewDiskPaths())
+                : SelectedPlaylistCopyPaths(),
         };
 
     /// <summary>名前／パスの文字列コピー用。簡易表示でも選んだ実パスを返す。</summary>
@@ -8198,7 +8200,7 @@ internal sealed partial class LibraryBrowserView : UserControl
 
     private string[] SelectedPlaylistCopyPaths()
     {
-        // 簡易表示は表示専用。ファイルコピー／切り取り／ドラッグの元にしない。
+        // 簡易表示のコピー／切り取りは CopyPathsFor 側。ドラッグの元にはしない。
         if (_browsePreviewActive)
         {
             return [];
