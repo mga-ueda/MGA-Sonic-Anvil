@@ -11,6 +11,8 @@ internal sealed class OverviewView : FrameworkElement
 {
     private AudioDocument? _document;
     private WaveformView? _seekTrailSource;
+    /// <summary>F3 など WaveformView を使わないときの軌跡。null で SeekTrailSource 側。</summary>
+    private SeekPlaybackTrail? _seekTrailOverride;
     private WriteableBitmap? _bitmap;
     private WriteableBitmap? _invertBitmap;
     private int[] _invertPixels = [];
@@ -88,6 +90,21 @@ internal sealed class OverviewView : FrameworkElement
     {
         get => _seekTrailSource;
         set => _seekTrailSource = value;
+    }
+
+    public SeekPlaybackTrail? SeekTrailOverride
+    {
+        get => _seekTrailOverride;
+        set
+        {
+            if (ReferenceEquals(_seekTrailOverride, value))
+            {
+                return;
+            }
+
+            _seekTrailOverride = value;
+            InvalidateVisual();
+        }
     }
 
     public double FrameAt(double x)
@@ -495,14 +512,15 @@ internal sealed class OverviewView : FrameworkElement
         var frames = (double)_document.FrameCount;
         var playFrame = ResolvePlayheadFrame();
         var playX = playFrame / frames * bounds.Width;
+        var trail = _seekTrailOverride ?? _seekTrailSource?.SeekTrail;
         if (_exitPlayheadFrame >= 0)
         {
             var exitX = _exitPlayheadFrame / frames * bounds.Width;
-            DrawSeekTrail(dc, bounds, exitX, _seekTrailSource?.ExitSeekTrailSamples, Theme.Get("SeekExitBrush"));
+            DrawSeekTrail(dc, bounds, exitX, trail?.ExitSamples, Theme.Get("SeekExitBrush"));
         }
 
-        DrawSeekTrail(dc, bounds, playX, _seekTrailSource?.SeekTrailSamples, Theme.Get("PlayheadBrush"));
-        DrawSeekTrailReverse(dc, bounds, playX, _seekTrailSource?.SeekReverseTrailSamples, Theme.Get("PlayheadBrush"));
+        DrawSeekTrail(dc, bounds, playX, trail?.Samples, Theme.Get("PlayheadBrush"));
+        DrawSeekTrailReverse(dc, bounds, playX, trail?.ReverseSamples, Theme.Get("PlayheadBrush"));
         if (_exitPlayheadFrame >= 0)
         {
             EnsureExitPlayheadPens();

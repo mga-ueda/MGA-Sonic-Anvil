@@ -58,11 +58,6 @@ internal sealed partial class WaveformView : Grid
     private const int DragThresholdPx = 3;
     internal const double LoopHandleMinPx = 5;
     private const double MarkerSnapPx = 8d;
-    private const int TrailSampleRetainMs = SeekPlaybackTrailPaint.SampleRetainMs;
-    private const double TrailMinSecDelta = 0.02;
-    private const int TrailSampleMinIntervalMs = 24;
-    private const int TrailMaxSamples = 900;
-    private const double TrailDiscontinuitySec = 1.25;
 
     /// <summary>プレイヤー波形。背景アニメーションが透ける濃さ。ライトはエディタより薄く、白寄せ後も読める濃さ。</summary>
     internal static double PlayerWaveOpacityFor(UiTheme theme) =>
@@ -279,10 +274,7 @@ internal sealed partial class WaveformView : Grid
     private long _commentEditFrame = -1;
     private WaveSelection _commentEditRegion;
     private bool _endingCommentEdit;
-    private readonly List<(long Frame, long TickMs)> _trailSamples = [];
-    private readonly List<(long Frame, long TickMs)> _reverseTrailSamples = [];
-    private readonly List<(long Frame, long TickMs)> _exitTrailSamples = [];
-    private bool _trailActive;
+    private readonly SeekPlaybackTrail _trail;
     private Func<long, float>? _previewGainAtFrame;
     /// <summary>ピッチカーブ等、差し替え PCM で波形／クリップカプセルを描くときの仮サンプル。</summary>
     private float[]? _previewSamples;
@@ -427,6 +419,10 @@ internal sealed partial class WaveformView : Grid
 
     public WaveformView()
     {
+        _trail = new SeekPlaybackTrail(
+            () => _document?.SampleRate ?? 0,
+            () => _document?.FrameCount ?? 0,
+            () => TrailFadeMsForView(ContentWidth));
         ClipToBounds = true;
         Clip = new RectangleGeometry(new Rect(RenderSize));
         Focusable = true;
@@ -658,10 +654,7 @@ internal sealed partial class WaveformView : Grid
             }
 
             _playheadFrame = value;
-            if (_trailActive)
-            {
-                RecordDirectionalTrailSample(value);
-            }
+            _trail.Record(value);
 
             InvalidatePlayheadOnlyIfDue();
             HoldCenterOn(value, smooth: true);
@@ -683,10 +676,7 @@ internal sealed partial class WaveformView : Grid
         }
 
         _playheadFrame = frame;
-        if (_trailActive)
-        {
-            RecordDirectionalTrailSample(frame);
-        }
+        _trail.Record(frame);
 
 
         InvalidatePlayheadOnlyIfDue();
@@ -704,13 +694,13 @@ internal sealed partial class WaveformView : Grid
         {
             if (value < 0)
             {
-                if (_exitPlayheadFrame < 0 && _exitTrailSamples.Count == 0)
+                if (_exitPlayheadFrame < 0 && _trail.ExitSamples.Count == 0)
                 {
                     return;
                 }
 
                 _exitPlayheadFrame = -1;
-                _exitTrailSamples.Clear();
+                _trail.ClearExit();
                 InvalidatePlayheadOnly();
                 return;
             }
@@ -720,39 +710,28 @@ internal sealed partial class WaveformView : Grid
                 return;
             }
 
-            ResetTrailIfRewound(value, _exitTrailSamples);
             _exitPlayheadFrame = value;
-            if (_trailActive)
-            {
-                RecordTrailSample(value, _exitTrailSamples);
-            }
+            _trail.RecordExit(value);
 
             InvalidatePlayheadOnlyIfDue();
         }
     }
 
-    internal IReadOnlyList<(long Frame, long TickMs)> SeekTrailSamples => _trailSamples;
-
-    internal IReadOnlyList<(long Frame, long TickMs)> SeekReverseTrailSamples => _reverseTrailSamples;
-
-    internal IReadOnlyList<(long Frame, long TickMs)> ExitSeekTrailSamples => _exitTrailSamples;
+    internal SeekPlaybackTrail SeekTrail => _trail;
 
     public void SetTrailRecording(bool active)
     {
-        _trailActive = active;
+        _trail.SetActive(active);
         if (!active)
         {
-            _trailSamples.Clear();
-            _reverseTrailSamples.Clear();
-            _exitTrailSamples.Clear();
             InvalidatePlayheadOnly();
             return;
         }
 
-        RecordDirectionalTrailSample(_playheadFrame);
+        _trail.Record(_playheadFrame);
         if (_exitPlayheadFrame >= 0)
         {
-            RecordTrailSample(_exitPlayheadFrame, _exitTrailSamples);
+            _trail.RecordExit(_exitPlayheadFrame);
         }
     }
 
@@ -8903,7 +8882,7 @@ internal sealed partial class WaveformView : Grid
             return;
         }
 
-        ClearOppositeTrailIfDirectionChanged(frame);
+        _trail.ClearOppositeIfDirectionChanged(frame);
         _document.CursorFrame = frame;
         _playheadFrame = frame;
         InvalidatePlayheadOnly();
@@ -9048,14 +9027,15 @@ internal sealed partial class WaveformView : Grid
         try
         {
             var playX = FrameToViewX(_playheadFrame, start, span, bounds);
+            _trail.PruneAll();
             if (_exitPlayheadFrame >= 0)
             {
                 var exitX = FrameToViewX(_exitPlayheadFrame, start, span, bounds);
-                DrawSeekPlaybackTrail(dc, bounds, exitX, start, span, _exitTrailSamples, Theme.Get("SeekExitBrush"));
+                DrawSeekPlaybackTrail(dc, bounds, exitX, start, span, _trail.ExitSamples, Theme.Get("SeekExitBrush"));
             }
 
-            DrawSeekPlaybackTrail(dc, bounds, playX, start, span, _trailSamples, Theme.Get("PlayheadBrush"));
-            DrawSeekPlaybackTrailReverse(dc, bounds, playX, start, span, _reverseTrailSamples, Theme.Get("PlayheadBrush"));
+            DrawSeekPlaybackTrail(dc, bounds, playX, start, span, _trail.Samples, Theme.Get("PlayheadBrush"));
+            DrawSeekPlaybackTrailReverse(dc, bounds, playX, start, span, _trail.ReverseSamples, Theme.Get("PlayheadBrush"));
             DrawCrossfadeFadePlaybackProgress(dc, bounds, start, span);
             EnsurePlayheadPens();
             // プレイヤー: 軌跡と同じ波形帯。エディタ: タイムレーン上端から（wave.Y だと動画上で下寄り）。
@@ -9138,10 +9118,9 @@ internal sealed partial class WaveformView : Grid
         double playheadX,
         double start,
         double span,
-        List<(long Frame, long TickMs)> samples,
+        IReadOnlyList<(long Frame, long TickMs)> samples,
         Color color)
     {
-        PruneTrailSamplesByAge(Environment.TickCount64, samples);
         var wave = WaveformBounds(bounds);
         SeekPlaybackTrailPaint.Draw(
             dc,
@@ -9160,10 +9139,9 @@ internal sealed partial class WaveformView : Grid
         double playheadX,
         double start,
         double span,
-        List<(long Frame, long TickMs)> samples,
+        IReadOnlyList<(long Frame, long TickMs)> samples,
         Color color)
     {
-        PruneTrailSamplesByAge(Environment.TickCount64, samples);
         var wave = WaveformBounds(bounds);
         SeekPlaybackTrailPaint.DrawReverse(
             dc,
@@ -9174,175 +9152,6 @@ internal sealed partial class WaveformView : Grid
             frame => FrameToViewX(frame, start, span, bounds),
             TrailFadeMsForView(ScaleContentWidth(bounds)),
             color);
-    }
-
-    /// <summary>出口ヘッド（前方のみ）。フレームが戻ったらそのリストを捨てる。</summary>
-    private void ResetTrailIfRewound(long frame, List<(long Frame, long TickMs)> samples)
-    {
-        if (!_trailActive || samples.Count == 0)
-        {
-            return;
-        }
-
-        if (frame < samples[^1].Frame)
-        {
-            samples.Clear();
-        }
-    }
-
-    /// <summary>
-    /// 逆方向ジャンプ時だけ、前方サンプルを右残光用へ移す（順方向の残し方はいじらない）。
-    /// 順方向へ戻るときは逆方向リストを捨てるだけ。
-    /// </summary>
-    private void ClearOppositeTrailIfDirectionChanged(long frame)
-    {
-        if (!_trailActive)
-        {
-            return;
-        }
-
-        if (_trailSamples.Count > 0 && frame < _trailSamples[^1].Frame)
-        {
-            _reverseTrailSamples.Clear();
-            foreach (var sample in _trailSamples)
-            {
-                if (sample.Frame > frame)
-                {
-                    _reverseTrailSamples.Add(sample);
-                }
-            }
-
-            _trailSamples.Clear();
-            return;
-        }
-
-        if (_reverseTrailSamples.Count > 0 && frame > _reverseTrailSamples[^1].Frame)
-        {
-            _reverseTrailSamples.Clear();
-        }
-    }
-
-    private List<(long Frame, long TickMs)> ActiveMainTrailSamples() =>
-        _reverseTrailSamples.Count > 0 ? _reverseTrailSamples : _trailSamples;
-
-    private void RecordDirectionalTrailSample(long frame)
-    {
-        if (!_trailActive)
-        {
-            return;
-        }
-
-        var active = ActiveMainTrailSamples();
-        if (active.Count == 0)
-        {
-            AppendTrailSample(frame, _trailSamples);
-            return;
-        }
-
-        var last = active[^1];
-        if (FramesToSec(Math.Abs(frame - last.Frame)) >= DiscontinuitySec(DurationSeconds()))
-        {
-            var from = last.Frame;
-            _trailSamples.Clear();
-            _reverseTrailSamples.Clear();
-            if (frame < from)
-            {
-                // 逆方向の不連続ジャンプだけ出発点を残す。順方向は従来どおり到着点のみ。
-                _reverseTrailSamples.Add((from, Environment.TickCount64));
-                AppendTrailSample(frame, _reverseTrailSamples);
-            }
-            else
-            {
-                AppendTrailSample(frame, _trailSamples);
-            }
-
-            return;
-        }
-
-        if (frame < last.Frame)
-        {
-            if (!ReferenceEquals(active, _reverseTrailSamples))
-            {
-                // 切替直前の位置を種にして、右側に履歴帯が残るようにする。
-                _reverseTrailSamples.Clear();
-                _reverseTrailSamples.Add(last);
-                _trailSamples.Clear();
-            }
-
-            AppendTrailSample(frame, _reverseTrailSamples);
-            return;
-        }
-
-        if (frame > last.Frame)
-        {
-            if (!ReferenceEquals(active, _trailSamples))
-            {
-                _reverseTrailSamples.Clear();
-            }
-
-            AppendTrailSample(frame, _trailSamples);
-            return;
-        }
-
-        AppendTrailSample(frame, active);
-    }
-
-    private void RecordTrailSample(long frame, List<(long Frame, long TickMs)> samples)
-    {
-        if (!_trailActive)
-        {
-            return;
-        }
-
-        ResetTrailIfRewound(frame, samples);
-        var durationSec = DurationSeconds();
-        if (samples.Count > 0)
-        {
-            var last = samples[^1];
-            if (FramesToSec(Math.Abs(frame - last.Frame)) >= DiscontinuitySec(durationSec))
-            {
-                samples.Clear();
-            }
-        }
-
-        AppendTrailSample(frame, samples);
-    }
-
-    private void AppendTrailSample(long frame, List<(long Frame, long TickMs)> samples)
-    {
-        var now = Environment.TickCount64;
-        if (samples.Count > 0)
-        {
-            var last = samples[^1];
-            var secDelta = FramesToSec(Math.Abs(frame - last.Frame));
-            if (now - last.TickMs < TrailSampleMinIntervalMs && secDelta < TrailMinSecDelta)
-            {
-                return;
-            }
-        }
-
-        samples.Add((frame, now));
-        PruneTrailSamplesByAge(now, samples);
-        if (samples.Count > TrailMaxSamples)
-        {
-            samples.RemoveRange(0, samples.Count - TrailMaxSamples);
-            PruneTrailSamplesByAge(now, samples);
-        }
-    }
-
-    private void PruneTrailSamplesByAge(long now, List<(long Frame, long TickMs)> samples)
-    {
-        var retainMs = Math.Max(TrailSampleRetainMs, TrailFadeMsForView(ContentWidth));
-        var remove = 0;
-        while (remove < samples.Count && now - samples[remove].TickMs >= retainMs)
-        {
-            remove++;
-        }
-
-        if (remove > 0)
-        {
-            samples.RemoveRange(0, remove);
-        }
     }
 
     private double TrailFadeMsForView(double contentWidth)
@@ -9356,14 +9165,6 @@ internal sealed partial class WaveformView : Grid
         _document is null || _document.SampleRate <= 0
             ? 0
             : _document.FrameCount / (double)_document.SampleRate;
-
-    private double FramesToSec(long frames) =>
-        _document is null || _document.SampleRate <= 0
-            ? frames / 48000d
-            : frames / (double)_document.SampleRate;
-
-    private static double DiscontinuitySec(double durationSec) =>
-        durationSec <= 0 ? TrailDiscontinuitySec : Math.Max(TrailDiscontinuitySec, durationSec * 0.025);
 
     private bool IsGuideOverSelection(double x, double start, double span, Rect bounds)
     {
@@ -9454,7 +9255,7 @@ internal sealed partial class WaveformView : Grid
 
     private void UpdateHoverCursor(Point pos)
     {
-        if (_trailActive)
+        if (_trail.IsActive)
         {
             var now = Environment.TickCount64;
             if (now - _hoverCursorAt < 32)
