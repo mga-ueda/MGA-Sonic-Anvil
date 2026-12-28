@@ -538,6 +538,14 @@ public sealed class LibraryBrowserSelectionTests
                 Assert.Equal(
                     [Path.GetFullPath(beta)],
                     view.SelectedBrowsePreviewDiskPaths().Select(Path.GetFullPath).ToArray());
+
+                File.Delete(beta);
+                Assert.True(view.RefreshBrowsePreviewKeepingSelection(fallbackIndex: 0));
+                WaitBrowsePreview(view);
+                Assert.DoesNotContain(
+                    view.BrowsePreviewRowsForTests,
+                    row => row.Name == "beta.wav");
+                Assert.NotEmpty(view.SelectedBrowsePreviewDiskPaths());
             }
             finally
             {
@@ -2601,6 +2609,159 @@ public sealed class LibraryBrowserSelectionTests
             finally
             {
                 File.Delete(path);
+            }
+        });
+    }
+
+    [Fact]
+    public void BrowsePreview_RightClickAndInitialFocus_SelectCopyableRow()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var root = Path.Combine(Path.GetTempPath(), "mga-browse-rclick-" + Guid.NewGuid().ToString("N"));
+            var child = Path.Combine(root, "child");
+            Directory.CreateDirectory(child);
+            var first = Path.Combine(child, "a.wav");
+            var second = Path.Combine(child, "b.wav");
+            File.WriteAllText(first, "a");
+            File.WriteAllText(second, "b");
+            Window? window = null;
+            try
+            {
+                var view = new LibraryBrowserView();
+                window = new Window
+                {
+                    Content = view,
+                    Width = 900,
+                    Height = 480,
+                    ShowInTaskbar = false,
+                    WindowStyle = WindowStyle.ToolWindow,
+                };
+                window.Show();
+                view.SetExplorerRoots([root]);
+                view.FocusExplorerFolder(child);
+                view.ShowFolderBrowsePreview(child);
+                WaitBrowsePreview(view);
+                Flush();
+                Assert.True(view.BrowsePreviewRowsForTests[0].IsBrowseParent);
+
+                var secondRow = Assert.Single(view.BrowsePreviewRowsForTests, row => row.Name == "b.wav");
+                view.PrepareBrowsePreviewContextMenu(secondRow);
+                Flush();
+                Assert.True(view.IsListKeyboardFocused);
+                Assert.Equal([Path.GetFullPath(second)], view.SelectedCopyPaths());
+
+                view.SelectAllRows();
+                view.PrepareBrowsePreviewContextMenu(secondRow);
+                Assert.Equal(2, view.SelectedCopyPaths().Length);
+
+                view.FocusExplorer();
+                view.ShowFolderBrowsePreview(child);
+                WaitBrowsePreview(view);
+                view.FocusList();
+                Flush();
+                Assert.Equal([Path.GetFullPath(first)], view.SelectedCopyPaths());
+            }
+            finally
+            {
+                window?.Close();
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+    }
+
+    [Fact]
+    public void SelectedCopyPaths_BrowsePreview_UsesSelectedDiskPaths()
+    {
+        RunSta(() =>
+        {
+            EnsureTheme();
+            var root = Path.Combine(Path.GetTempPath(), "mga-browse-copy-" + Guid.NewGuid().ToString("N"));
+            var folder = Path.Combine(root, "takes");
+            Directory.CreateDirectory(folder);
+            var wav = Path.Combine(root, "alpha.wav");
+            File.WriteAllText(wav, "a");
+            Window? window = null;
+            try
+            {
+                var view = new LibraryBrowserView();
+                window = new Window
+                {
+                    Content = view,
+                    Width = 900,
+                    Height = 480,
+                    ShowInTaskbar = false,
+                    WindowStyle = WindowStyle.ToolWindow,
+                };
+                window.Show();
+                view.ShowFolderBrowsePreview(root);
+                WaitBrowsePreview(view);
+                Flush();
+                view.FocusList();
+                Flush();
+
+                var wavRow = Assert.Single(view.BrowsePreviewRowsForTests, row => row.Name == "alpha.wav");
+                view.SelectOnlyPlaylistRow(wavRow);
+                Assert.Equal([Path.GetFullPath(wav)], view.SelectedCopyPaths());
+                Assert.Empty(view.PlaylistCopyPathsFromRow(wavRow));
+
+                var folderRow = Assert.Single(view.BrowsePreviewRowsForTests, row => row.Name == "takes");
+                view.SelectOnlyPlaylistRow(folderRow);
+                Assert.Equal([Path.GetFullPath(folder)], view.SelectedCopyPaths());
+
+                var parent = view.BrowsePreviewRowsForTests.FirstOrDefault(row => row.IsBrowseParent);
+                if (parent is not null)
+                {
+                    view.SelectOnlyPlaylistRow(parent);
+                    Assert.Empty(view.SelectedCopyPaths());
+                }
+
+                Assert.True(view.TryResolveBrowsePreviewPasteFolder(out var pasteFolder));
+                Assert.Equal(Path.GetFullPath(root), Path.GetFullPath(pasteFolder));
+
+                view.SelectOnlyPlaylistRow(wavRow);
+                view.CutSelected();
+                Assert.True(wavRow.CutPending);
+                view.ClearCutGhost();
+                Assert.False(wavRow.CutPending);
+
+                view.SelectOnlyPlaylistRow(wavRow);
+                Assert.Equal([Path.GetFullPath(wav)], view.DeletableBrowsePreviewDiskPaths());
+                view.SelectOnlyPlaylistRow(folderRow);
+                Assert.Equal([Path.GetFullPath(folder)], view.DeletableBrowsePreviewDiskPaths());
+                if (parent is not null)
+                {
+                    view.SelectOnlyPlaylistRow(parent);
+                    Assert.Empty(view.DeletableBrowsePreviewDiskPaths());
+                }
+
+                view.SelectOnlyPlaylistRow(wavRow);
+                Flush();
+                Assert.True(view.TryOpenKeyboardContextMenu());
+                var edit = view.OpenContextMenuItems.First(item =>
+                    (string)item.Header == UiStrings.WaveMenuCatEdit);
+                var delete = edit.Items.OfType<MenuItem>()
+                    .First(item => (string)item.Header == UiStrings.LibraryMenuDelete);
+                Assert.True(delete.IsEnabled);
+                view.CloseKeyboardContextMenu();
+            }
+            finally
+            {
+                window?.Close();
+                try
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
             }
         });
     }
