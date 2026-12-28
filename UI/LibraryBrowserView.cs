@@ -5331,12 +5331,30 @@ internal sealed partial class LibraryBrowserView : UserControl
             return;
         }
 
+        // 簡易表示の「..」は親へ戻る行なので、一括選択の対象にしない。
+        LibraryFileRow? firstSelectable = null;
+        foreach (var row in files)
+        {
+            if (row.IsBrowseParent)
+            {
+                continue;
+            }
+
+            firstSelectable = row;
+            break;
+        }
+
+        if (firstSelectable is null)
+        {
+            return;
+        }
+
         // 末尾へキャレットを送ると FocusList の EnsureRowVisible でリストが飛び込む。
         // 全選択では今見えている行のキャレットを維持する。
         var caret = ResolvePlaylistCaretRow();
-        if (caret is null || !files.Contains(caret))
+        if (caret is null || caret.IsBrowseParent || !files.Contains(caret))
         {
-            caret = files[0];
+            caret = firstSelectable;
         }
 
         _syncing = true;
@@ -5346,6 +5364,11 @@ internal sealed partial class LibraryBrowserView : UserControl
             ClearPlaylistRowSelectionFlags();
             foreach (var row in files)
             {
+                if (row.IsBrowseParent)
+                {
+                    continue;
+                }
+
                 SetPlaylistRowSelected(row, true);
             }
 
@@ -5357,7 +5380,7 @@ internal sealed partial class LibraryBrowserView : UserControl
 
             _playlistRangeCaretIndex = -1;
             SyncPlaylistCaretToGrid(caret);
-            SetPlaylistAnchorToRow(files[0]);
+            SetPlaylistAnchorToRow(firstSelectable);
             PinSelectionCurrent();
             // キャレットが末尾へ動かないと SelectedItem が変わらず SelectionChanged が来ない。
             // 帯だけ全選択したことをヘッダ和集合へ通知する。
@@ -5426,6 +5449,13 @@ internal sealed partial class LibraryBrowserView : UserControl
             {
                 foreach (var row in files)
                 {
+                    // 「..」は全選択と同じく対象外。反転後に残さない。
+                    if (row.IsBrowseParent)
+                    {
+                        SetPlaylistRowSelected(row, false);
+                        continue;
+                    }
+
                     var next = !row.IsPlaylistSelected;
                     SetPlaylistRowSelected(row, next);
                     if (!next)
