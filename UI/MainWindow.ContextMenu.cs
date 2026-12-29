@@ -1535,7 +1535,7 @@ public partial class MainWindow
             {
                 RememberLayerMusicPlaybackStart(frame);
                 PrepareLayerMusicAt(frame);
-                _player.Play();
+                BeginLayerMusicPlayback();
                 Transport.SetPlaying(true);
                 StartMeterRendering();
             }

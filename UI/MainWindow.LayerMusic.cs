@@ -1116,6 +1116,13 @@ public partial class MainWindow
         ApplyFadeToolPlaybackLayers(range.IsEmpty ? null : range);
     }
 
+    /// <summary>エディタの <c>StartPlayback</c> と同じく、再生ごとにラウドネスを測り直す。</summary>
+    private void BeginLayerMusicPlayback()
+    {
+        LoudnessMeter.ResetLive();
+        _player.Play();
+    }
+
     private void SeekLayerMusicToMarker(int direction)
     {
         if (!IsLayerMusicCheckerActive)
@@ -1199,7 +1206,7 @@ public partial class MainWindow
         if (!IsPlaybackActive())
         {
             RememberLayerMusicPlaybackStart(start);
-            _player.Play();
+            BeginLayerMusicPlayback();
             Transport.SetPlaying(true);
             StartMeterRendering();
         }
@@ -1684,7 +1691,7 @@ public partial class MainWindow
         _selectionPlayOneShot = !LayerMusicChecker.PreviewSelection.IsEmpty;
         RememberLayerMusicPlaybackStart(frame);
         PrepareLayerMusicAt(frame);
-        _player.Play();
+        BeginLayerMusicPlayback();
         Transport.SetPlaying(true);
         StartMeterRendering();
     }
@@ -2852,7 +2859,7 @@ public partial class MainWindow
         _layerMusicLoopConfirm = false;
         _selectionPlayOneShot = !LayerMusicChecker.PreviewSelection.IsEmpty;
         PrepareLayerMusicAt(frame);
-        _player.Play();
+        BeginLayerMusicPlayback();
         Transport.SetPlaying(true);
         StartMeterRendering();
     }

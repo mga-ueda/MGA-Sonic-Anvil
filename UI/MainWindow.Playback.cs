@@ -754,7 +754,7 @@ public partial class MainWindow
                 PrepareLayerMusicAt(_player.CursorFrame);
                 // 最初の出力バッファから指定速度・向きで鳴らす（1x 正方向の先読みを挟まない）。
                 _player.SetPlaybackSpeed(signedSpeed);
-                _player.Play();
+                BeginLayerMusicPlayback();
                 Transport.SetPlaying(true);
                 StartMeterRendering();
             }
@@ -2913,7 +2913,7 @@ public partial class MainWindow
         var start = range.IsEmpty ? 0 : range.StartFrame;
         RememberLayerMusicPlaybackStart(start);
         PrepareLayerMusicAt(start);
-        _player.Play();
+        BeginLayerMusicPlayback();
         Transport.SetPlaying(true);
         StartMeterRendering();
         return true;
