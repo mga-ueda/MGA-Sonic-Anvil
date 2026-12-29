@@ -1386,6 +1386,7 @@ internal partial class LayerMusicCheckerView : UserControl
         {
             var chrome = _slots[i];
             chrome.Wave.RefreshAppearance();
+            chrome.NameText.RefreshAppearance();
             chrome.DbScale.RefreshAppearance();
             chrome.Divider.SetResourceReference(Border.BackgroundProperty, "WaveZeroLineBrush");
             chrome.IndexBadge.Background = ChannelSwatch.Brush(i);
@@ -1771,15 +1772,12 @@ internal partial class LayerMusicCheckerView : UserControl
 
             var wave = new LayerMusicWaveStrip();
             wave.SetLaneIndex(i);
-            var name = new TextBlock
+            var name = new LayerMusicLaneName(wave)
             {
                 Text = $"Slot {i + 1}",
-                TextTrimming = TextTrimming.CharacterEllipsis,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness(8, 4, 72, 0),
-                IsHitTestVisible = false,
-                Foreground = Brush("PrimaryForeBrush"),
             };
             // 外と同じ規定トースト（AcrylicToastTintBrush のすりガラス）。
             var fadeToast = new AcrylicToastHost
@@ -3825,7 +3823,7 @@ internal partial class LayerMusicCheckerView : UserControl
         Border indexBadge,
         TextBlock indexText,
         LayerMusicDbScale dbScale,
-        TextBlock nameText,
+        LayerMusicLaneName nameText,
         TextBox volBox,
         LayerMusicWaveStrip wave,
         Grid waveHost,
@@ -3843,7 +3841,7 @@ internal partial class LayerMusicCheckerView : UserControl
         public Border IndexBadge { get; } = indexBadge;
         public TextBlock IndexText { get; } = indexText;
         public LayerMusicDbScale DbScale { get; } = dbScale;
-        public TextBlock NameText { get; } = nameText;
+        public LayerMusicLaneName NameText { get; } = nameText;
         public TextBox VolBox { get; } = volBox;
         public LayerMusicWaveStrip Wave { get; } = wave;
         public Grid WaveHost { get; } = waveHost;

@@ -71,6 +71,9 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         IsHitTestVisible = false;
     }
 
+    /// <summary>選択範囲の表示位置が変わりうるときに通知する。</summary>
+    public event EventHandler? SelectionBandChanged;
+
     /// <summary>ミュート／フェード音量に応じた波形の不透明度（0〜1）。</summary>
     public double WaveOpacity
     {
@@ -139,6 +142,7 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         _waveDirty = true;
         InvalidateCrossfadeOverlayCache();
         InvalidateVisual();
+        SelectionBandChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void SetView(double viewStart, double viewSpanFrames)
@@ -160,6 +164,7 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         _waveDirty = true;
         InvalidateCrossfadeOverlayCache();
         InvalidateVisual();
+        SelectionBandChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void SetAmpZoom(double ampZoom)
@@ -205,6 +210,31 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         _selection = next;
         _invertDirty = true;
         InvalidateVisual();
+        SelectionBandChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>選択範囲が描かれる横位置（この波形帯の座標）。</summary>
+    internal bool TryGetSelectionBand(out double x0, out double x1)
+    {
+        x0 = 0;
+        x1 = 0;
+        var width = ActualWidth;
+        var viewSpan = ResolvedViewSpan;
+        if (_selection.IsEmpty || width < 2 || ActualHeight < 2 || viewSpan <= 0)
+        {
+            return false;
+        }
+
+        var left = (_selection.StartFrame - _viewStart) / viewSpan * width;
+        var right = (_selection.EndFrame - _viewStart) / viewSpan * width;
+        if (right < 0 || left > width)
+        {
+            return false;
+        }
+
+        x0 = Math.Clamp(left, 0, width);
+        x1 = x0 + Math.Max(1, Math.Clamp(right, 0, width) - x0);
+        return true;
     }
 
     public void RefreshAppearance()
@@ -275,6 +305,7 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         base.OnRenderSizeChanged(sizeInfo);
         _waveDirty = true;
         InvalidateVisual();
+        SelectionBandChanged?.Invoke(this, EventArgs.Empty);
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -327,29 +358,19 @@ internal sealed class LayerMusicWaveStrip : FrameworkElement
         DrawCrossfadeOverlaps(dc, bounds, _viewStart, viewSpan);
 
         EnsureInvertForSelection(bounds);
-        DrawInvertedSelection(dc, bounds, viewSpan);
+        DrawInvertedSelection(dc, bounds);
     }
 
-    private void DrawInvertedSelection(DrawingContext dc, Rect bounds, double viewSpan)
+    private void DrawInvertedSelection(DrawingContext dc, Rect bounds)
     {
-        if (_selection.IsEmpty || _invertBitmap is null || viewSpan <= 0)
+        if (_invertBitmap is null || !TryGetSelectionBand(out var x0, out var x1))
         {
             return;
         }
 
-        var x0 = (_selection.StartFrame - _viewStart) / viewSpan * bounds.Width;
-        var x1 = (_selection.EndFrame - _viewStart) / viewSpan * bounds.Width;
-        if (x1 < 0 || x0 > bounds.Width)
-        {
-            return;
-        }
-
-        x0 = Math.Clamp(x0, 0, bounds.Width);
-        x1 = Math.Clamp(x1, 0, bounds.Width);
-        var width = Math.Max(1, x1 - x0);
         // エディタ／サラウンド本体と同じく不透明で重ねる（WaveSelectionWaveFill=#262626 が黒く見える）。
         // SelectionInvertOpacity はプレイヤー SeekAndSelectOnly 専用。
-        dc.PushClip(new RectangleGeometry(new Rect(x0, 0, width, bounds.Height)));
+        dc.PushClip(new RectangleGeometry(new Rect(x0, 0, x1 - x0, bounds.Height)));
         dc.DrawImage(_invertBitmap, bounds);
         dc.Pop();
     }
