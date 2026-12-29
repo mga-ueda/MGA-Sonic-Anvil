@@ -1073,8 +1073,12 @@ public partial class MainWindow : Window
             RefreshTransportCommandsEnabled();
             ExtinguishMeter();
             SyncMonitorLayout();
-            LoudnessMeter.Document = IsLibraryMaximized ? null : _document;
-            LoudnessMeter.ResetLive();
+            // F3 は全レーンのミックスを出す。後追いの再バインドで 1 ファイル計測へ戻さない。
+            if (!IsLayerMusicCheckerActive)
+            {
+                LoudnessMeter.Document = IsLibraryMaximized ? null : _document;
+                LoudnessMeter.ResetLive();
+            }
             if (IsLibraryMaximized)
             {
                 CancelFileNameEdit();

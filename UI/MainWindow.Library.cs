@@ -2515,6 +2515,12 @@ public partial class MainWindow
 
     private DocumentSession[] SelectionForLoudnessAverage()
     {
+        // F3 は持ち込み全タブが常に選択状態。平均ではなく全レーンのミックスを出す。
+        if (IsLayerMusicCheckerActive)
+        {
+            return [];
+        }
+
         if (IsLibraryMaximized)
         {
             return LibraryBrowser.SelectedSessions;

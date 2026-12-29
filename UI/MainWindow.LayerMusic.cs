@@ -209,6 +209,9 @@ public partial class MainWindow
         _lastPlaybackStart = 0;
         _player.Pause();
         LoudnessMeter.ResetLive();
+        // ミックス計測が終わるまで、入場前の 1 ファイル値を残さない。
+        LoudnessMeter.ApplyOfflineSnapshot(
+            LoudnessSnapshot.Idle with { TargetLufs = AppStorage.Settings.ResolvedLoudnessTargetLufs() });
         ScheduleLayerMusicStoppedLoudness(immediate: true);
         ShowLayerMusicFade(true);
         LayerMusicChecker.BindMixer(

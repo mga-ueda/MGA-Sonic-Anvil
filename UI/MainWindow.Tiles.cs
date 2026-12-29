@@ -939,10 +939,13 @@ public partial class MainWindow
             }
 
             SyncMonitorLayout();
-            LoudnessMeter.Document = _document;
-            if (resetInteraction)
+            if (!IsLayerMusicCheckerActive)
             {
-                LoudnessMeter.ResetLive();
+                LoudnessMeter.Document = _document;
+                if (resetInteraction)
+                {
+                    LoudnessMeter.ResetLive();
+                }
             }
             SyncTabBar();
             RefreshTileChrome();
